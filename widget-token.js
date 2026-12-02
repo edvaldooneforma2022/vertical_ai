@@ -208,16 +208,23 @@ async function handleRegenerateToken(req, res) {
     }
 }
 
+const { PUBLIC_VISITOR_API_PATHS } = require('./lib/public-assistant-context');
+
 /**
- * Middleware: Resolve widgetToken → apiKey
- * Intercepta requests com widgetToken no body e substitui por apiKey real.
+ * Middleware: Resolve widgetToken apenas para rotas públicas de visitante
+ * NÃO injeta req.body.apiKey globalmente (evita uso em /validate-api-key, /admin/* ou billing).
  * DEVE ser registrado ANTES do requireApiKey.
  */
 async function resolveWidgetToken(req, res, next) {
     try {
+        // Restringir estritamente a POST nos endpoints públicos do visitante
+        if (req.method !== 'POST' || !PUBLIC_VISITOR_API_PATHS.has(req.path)) {
+            return next();
+        }
+
         // Só processar se tem widgetToken no body e NÃO tem apiKey
         const widgetToken = req.body?.widgetToken;
-        if (!widgetToken || !widgetToken.startsWith('wt_') || req.body.apiKey) {
+        if (!widgetToken || typeof widgetToken !== 'string' || !widgetToken.startsWith('wt_') || req.body.apiKey) {
             return next(); // Nada a fazer — seguir fluxo normal
         }
 
@@ -229,18 +236,26 @@ async function resolveWidgetToken(req, res, next) {
         // 1. Verificar cache primeiro
         const cached = TOKEN_CACHE.get(widgetToken);
         if (cached && (Date.now() - cached.cachedAt) < CACHE_TTL_MS) {
-            req.body.apiKey = cached.apiKey;
+            req.cliente = cached.tenant;
+            req.tenantId = cached.apiKey;
+            req._publicAssistantContext = {
+                tenantId: cached.tenantId,
+                tenant: cached.tenant,
+                _internalApiKey: cached.apiKey,
+                source: 'widget_token'
+            };
+            req._publicAssistantAuthorized = true;
             return next();
         }
 
-        // 2. Buscar no banco
+        // 2. Buscar no banco validando tenant ativo
         const query = USE_POSTGRES
-            ? `SELECT t.id, ak.key_value as api_key 
+            ? `SELECT t.id, t.name, t.plan, t.status, ak.key_value as api_key 
                FROM tenants t 
                JOIN api_keys ak ON t.id = ak.tenant_id AND ak.active = true
                WHERE t.widget_token = $1 
                LIMIT 1`
-            : `SELECT t.id, ak.key_value as api_key 
+            : `SELECT t.id, t.name, t.plan, t.status, ak.key_value as api_key 
                FROM tenants t 
                JOIN api_keys ak ON t.id = ak.tenant_id AND ak.active = 1
                WHERE t.widget_token = ? 
@@ -257,18 +272,41 @@ async function resolveWidgetToken(req, res, next) {
             });
         }
 
-        const { api_key } = rows[0];
+        const row = rows[0];
+        if (row.status && row.status !== 'active') {
+            return res.status(403).json({
+                success: false,
+                error: 'Tenant suspenso ou inativo.'
+            });
+        }
+
+        const tenantObj = {
+            id: row.id,
+            name: row.name || `Tenant ${String(row.id).substring(0, 8)}`,
+            plan: row.plan || 'basic',
+            status: row.status || 'active',
+            apiKey: row.api_key
+        };
 
         // 3. Cachear para performance
         TOKEN_CACHE.set(widgetToken, {
-            apiKey: api_key,
-            tenantId: rows[0].id,
+            apiKey: row.api_key,
+            tenantId: row.id,
+            tenant: tenantObj,
             cachedAt: Date.now()
         });
 
-        // 4. Injetar apiKey real no body (o restante do fluxo não sabe que era token)
-        req.body.apiKey = api_key;
-        
+        // 4. Popula contexto interno somente em memória da request (nunca em req.session)
+        req.cliente = tenantObj;
+        req.tenantId = row.api_key;
+        req._publicAssistantContext = {
+            tenantId: row.id,
+            tenant: tenantObj,
+            _internalApiKey: row.api_key,
+            source: 'widget_token'
+        };
+        req._publicAssistantAuthorized = true;
+
         return next();
 
     } catch (error) {

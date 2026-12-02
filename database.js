@@ -2636,7 +2636,8 @@ const DatabaseHelpers = {
 
         try {
             const result = await db.query(query, params);
-            console.log(`✅ Short URL criada: ${shortUrlData.shortCode} para tenant ${apiKey}`);
+            const maskedKey = apiKey ? `${String(apiKey).substring(0, 6)}***` : '[VAZIA]';
+            console.log(`✅ Short URL criada: ${shortUrlData.shortCode} para tenant ${maskedKey}`);
             return result.rows[0];
         } catch (error) {
             console.error('❌ Erro ao criar short URL:', error);
@@ -2718,7 +2719,8 @@ const DatabaseHelpers = {
             : `DELETE FROM short_urls WHERE id = ? AND api_key = ?`;
 
         await db.query(deleteQuery, [id, apiKey]);
-        console.log(`✅ Short URL (assistente) EXCLUÍDO PERMANENTEMENTE: id=${id} para tenant ${apiKey}`);
+        const maskedKey = apiKey ? `${String(apiKey).substring(0, 6)}***` : '[VAZIA]';
+        console.log(`✅ Short URL (assistente) EXCLUÍDO PERMANENTEMENTE: id=${id} para tenant ${maskedKey}`);
         return row;
     },
 

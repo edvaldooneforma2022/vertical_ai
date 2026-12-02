@@ -5,7 +5,14 @@
 
 const express = require('express');
 const { DatabaseHelpers, USE_POSTGRES } = require('./database');
-const { CacheManager, isRedisConnected } = require('./cache');
+const {
+    CacheManager,
+    isRedisConnected,
+    OPERATIONAL_CACHE_PREFIXES,
+    validateOperationalCachePattern
+} = require('./cache');
+const { adminAuth } = require('./admin-routes');
+const { redactSensitiveErrorMessage } = require('./lib/cache-credential-crypto');
 const { webhookManager, WebhookEvents } = require('./webhooks');
 const { billingManager, PLANS } = require('./billing');
 const { analyticsManager } = require('./analytics');
@@ -934,50 +941,86 @@ function setupRoutes(app) {
 
     /**
      * GET /api/cache/stats
-     * Obter estatísticas do cache
+     * Obter estatísticas globais do cache (restrito a administrador via ADMIN_SECRET_KEY)
      */
-    app.get('/api/cache/stats', async (req, res) => {
+    app.get('/api/cache/stats', adminAuth, async (req, res) => {
         try {
             const stats = await CacheManager.getCacheStats();
 
-            res.json({
+            return res.json({
                 success: true,
                 stats
             });
         } catch (error) {
+            const statusCode = error?.status === 503 ? 503 : 500;
             console.error('❌ Erro ao obter estatísticas do cache:', error);
-            res.status(500).json({
+            return res.status(statusCode).json({
                 success: false,
-                error: 'Erro ao obter estatísticas'
+                error: statusCode === 503
+                    ? 'Armazenamento de cache indisponível'
+                    : 'Erro ao obter estatísticas',
+                code: error?.code || (statusCode === 503 ? 'CACHE_UNAVAILABLE' : 'CACHE_INTERNAL_ERROR')
             });
         }
     });
 
     /**
      * POST /api/cache/clear
-     * Limpar cache
+     * Limpar cache operacional (restrito a administrador via ADMIN_SECRET_KEY, sem FLUSHALL)
      */
-    app.post('/api/cache/clear', async (req, res) => {
+    app.post('/api/cache/clear', adminAuth, async (req, res) => {
         try {
-            const { pattern } = req.body;
+            const { pattern } = req.body || {};
 
-            let cleared;
-            if (pattern) {
-                cleared = await CacheManager.clearCacheByPattern(pattern);
-            } else {
-                cleared = await CacheManager.clearAllCache();
+            if (pattern !== undefined && pattern !== null && pattern !== '') {
+                const check = validateOperationalCachePattern(pattern);
+                if (!check.valid) {
+                    return res.status(400).json({
+                        success: false,
+                        error: check.error,
+                        code: 'INVALID_CACHE_PATTERN',
+                        allowedNamespaces: OPERATIONAL_CACHE_PREFIXES
+                    });
+                }
+
+                const cleared = await CacheManager.clearCacheByPattern(check.pattern);
+                return res.json({
+                    success: true,
+                    message: 'Cache operacional limpo com sucesso',
+                    pattern: check.pattern,
+                    cleared
+                });
             }
 
-            res.json({
+            const result = await CacheManager.clearOperationalCache();
+            return res.json({
                 success: true,
-                message: 'Cache limpo com sucesso',
-                cleared
+                message: 'Cache operacional limpo com sucesso',
+                namespaces: result.namespaces,
+                cleared: result.cleared
             });
         } catch (error) {
-            console.error('❌ Erro ao limpar cache:', error);
-            res.status(500).json({
+            if (error?.code === 'INVALID_CACHE_PATTERN') {
+                return res.status(400).json({
+                    success: false,
+                    error: error.message,
+                    code: 'INVALID_CACHE_PATTERN',
+                    allowedNamespaces: OPERATIONAL_CACHE_PREFIXES
+                });
+            }
+            const statusCode = error?.status === 503 ? 503 : 500;
+            const clearedCount = Number.isFinite(error?.clearedCount) ? error.clearedCount : 0;
+            const partialCleared = Boolean(error?.partialCleared || clearedCount > 0);
+            const safeDetails = redactSensitiveErrorMessage(error?.message, 'Erro desconhecido ao limpar cache');
+            console.error('❌ Erro ao limpar cache:', safeDetails);
+            return res.status(statusCode).json({
                 success: false,
-                error: 'Erro ao limpar cache'
+                error: statusCode === 503 ? 'Armazenamento de cache indisponível' : 'Erro ao limpar cache',
+                code: error?.code || (statusCode === 503 ? 'CACHE_UNAVAILABLE' : 'CACHE_INTERNAL_ERROR'),
+                details: safeDetails,
+                partialCleared,
+                cleared: clearedCount,
+                ...(error?.failedNamespace ? { failedNamespace: error.failedNamespace } : {})
             });
         }
     });
@@ -1111,6 +1154,19 @@ function setupRoutes(app) {
 
             if (!removed) {
                 return res.status(404).json({ success: false, error: 'Assistente não encontrado' });
+            }
+
+            // Invalidar cache Redis do short_url removido
+            if (removed.short_code) {
+                try {
+                    const { getCacheClient } = require('./cache');
+                    const cacheClient = typeof getCacheClient === 'function' ? getCacheClient() : null;
+                    if (cacheClient && typeof cacheClient.del === 'function') {
+                        await cacheClient.del(`short_url:${removed.short_code}`);
+                    }
+                } catch (cacheDelErr) {
+                    console.warn('⚠️ Falha ao invalidar cache de short_url removido:', cacheDelErr.message);
+                }
             }
 
             // ===== 🧹 LIMPEZA COMPLETA DE DADOS ASSOCIADOS =====

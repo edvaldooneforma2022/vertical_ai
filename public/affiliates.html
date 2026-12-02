@@ -399,6 +399,11 @@
             var fromUrl = params.get('apiKey');
             if (fromUrl) {
                 localStorage.setItem('lm_api_key', fromUrl);
+                if (window.history && window.history.replaceState) {
+                    params.delete('apiKey');
+                    var qs = params.toString();
+                    window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+                }
                 return fromUrl;
             }
             // 2. Storage (todas as chaves possíveis)

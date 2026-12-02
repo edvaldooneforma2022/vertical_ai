@@ -189,7 +189,7 @@ const securityMonitor = new SecurityMonitor();
 
 // ===== NOVOS MÓDULOS =====
 const { db, initializeDatabase, DatabaseHelpers, USE_POSTGRES } = require('./database');
-const { initializeCache, CacheManager, rateLimitMiddleware, isRedisConnected } = require('./cache');
+const { initializeCache, CacheManager, rateLimitMiddleware, isRedisConnected, getCacheClient } = require('./cache');
 const { webhookManager, WebhookEvents } = require('./webhooks');
 const { billingManager, PLANS } = require('./billing');
 const { analyticsManager } = require('./analytics');
@@ -221,6 +221,19 @@ const { whitelabelManager } = require('./whitelabel');
 const { structuredLeadsManager } = require('./structured-leads');
 const { ShortUrlGenerator } = require('./short-url-generator');
 const { getApiKeyManager } = require('./api-key-manager');
+const {
+    redactSecretsFromUrl,
+    maskApiKey,
+    encryptShortUrlCacheRecord,
+    issuePublicChatToken,
+    resolvePublicAssistantContext,
+    resolveFromPublicChatToken,
+    createPublicAssistantMiddleware
+} = require('./lib/public-assistant-context');
+const {
+    getCacheEncryptionKeyStatus,
+    redactSensitiveErrorMessage
+} = require('./lib/cache-credential-crypto');
 // SAFE PATCH - SCHED-005: Módulo de agendamento com calendário real
 let schedulingManager = null;
 try {
@@ -3999,6 +4012,8 @@ app.use(express.json({
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(bodyParser.json({ limit: "10mb" }));
 
+morgan.token("url", (req) => redactSecretsFromUrl(req.originalUrl || req.url));
+morgan.token("referrer", (req) => redactSecretsFromUrl(req.headers["referer"] || req.headers["referrer"]));
 app.use(morgan("combined"));
 
 // ===== API Key Validation Functions =====
@@ -4084,7 +4099,12 @@ async function requireApiKey(req, res, next) {
         "/api/analytics/public-stats"
     ];
 
-    if (publicPaths.includes(req.path) || req.path.startsWith("/public/") || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/")) {
+    const normalizedPath = typeof req.path === 'string' ? req.path.replace(/\/+$/, '').toLowerCase() : '';
+    if (publicPaths.includes(req.path) || req.path.startsWith("/public/") || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats") {
+        return next();
+    }
+
+    if (req._publicAssistantAuthorized === true && req.cliente && req.cliente.id && ['/api/process-chat-inteligente', '/api/chat-universal', '/api/link-conversation'].includes(req.path)) {
         return next();
     }
 
@@ -4209,6 +4229,16 @@ app.get("/robots.txt", (req, res) => {
     res.sendFile(path.join(__dirname, "public", "robots.txt"));
 });
 
+app.use(createPublicAssistantMiddleware({
+    featureFlags,
+    CacheManager,
+    getCacheClient,
+    DatabaseHelpers,
+    ShortUrlGenerator,
+    validateApiKey,
+    schedulingManager
+}));
+
 app.use(requireApiKey);
 
 // ===== Health Check (para UptimeRobot e monitoramento) =====
@@ -4252,14 +4282,21 @@ app.get("/healthz", async (req, res) => {
             eventLoopLag = Date.now() - lagStart;
         } catch (_) {}
 
-        // 4. Cache stats
-        let cacheStatus = { status: 'unknown' };
+        // 4. Cache availability (apenas disponibilidade — sem contagens globais nem KEYS no endpoint público)
+        let cacheStatus = { status: 'not-available', redisConnected: false };
         try {
-            const { CacheManager } = require('./cache');
-            const stats = await CacheManager.getCacheStats();
-            cacheStatus = { status: 'up', ...stats };
+            const { getCacheClient, isRedisConnected } = require('./cache');
+            const client = typeof getCacheClient === 'function' ? getCacheClient() : null;
+            const redisConnected = typeof isRedisConnected === 'function' ? Boolean(isRedisConnected()) : false;
+            if (client) {
+                const isClosedRedis = (typeof client.isOpen === 'boolean' && !client.isOpen)
+                    || (typeof client.isReady === 'boolean' && !client.isReady);
+                cacheStatus = isClosedRedis
+                    ? { status: 'not-available', backend: 'redis', redisConnected: false }
+                    : { status: 'up', backend: redisConnected ? 'redis' : 'in-memory', redisConnected };
+            }
         } catch (_) {
-            cacheStatus = { status: 'not-available' };
+            cacheStatus = { status: 'not-available', redisConnected: false };
         }
 
         // 5. LLM Cache stats
@@ -4455,9 +4492,10 @@ function _saveConversions(apiKey, data) {
 // POST /api/track-conversion — Rastreia cliques em CTA/checkout (público, sem auth)
 app.post("/api/track-conversion", (req, res) => {
     try {
-        const { apiKey, type, url, leadId } = req.body || {};
+        const { apiKey: bodyApiKey, type, url, leadId } = req.body || {};
+        const apiKey = req._publicAssistantContext?._internalApiKey || req.cliente?.apiKey || bodyApiKey;
         if (!apiKey || !type) {
-            return res.status(400).json({ success: false, error: "apiKey e type são obrigatórios" });
+            return res.status(400).json({ success: false, error: "Identificador do assistente e type são obrigatórios" });
         }
         const validTypes = ["cta_click", "checkout_click"];
         if (!validTypes.includes(type)) {
@@ -4467,7 +4505,7 @@ app.post("/api/track-conversion", (req, res) => {
         const data = _loadConversions(apiKey);
         data.events.push({
             type,
-            url: url || null,
+            url: redactSecretsFromUrl(url || "") || null,
             leadId: leadId || null,
             timestamp: new Date().toISOString(),
             ip: req.ip
@@ -4479,7 +4517,7 @@ app.post("/api/track-conversion", (req, res) => {
         }
 
         _saveConversions(apiKey, data);
-        console.log(`[CONVERSION] 📈 ${type} registrado para tenant ${apiKey.substring(0,8)}...`);
+        console.log(`[CONVERSION] 📈 ${type} registrado para tenant ${maskApiKey(apiKey)}`);
         res.json({ success: true, tracked: type });
     } catch(e) {
         console.error("[CONVERSION] ❌ Erro:", e.message);
@@ -5218,17 +5256,66 @@ app.post("/admin/backup/test", requireApiKey, (req, res) => {
 // ROTA CHAT.HTML
 app.get("/chat.html", async (req, res) => {
     try {
-        const robotName = req.query.robotName || req.query.name || "Assistente IA";
-        const url = req.query.url || "";
-        const apiKey = req.query.apiKey || (req.session.user && req.session.user.apiKey ? req.session.user.apiKey : null);
-        const instructions = req.query.instructions || "";
+        let robotName = req.query.robotName || req.query.name || "Assistente IA";
+        let url = req.query.url || "";
+        let instructions = req.query.instructions || "";
+        const wlId = typeof req.query.wlId === 'string' ? req.query.wlId.trim() : (typeof req.query.shortCode === 'string' ? req.query.shortCode.trim() : '');
+        const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
 
-        // 🎨 Buscar whitelabel do banco de dados se apiKey presente
+        let serverApiKey = null;
+        let publicShortCode = '';
+        let publicChatToken = '';
+        let calHash = '';
+
+        if (wlId) {
+            const flagEnabled = process.env.FEATURE_PUBLIC_ASSISTANT_CONTEXT !== 'false'
+                && (!featureFlags || typeof featureFlags.isEnabled !== 'function'
+                    || featureFlags.isEnabled('FEATURE_PUBLIC_ASSISTANT_CONTEXT') !== false);
+            if (!flagEnabled) {
+                return res.status(503).send('<h1>Serviço temporariamente indisponível</h1>');
+            }
+            const ctx = await resolvePublicAssistantContext(wlId, {
+                CacheManager,
+                getCacheClient,
+                DatabaseHelpers,
+                ShortUrlGenerator,
+                validateApiKey,
+                schedulingManager
+            });
+            if (!ctx.valid) {
+                return res.status(ctx.status || 404).send('Assistente não encontrado ou indisponível');
+            }
+            serverApiKey = ctx._internalApiKey;
+            publicShortCode = wlId;
+            calHash = ctx.calendarHash || '';
+            if (!req.query.robotName && !req.query.name) robotName = ctx.robotName;
+            if (!req.query.url) url = ctx.salesUrl;
+            if (req.query.instructions === undefined) instructions = ctx.instructions;
+        } else if (rawAuthKey) {
+            const val = await validateApiKey(rawAuthKey);
+            if (val.success) {
+                const tokenResult = await issuePublicChatToken(
+                    { tenantId: val.tenant.id, apiKey: rawAuthKey },
+                    { CacheManager, getCacheClient }
+                );
+                if (!tokenResult.issued || !tokenResult.token) {
+                    return res.status(503).send('Serviço temporariamente indisponível para sessão pública');
+                }
+                serverApiKey = rawAuthKey;
+                publicChatToken = tokenResult.token;
+                calHash = schedulingManager ? schedulingManager.generatePublicHash(rawAuthKey) : '';
+            }
+        }
+
+        // 🎨 Buscar whitelabel do banco de dados (prioriza wlId, fallback tenant interno)
         let whitelabel = {};
-        if (apiKey) {
+        if (publicShortCode || serverApiKey) {
             try {
-                const wlResult = await whitelabelManager.getConfig(apiKey);
-                if (wlResult.success && !wlResult.isDefault && wlResult.settings) {
+                let wlResult = publicShortCode ? await whitelabelManager.getConfig(publicShortCode) : null;
+                if ((!wlResult || !wlResult.success || wlResult.isDefault) && serverApiKey) {
+                    wlResult = await whitelabelManager.getConfig(serverApiKey);
+                }
+                if (wlResult && wlResult.success && !wlResult.isDefault && wlResult.settings) {
                     whitelabel = {
                         companyName: wlResult.settings.companyName || null,
                         logoUrl: wlResult.settings.logoUrl || null,
@@ -5237,7 +5324,7 @@ app.get("/chat.html", async (req, res) => {
                         showPoweredBy: wlResult.settings.showPoweredBy !== false,
                         welcomeMessage: wlResult.settings.welcomeMessage || null
                     };
-                    console.log(`🎨 Whitelabel carregado do banco para /chat.html (tenant: ${apiKey})`);
+                    console.log(`🎨 Whitelabel carregado do banco para /chat.html (wlId=${publicShortCode || 'session'} tenant=${maskApiKey(serverApiKey)})`);
                 }
             } catch (wlError) {
                 console.warn('Não foi possível carregar whitelabel para chat.html:', wlError.message);
@@ -5253,7 +5340,11 @@ app.get("/chat.html", async (req, res) => {
             }
         }
 
-        const chatbotHTML = generateFullChatbotHTML(pageData, robotName, instructions, apiKey, whitelabel);
+        const chatbotHTML = generateFullChatbotHTML(pageData, robotName, instructions, '', whitelabel, {
+            shortCode: publicShortCode,
+            publicChatToken,
+            calHash
+        });
         res.send(chatbotHTML);
     } catch (error) {
         logger.error('Chat.html route error:', error.message || error);
@@ -5264,10 +5355,56 @@ app.get("/chat.html", async (req, res) => {
 // ROTA CHATBOT COMPLETA
 app.get("/chatbot", async (req, res) => {
     try {
-        const robotName = req.query.robotName || req.query.name || "Assistente IA";
-        const url = req.query.url || "";
-        const apiKey = req.query.apiKey || (req.session.user && req.session.user.apiKey ? req.session.user.apiKey : null);
-        const instructions = req.query.instructions || "";
+        let robotName = req.query.robotName || req.query.name || "Assistente IA";
+        let url = req.query.url || "";
+        let instructions = req.query.instructions || "";
+        const wlId = typeof req.query.wlId === 'string' ? req.query.wlId.trim() : (typeof req.query.shortCode === 'string' ? req.query.shortCode.trim() : '');
+        const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
+
+        let serverApiKey = null;
+        let publicShortCode = '';
+        let publicChatToken = '';
+        let calHash = '';
+
+        if (wlId) {
+            const flagEnabled = process.env.FEATURE_PUBLIC_ASSISTANT_CONTEXT !== 'false'
+                && (!featureFlags || typeof featureFlags.isEnabled !== 'function'
+                    || featureFlags.isEnabled('FEATURE_PUBLIC_ASSISTANT_CONTEXT') !== false);
+            if (!flagEnabled) {
+                return res.status(503).send('<h1>Serviço temporariamente indisponível</h1>');
+            }
+            const ctx = await resolvePublicAssistantContext(wlId, {
+                CacheManager,
+                getCacheClient,
+                DatabaseHelpers,
+                ShortUrlGenerator,
+                validateApiKey,
+                schedulingManager
+            });
+            if (!ctx.valid) {
+                return res.status(ctx.status || 404).send('<h1>Assistente indisponível</h1><p>Link inválido, expirado ou desativado.</p>');
+            }
+            serverApiKey = ctx._internalApiKey;
+            publicShortCode = wlId;
+            calHash = ctx.calendarHash || '';
+            if (!req.query.robotName && !req.query.name) robotName = ctx.robotName;
+            if (!req.query.url) url = ctx.salesUrl;
+            if (req.query.instructions === undefined) instructions = ctx.instructions;
+        } else if (rawAuthKey) {
+            const val = await validateApiKey(rawAuthKey);
+            if (val.success) {
+                const tokenResult = await issuePublicChatToken(
+                    { tenantId: val.tenant.id, apiKey: rawAuthKey },
+                    { CacheManager, getCacheClient }
+                );
+                if (!tokenResult.issued || !tokenResult.token) {
+                    return res.status(503).send('Serviço temporariamente indisponível para sessão pública');
+                }
+                serverApiKey = rawAuthKey;
+                publicChatToken = tokenResult.token;
+                calHash = schedulingManager ? schedulingManager.generatePublicHash(rawAuthKey) : '';
+            }
+        }
 
         // 🎨 Extrair parâmetros de whitelabel da URL
         let whitelabel = {
@@ -5279,13 +5416,12 @@ app.get("/chatbot", async (req, res) => {
         };
 
         // 🎨 WL-MULTI-002: Se tiver wlId (assistente específico), buscar WL por ele primeiro
-        const wlId = req.query.wlId || null;
-        if (!whitelabel.primaryColor && (wlId || apiKey)) {
+        if (!whitelabel.primaryColor && (publicShortCode || serverApiKey)) {
             try {
                 let wlResult = null;
                 // Passo 1: Tentar config específica do assistente (wlId = short_code)
-                if (wlId) {
-                    wlResult = await whitelabelManager.getConfig(wlId);
+                if (publicShortCode) {
+                    wlResult = await whitelabelManager.getConfig(publicShortCode);
                     if (wlResult.success && !wlResult.isDefault && wlResult.settings) {
                         whitelabel = {
                             companyName: wlResult.settings.companyName || whitelabel.companyName,
@@ -5295,15 +5431,15 @@ app.get("/chatbot", async (req, res) => {
                             showPoweredBy: wlResult.settings.showPoweredBy !== false,
                             welcomeMessage: wlResult.settings.welcomeMessage || null
                         };
-                        console.log(`🎨 Whitelabel carregado para assistente: ${wlId}`);
+                        console.log(`🎨 Whitelabel carregado para assistente: ${publicShortCode}`);
                         wlResult = null; // Já encontrou, não precisa do fallback
                     } else {
                         wlResult = null; // Não encontrou, vai para fallback
                     }
                 }
-                // Passo 2: Fallback — config do tenant (apiKey) = comportamento anterior
-                if (!whitelabel.primaryColor && apiKey) {
-                    wlResult = await whitelabelManager.getConfig(apiKey);
+                // Passo 2: Fallback — config do tenant (resolvido no servidor)
+                if (!whitelabel.primaryColor && serverApiKey) {
+                    wlResult = await whitelabelManager.getConfig(serverApiKey);
                     if (wlResult && wlResult.success && !wlResult.isDefault && wlResult.settings) {
                         whitelabel = {
                             companyName: wlResult.settings.companyName || whitelabel.companyName,
@@ -5313,7 +5449,7 @@ app.get("/chatbot", async (req, res) => {
                             showPoweredBy: wlResult.settings.showPoweredBy !== false,
                             welcomeMessage: wlResult.settings.welcomeMessage || null
                         };
-                        console.log(`🎨 Whitelabel carregado do banco para /chatbot (tenant: ${apiKey})`);
+                        console.log(`🎨 Whitelabel carregado do banco para /chatbot (tenant: ${maskApiKey(serverApiKey)})`);
                     }
                 }
             } catch (wlError) {
@@ -5330,7 +5466,11 @@ app.get("/chatbot", async (req, res) => {
             }
         }
 
-        const html = generateFullChatbotHTML(pageData, robotName, instructions, apiKey, whitelabel);
+        const html = generateFullChatbotHTML(pageData, robotName, instructions, '', whitelabel, {
+            shortCode: publicShortCode,
+            publicChatToken,
+            calHash
+        });
         res.set('Content-Type', 'text/html');
         res.send(html);
     } catch (error) {
@@ -8742,34 +8882,37 @@ app.get("/health", (req, res) => {
 
 // ===== ENDPOINT: Captura de Lead =====
 app.post("/api/capture-lead", async (req, res) => {
-    const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey || req.query.apiKey;
+    const publicCtx = req._publicAssistantContext || null;
+    const apiKey = publicCtx?._internalApiKey || req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey || req.query.apiKey;
 
     if (!apiKey) {
-        return res.status(401).json({ success: false, error: "API Key não fornecida" });
+        return res.status(401).json({ success: false, error: "Identificador ou credencial não fornecida" });
     }
 
     // [FASE 1 — PLANO TÉCNICO 13/11/2026] Resolver UUID canônico do tenant
     // antes de criar o singleton, garantindo que leads sejam persistidos
     // com tenant_uuid válido no PostgreSQL.
     // REGRA: Nenhum lead pode ser persistido sem tenant_uuid canônico.
-    let captureLeadTenantUuid = null;
-    try {
-        const captureValidation = await validateApiKey(apiKey);
-        if (captureValidation.success) {
-            captureLeadTenantUuid = captureValidation.tenant.id;
-        } else if (!captureValidation.isInfraError) {
-            // API Key inválida ou revogada — rejeitar captura
-            console.warn(`🚫 [CAPTURE-LEAD] API Key inválida: ${apiKey.substring(0, 12)}... reason=${captureValidation.reasonCode || 'UNKNOWN'}`);
-            return res.status(401).json({ success: false, error: "API Key inválida ou revogada" });
-        } else {
-            // Erro de infraestrutura (DB indisponível) — rejeitar para não criar lead órfão
-            console.error(`🚫 [CAPTURE-LEAD] Infra error — captura rejeitada (sem UUID): ${captureValidation.error}`);
+    let captureLeadTenantUuid = publicCtx?.tenantId || null;
+    if (!captureLeadTenantUuid) {
+        try {
+            const captureValidation = await validateApiKey(apiKey);
+            if (captureValidation.success) {
+                captureLeadTenantUuid = captureValidation.tenant.id;
+            } else if (!captureValidation.isInfraError) {
+                // API Key inválida ou revogada — rejeitar captura
+                console.warn(`🚫 [CAPTURE-LEAD] API Key inválida: ${maskApiKey(apiKey)} reason=${captureValidation.reasonCode || 'UNKNOWN'}`);
+                return res.status(401).json({ success: false, error: "API Key inválida ou revogada" });
+            } else {
+                // Erro de infraestrutura (DB indisponível) — rejeitar para não criar lead órfão
+                console.error(`🚫 [CAPTURE-LEAD] Infra error — captura rejeitada (sem UUID): ${captureValidation.error}`);
+                return res.status(503).json({ success: false, error: "Serviço temporariamente indisponível. Tente novamente." });
+            }
+        } catch (captureValErr) {
+            // Exceção inesperada — rejeitar para não criar lead órfão
+            console.error(`🚫 [CAPTURE-LEAD] Exceção na validação — captura rejeitada: ${captureValErr.message}`);
             return res.status(503).json({ success: false, error: "Serviço temporariamente indisponível. Tente novamente." });
         }
-    } catch (captureValErr) {
-        // Exceção inesperada — rejeitar para não criar lead órfão
-        console.error(`🚫 [CAPTURE-LEAD] Exceção na validação — captura rejeitada: ${captureValErr.message}`);
-        return res.status(503).json({ success: false, error: "Serviço temporariamente indisponível. Tente novamente." });
     }
 
     // Garantia final: se UUID não foi resolvido, não prosseguir
@@ -8799,13 +8942,15 @@ app.post("/api/capture-lead", async (req, res) => {
             });
         }
 
+        const sanitizedOriginUrl = redactSecretsFromUrl(url_origem || "");
+
         // Criar novo lead com conversationId para rastrear mensagens
         const newLead = leadSystem.addLead({
             nome: nome || "Não informado",
             email,
             telefone: telefone || "Não informado",
-            url_origem: url_origem || "",
-            robotName: robotName || "Assistente IA",
+            url_origem: sanitizedOriginUrl,
+            robotName: robotName || publicCtx?.robotName || "Assistente IA",
             conversationId: conversationId || null
         });
 
@@ -8845,11 +8990,20 @@ app.post("/api/capture-lead", async (req, res) => {
 // Observer puro: não altera fluxo, apenas grava histórico que seria perdido
 app.post("/api/link-conversation", async (req, res) => {
     try {
-        const apiKey = req.body.apiKey || req.session?.validatedApiKey;
-        if (!apiKey) return res.status(401).json({ success: false, error: "API Key não fornecida" });
+        const publicCtx = req._publicAssistantContext || null;
+        const apiKey = publicCtx?._internalApiKey || req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+        if (!apiKey) return res.status(401).json({ success: false, error: "Credencial ou contexto não fornecido" });
         const { leadId, conversationId, messages } = req.body;
         if (!leadId || !Array.isArray(messages)) return res.status(400).json({ success: false, error: "leadId e messages são obrigatórios" });
-        const leadSystem = getLeadSystem(apiKey);
+        let tenantUuid = publicCtx?.tenantId || req.cliente?.id || req.session?.tenantId || null;
+        if (!tenantUuid) {
+            const val = await validateApiKey(apiKey);
+            if (!val.success) {
+                return res.status(val.isInfraError ? 503 : 401).json({ success: false, error: "Credencial inválida ou revogada" });
+            }
+            tenantUuid = val.tenant.id;
+        }
+        const leadSystem = getLeadSystem(apiKey, tenantUuid);
         const lead = leadSystem.getLeadById(leadId);
         if (!lead) return res.status(404).json({ success: false, error: "Lead não encontrado" });
         // Gravar mensagens pré-captura no histórico do lead
@@ -8906,7 +9060,15 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
     const leadSystem = getLeadSystem(apiKey, tenantId);
     analytics.chatRequests++;
     try {
-        const { message, pageData, url, conversationId: reqConvId, instructions = "", robotName, leadId } = req.body || {};
+        const body = req.body || {};
+        const publicCtx = req._publicAssistantContext || null;
+        const message = body.message;
+        const pageData = body.pageData;
+        const url = body.url || publicCtx?.salesUrl;
+        const reqConvId = body.conversationId;
+        const instructions = body.instructions !== undefined ? body.instructions : (publicCtx?.instructions || "");
+        const robotName = body.robotName || publicCtx?.robotName;
+        const leadId = body.leadId;
 
         // MISSAO 42 FIX: garantir conversationId consistente (fallback se nao enviado)
         const conversationId = reqConvId || (leadId ? 'lead_' + leadId : 'session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8));
@@ -9692,7 +9854,15 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
     const leadSystem = getLeadSystem(apiKey, tenantId);
     analytics.chatRequests++;
     try {
-        const { message, pageData, url, conversationId: reqConvId, instructions = "", robotName, leadId } = req.body || {};
+        const body = req.body || {};
+        const publicCtx = req._publicAssistantContext || null;
+        const message = body.message;
+        const pageData = body.pageData;
+        const url = body.url || publicCtx?.salesUrl;
+        const reqConvId = body.conversationId;
+        const instructions = body.instructions !== undefined ? body.instructions : (publicCtx?.instructions || "");
+        const robotName = body.robotName || publicCtx?.robotName;
+        const leadId = body.leadId;
 
         // MISSAO 42 FIX: garantir conversationId consistente (fallback se nao enviado)
         const conversationId = reqConvId || (leadId ? 'lead_' + leadId : 'session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8));
@@ -11500,10 +11670,13 @@ const PROCESS_MESSAGE_CONTENT_JS = [
     '}'
 ].join('\n');
 
-function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', customInstructions = '', apiKey = '', whitelabel = {}) {
+function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', customInstructions = '', apiKey = '', whitelabel = {}, publicContext = {}) {
     const escapedPageData = JSON.stringify(pageData || {});
     const safeRobotName = escapeForJS(robotName || 'Assistente IA');
     const safeInstructions = escapeForJS(customInstructions || '');
+    const safeShortCode = escapeForJS(publicContext?.shortCode || '');
+    const safePublicChatToken = escapeForJS(publicContext?.publicChatToken || '');
+    const safeServerCalHash = escapeForJS(publicContext?.calHash || '');
 
     // 🎨 Cores do whitelabel (com fallback para cores padrão)
     const primaryColor = whitelabel.primaryColor || '#3b82f6';
@@ -11689,7 +11862,33 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         const chatInputContainer = document.getElementById('chatInputContainer');
         const startChatBtn = document.getElementById('startChat');
         let leadId = null;
-        const currentApiKey = "${apiKey || ''}";
+        const publicShortCode = "${safeShortCode}";
+        const publicChatToken = "${safePublicChatToken}";
+        let cachedCalendarHash = "${safeServerCalHash}";
+        const currentApiKey = "";
+        try {
+            if (window.location.search && window.location.search.indexOf('apiKey=') !== -1 && window.history && window.history.replaceState) {
+                var cleanSearch = new URLSearchParams(window.location.search);
+                cleanSearch.delete('apiKey');
+                var nextUrl = window.location.pathname + (cleanSearch.toString() ? '?' + cleanSearch.toString() : '') + window.location.hash;
+                window.history.replaceState({}, document.title, nextUrl);
+            }
+        } catch(e) {}
+        function _getPublicAuthPayload() {
+            var payload = {};
+            if (publicShortCode) payload.shortCode = publicShortCode;
+            if (publicChatToken) payload.publicChatToken = publicChatToken;
+            return payload;
+        }
+        function _getCleanOriginUrl() {
+            try {
+                var u = new URL(window.location.href);
+                u.searchParams.delete('apiKey');
+                return u.toString();
+            } catch(e) {
+                return window.location.origin + window.location.pathname;
+            }
+        }
         // 🔥 [V9.6] conversationId FIXO por sessão (antes era Date.now() por mensagem, quebrando contexto)
         const sessionConversationId = 'chatbot_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
         let agendamentoAtivo = false;
@@ -11798,11 +11997,7 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         }
 
         async function getCalendarHash() {
-            try {
-                const resp = await fetch('/api/availability?apiKey=' + encodeURIComponent(currentApiKey));
-                const data = await resp.json();
-                return data.publicHash || null;
-            } catch(e) { return null; }
+            return cachedCalendarHash || null;
         }
 
         function renderCalendarWidget(container) {
@@ -11912,15 +12107,14 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                             var captureResp = await fetch('/api/capture-lead', {
                                 method: 'POST',
                                 headers: {'Content-Type':'application/json'},
-                                body: JSON.stringify({
+                                body: JSON.stringify(Object.assign({
                                     nome: nm || 'Não informado',
                                     email: em || 'Não informado',
                                     telefone: ph || 'Não informado',
-                                    url_origem: window.location.href,
+                                    url_origem: _getCleanOriginUrl(),
                                     robotName: robotName,
-                                    conversationId: sessionConversationId,
-                                    apiKey: currentApiKey
-                                })
+                                    conversationId: sessionConversationId
+                                }, _getPublicAuthPayload()))
                             });
                             var captureData = await captureResp.json();
 
@@ -11944,7 +12138,7 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                                     prevMsgs.push({ message: div.textContent.trim().substring(0, 500), isUser: div.classList.contains('user') });
                                 });
                                 if (prevMsgs.length > 0) {
-                                    fetch('/api/link-conversation', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ leadId: leadId, conversationId: sessionConversationId, messages: prevMsgs, apiKey: currentApiKey }) }).catch(function(){});
+                                    fetch('/api/link-conversation', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(Object.assign({ leadId: leadId, conversationId: sessionConversationId, messages: prevMsgs }, _getPublicAuthPayload())) }).catch(function(){});
                                 }
                             } catch(syncErr) { console.warn('Sync err:', syncErr); }
 
@@ -12027,14 +12221,13 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                 const response = await fetch('/api/capture-lead', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
+                    body: JSON.stringify(Object.assign({
                         nome: name || 'Não informado',
                         email: email,
                         telefone: phone || 'Não informado',
-                        url_origem: window.location.href,
-                        robotName: robotName,
-                        apiKey: currentApiKey || new URLSearchParams(window.location.search).get('apiKey') || ''
-                    })
+                        url_origem: _getCleanOriginUrl(),
+                        robotName: robotName
+                    }, _getPublicAuthPayload()))
                 });
                 const data = await response.json();
                 if (data.success) {
@@ -12074,7 +12267,7 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                 if (!ph && !em) { document.getElementById('inlinePhone').style.borderColor='#ef4444'; return; }
                 this.disabled = true; this.textContent = '⏳ Registrando...';
                 try {
-                    var r = await fetch('/api/capture-lead', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ nome:nm||'Não informado', email:em||'Não informado', telefone:ph||'Não informado', url_origem:window.location.href, robotName:robotName, conversationId:sessionConversationId, apiKey:currentApiKey }) });
+                    var r = await fetch('/api/capture-lead', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(Object.assign({ nome:nm||'Não informado', email:em||'Não informado', telefone:ph||'Não informado', url_origem:_getCleanOriginUrl(), robotName:robotName, conversationId:sessionConversationId }, _getPublicAuthPayload())) });
                     var d = await r.json();
                     if (d.success) { leadId=d.lead.id; inlineCaptured=true; captureDiv.innerHTML='<div class="inline-capture-msg" style="color:#059669;margin:0">✅ Contato registrado! Continuando...</div>'; setTimeout(function(){captureDiv.style.display="none";},3000);
                         // 🎯 CHAT FIRST: Retroactive sync — vincular mensagens pré-captura ao lead
@@ -12086,7 +12279,7 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                                 prevMsgs.push({ message: div.textContent.trim().substring(0, 500), isUser: div.classList.contains('user') });
                             });
                             if (prevMsgs.length > 0) {
-                                fetch('/api/link-conversation', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ leadId: leadId, conversationId: sessionConversationId, messages: prevMsgs, apiKey: currentApiKey }) }).catch(function(){});
+                                fetch('/api/link-conversation', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(Object.assign({ leadId: leadId, conversationId: sessionConversationId, messages: prevMsgs }, _getPublicAuthPayload())) }).catch(function(){});
                             }
                         } catch(syncErr) { console.warn('Sync err:', syncErr); }
                     }
@@ -12134,12 +12327,11 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                                     fetch('/api/track-conversion', {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({
-                                            apiKey: currentApiKey,
+                                        body: JSON.stringify(Object.assign({
                                             type: isCheckout ? 'checkout_click' : 'cta_click',
                                             url: href,
                                             leadId: leadId || null
-                                        })
+                                        }, _getPublicAuthPayload()))
                                     }).catch(function(){});
                                 } catch(e) {}
                             });
@@ -12160,18 +12352,18 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                 const response = await fetch('/api/process-chat-inteligente', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
+                    body: JSON.stringify(Object.assign({
                         message: message,
                         pageData: pageData,
                         robotName: robotName,
                         instructions: customInstructions,
                         conversationId: sessionConversationId,
-                        leadId: leadId,
-                        apiKey: currentApiKey
-                    })
+                        leadId: leadId
+                    }, _getPublicAuthPayload()))
                 });
                 const data = await response.json();
                 if (data.success) {
+                    if (data.calendarHash) cachedCalendarHash = data.calendarHash;
                     addMessage(data.response, false);
                     // 🎯 CHAT FIRST: Verificar se o backend sinalizou captura
                     if (CHAT_FIRST && data.leadCapture && data.leadCapture.shouldCapture && !inlineCaptured) {
@@ -12201,10 +12393,13 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
 </html>`;
 }
 
-function generateChatbotHTML({ robotName, url, instructions }) {
+function generateChatbotHTML({ robotName, url, instructions, shortCode = '', publicChatToken = '', calHash = '' }) {
     const escapedRobotName = escapeForJS(String(robotName || 'Assistente IA'));
     const escapedUrl = escapeForJS(String(url || ''));
     const escapedInstructions = escapeForJS(String(instructions || ''));
+    const safeShortCode = escapeForJS(String(shortCode || ''));
+    const safePublicChatToken = escapeForJS(String(publicChatToken || ''));
+    const safeServerCalHash = escapeForJS(String(calHash || ''));
 
 
     return `<!doctype html>
@@ -12328,7 +12523,33 @@ function generateChatbotHTML({ robotName, url, instructions }) {
         };
         let isTyping = false;
         let leadId = null;
-        const currentApiKey = "${apiKey || ''}";
+        const publicShortCode = "${safeShortCode}";
+        const publicChatToken = "${safePublicChatToken}";
+        let cachedCalendarHash = "${safeServerCalHash}";
+        const currentApiKey = "";
+        try {
+            if (window.location.search && window.location.search.indexOf('apiKey=') !== -1 && window.history && window.history.replaceState) {
+                var cleanSearch = new URLSearchParams(window.location.search);
+                cleanSearch.delete('apiKey');
+                var nextUrl = window.location.pathname + (cleanSearch.toString() ? '?' + cleanSearch.toString() : '') + window.location.hash;
+                window.history.replaceState({}, document.title, nextUrl);
+            }
+        } catch(e) {}
+        function _getPublicAuthPayload() {
+            var payload = {};
+            if (publicShortCode) payload.shortCode = publicShortCode;
+            if (publicChatToken) payload.publicChatToken = publicChatToken;
+            return payload;
+        }
+        function _getCleanOriginUrl() {
+            try {
+                var u = new URL(window.location.href);
+                u.searchParams.delete('apiKey');
+                return u.toString();
+            } catch(e) {
+                return window.location.origin + window.location.pathname;
+            }
+        }
 
         // 🔥 WARMING SCREEN INLINE — Transição warming → form
         try {
@@ -12352,14 +12573,13 @@ function generateChatbotHTML({ robotName, url, instructions }) {
                 const response = await fetch('/api/capture-lead', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
+                    body: JSON.stringify(Object.assign({
                         nome: name || 'Não informado',
                         email: email,
                         telefone: phone || 'Não informado',
-url_origem: window.location.href,
-                        robotName: robotName,
-                        apiKey: currentApiKey || new URLSearchParams(window.location.search).get('apiKey') || ''
-                    })
+                        url_origem: _getCleanOriginUrl(),
+                        robotName: config.robotName
+                    }, _getPublicAuthPayload()))
                 });
                 const data = await response.json();
                 if (data.success) {
@@ -12412,15 +12632,14 @@ url_origem: window.location.href,
                 const response = await fetch('/api/chat-universal', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
+                    body: JSON.stringify(Object.assign({
                         message: message,
                         url: config.url,
                         instructions: config.instructions,
                         robotName: config.robotName,
                         conversationId: config.conversationId,
-                        leadId: leadId,
-                        apiKey: currentApiKey
-                    })
+                        leadId: leadId
+                    }, _getPublicAuthPayload()))
                 });
                 const data = await response.json();
                 hideTyping();
@@ -12986,7 +13205,28 @@ try {
     app.get('/api/whitelabel-public/:chatbotId', async (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const result = await whitelabelManager.getConfig(chatbotId);
+            let result = await whitelabelManager.getConfig(chatbotId);
+            let resolvedCalendarHash = null;
+
+            const looksLikeRawKey = /^LMV7-|^lm_live_/i.test(String(chatbotId || '').trim());
+            if (!looksLikeRawKey && (!featureFlags || typeof featureFlags.isEnabled !== 'function' || featureFlags.isEnabled('FEATURE_PUBLIC_ASSISTANT_CONTEXT', chatbotId))) {
+                const publicCtx = await resolvePublicAssistantContext(chatbotId, {
+                    CacheManager,
+                    getCacheClient,
+                    DatabaseHelpers,
+                    ShortUrlGenerator,
+                    validateApiKey,
+                    schedulingManager
+                });
+                if (publicCtx && publicCtx.valid && publicCtx._internalApiKey) {
+                    if (!result || !result.success || (!result.settings && !result.primaryColor)) {
+                        result = await whitelabelManager.getConfig(publicCtx._internalApiKey);
+                    }
+                    resolvedCalendarHash = publicCtx.calendarHash || (schedulingManager?.generatePublicHash ? schedulingManager.generatePublicHash(publicCtx._internalApiKey) : null);
+                }
+            } else if (looksLikeRawKey && schedulingManager?.generatePublicHash) {
+                resolvedCalendarHash = schedulingManager.generatePublicHash(chatbotId);
+            }
 
             // Retornar cores e dados visuais públicos (sem dados sensíveis)
             const publicConfig = {
@@ -12994,7 +13234,8 @@ try {
                 secondaryColor: result?.settings?.secondaryColor || result?.secondaryColor || '#8b5cf6',
                 companyName: result?.settings?.companyName || result?.companyName || null,
                 logoUrl: result?.settings?.logoUrl || result?.logoUrl || null,
-                welcomeMessage: result?.settings?.welcomeMessage || null
+                welcomeMessage: result?.settings?.welcomeMessage || null,
+                calendarHash: resolvedCalendarHash || null
             };
 
             res.json({ success: true, config: publicConfig });
@@ -13106,29 +13347,29 @@ try {
         try {
             const { shortCode } = req.params;
 
-            // Validar formato do código
-            if (!ShortUrlGenerator.isValid(shortCode)) {
-                logger.warn(`Short code inválido: ${shortCode}`);
-                return res.status(404).send('Link não encontrado');
+            // Feature flag check (rollback seguro: nunca expor apiKey no redirect)
+            const flagEnabled = process.env.FEATURE_PUBLIC_ASSISTANT_CONTEXT !== 'false'
+                && (!featureFlags || typeof featureFlags.isEnabled !== 'function'
+                    || featureFlags.isEnabled('FEATURE_PUBLIC_ASSISTANT_CONTEXT') !== false);
+            if (!flagEnabled) {
+                return res.status(503).send('Link temporariamente indisponível');
             }
 
-            // Buscar no cache primeiro (Redis)
-            let shortUrl = await CacheManager.get(`short_url:${shortCode}`);
+            // Validar código curto, status ativo e vínculo de tenant via contexto público
+            const ctx = await resolvePublicAssistantContext(shortCode, {
+                CacheManager,
+                getCacheClient,
+                DatabaseHelpers,
+                ShortUrlGenerator,
+                validateApiKey,
+                schedulingManager
+            });
 
-            if (!shortUrl) {
-                // Cache miss - buscar no banco
-                shortUrl = await DatabaseHelpers.getShortUrl(shortCode);
-
-                if (!shortUrl) {
-                    logger.warn(`Short URL não encontrado: ${shortCode}`);
-                    return res.status(404).send('Link não encontrado ou expirado');
-                }
-
-                // Salvar no cache (1 hora)
-                await CacheManager.set(`short_url:${shortCode}`, JSON.stringify(shortUrl), 3600);
-                logger.info(`✅ Short URL ${shortCode} em cache`);
-            } else {
-                shortUrl = JSON.parse(shortUrl);
+            if (!ctx.valid) {
+                logger.warn(`Short URL bloqueado/não encontrado (${shortCode}): ${ctx.reasonCode || 'UNKNOWN'}`);
+                return res.status(ctx.status === 503 ? 503 : 404).send(
+                    ctx.status === 503 ? 'Serviço temporariamente indisponível' : 'Link não encontrado ou expirado'
+                );
             }
 
             // Incrementar contador de acessos (async, não bloqueia)
@@ -13138,9 +13379,9 @@ try {
 
             // Analytics tracking
             try {
-                analyticsManager.trackEvent(shortUrl.api_key, 'short_url_accessed', {
+                analyticsManager.trackEvent(ctx._internalApiKey, 'short_url_accessed', {
                     shortCode,
-                    robotName: shortUrl.robot_name,
+                    robotName: ctx.robotName,
                     timestamp: new Date()
                 });
             } catch (analyticsError) {
@@ -13156,27 +13397,24 @@ try {
                     whitelabel = wlResult.settings || {};
                     logger.info(`🎨 Whitelabel carregado para assistente específico: ${shortCode}`);
                 } else {
-                    // Passo 2: Fallback — config do tenant (por api_key) = comportamento anterior
-                    wlResult = await whitelabelManager.getConfig(shortUrl.api_key);
+                    // Passo 2: Fallback — config do tenant (resolvido no servidor)
+                    wlResult = await whitelabelManager.getConfig(ctx._internalApiKey);
                     if (wlResult.success && !wlResult.isDefault) {
                         whitelabel = wlResult.settings || {};
-                        logger.info(`🎨 Whitelabel carregado via fallback tenant: ${shortUrl.api_key}`);
+                        logger.info(`🎨 Whitelabel carregado via fallback tenant: ${maskApiKey(ctx._internalApiKey)}`);
                     }
                 }
             } catch (wlError) {
                 logger.warn('Não foi possível carregar whitelabel:', wlError);
             }
 
-            // Redirecionar para a rota /chatbot existente COM parâmetros de whitelabel
+            // Redirecionar para /chatbot SEM expor apiKey na URL (apenas wlId público)
             const params = new URLSearchParams({
-                name: shortUrl.robot_name || 'Assistente IA',
-                url: shortUrl.sales_url || '',
-                instructions: shortUrl.instructions || '',
-                apiKey: shortUrl.api_key
+                name: ctx.robotName || 'Assistente IA',
+                url: ctx.salesUrl || '',
+                instructions: ctx.instructions || '',
+                wlId: shortCode
             });
-
-            // WL-MULTI-001: Passar identificador do assistente para /chatbot
-            params.set('wlId', shortCode);
 
             // Adicionar parâmetros de whitelabel se existirem
             if (whitelabel.companyName) params.set('wlCompany', whitelabel.companyName);
@@ -13185,8 +13423,8 @@ try {
             if (whitelabel.secondaryColor) params.set('wlSecondary', whitelabel.secondaryColor);
             if (whitelabel.showPoweredBy !== undefined) params.set('wlPoweredBy', whitelabel.showPoweredBy ? '1' : '0');
 
-            // 🔍 DIAG-SHORT-URL: Log detalhado do redirecionamento
-            logger.info(`🔗 [SHORT-URL-REDIRECT] ${shortCode} -> /chatbot | apiKey=${shortUrl.api_key ? shortUrl.api_key.substring(0, 12) + '...' : '⚠️ VAZIA'} | robot=${shortUrl.robot_name || '(sem nome)'} | whitelabel=${!!whitelabel.companyName}`);
+            // 🔍 DIAG-SHORT-URL: Log detalhado do redirecionamento (sem expor credencial)
+            logger.info(`🔗 [SHORT-URL-REDIRECT] ${shortCode} -> /chatbot | wlId=${shortCode} | robot=${ctx.robotName || '(sem nome)'} | whitelabel=${!!whitelabel.companyName}`);
             res.redirect(`/chatbot?${params.toString()}`);
 
         } catch (error) {
@@ -13206,14 +13444,14 @@ try {
         try {
             const { robotName, salesUrl, instructions, apiKey } = req.body;
 
-            // 🔍 DIAG-SHORT-URL: Log para diagnóstico de criação
-            logger.info(`🔗 [CREATE-SHORT-URL] Recebido: robotName=${robotName || '(vazio)'}, salesUrl=${salesUrl ? salesUrl.substring(0, 40) : '(vazio)'}, apiKey=${apiKey ? apiKey.substring(0, 12) + '...' : '⚠️ VAZIA'}`);
+            // 🔍 DIAG-SHORT-URL: Log para diagnóstico de criação (chave mascarada)
+            logger.info(`🔗 [CREATE-SHORT-URL] Recebido: robotName=${robotName || '(vazio)'}, salesUrl=${salesUrl ? salesUrl.substring(0, 40) : '(vazio)'}, tenant=${maskApiKey(apiKey)}`);
 
             // 🔒 HOTFIX 11.3.1: Limpar cache de checkout ao criar novo assistente
             try {
                 if (_v113ClearCache && apiKey) {
                     _v113ClearCache(apiKey);
-                    logger.info(`[V11.3-HOTFIX] 🧹 Cache checkout limpo ao criar short URL (tenant=${apiKey.substring(0, 8)}...)`);
+                    logger.info(`[V11.3-HOTFIX] 🧹 Cache checkout limpo ao criar short URL (tenant=${maskApiKey(apiKey)})`);
                 }
             } catch (_clearErr) { /* silencioso */ }
 
@@ -13250,7 +13488,7 @@ try {
                         const rows = countResult.rows || countResult;
                         const currentCount = parseInt(rows[0]?.count || '0');
                         if (currentCount >= maxChatbots) {
-                            logger.warn(`🚫 [BILLING] Limite de chatbots atingido: ${currentCount}/${maxChatbots} (tenant: ${apiKey.substring(0, 8)}... plano: ${subscription.planId})`);
+                            logger.warn(`🚫 [BILLING] Limite de chatbots atingido: ${currentCount}/${maxChatbots} (tenant: ${maskApiKey(apiKey)} plano: ${subscription.planId})`);
                             return res.status(429).json({
                                 success: false,
                                 error: `Limite de ${maxChatbots} chatbot(s) atingido para o plano ${plan?.name || 'Gratuito'}. Faça upgrade para criar mais.`,
@@ -13286,7 +13524,7 @@ try {
                 if (maxChatbots !== -1) { // -1 = ilimitado (enterprise)
                     const existingUrls = await DatabaseHelpers.getShortUrlsByApiKey(apiKey);
                     if (existingUrls.length >= maxChatbots) {
-                        console.warn(`⚠️ [Billing] Limite de chatbots atingido para tenant ${apiKey.substring(0, 8)}... (${existingUrls.length}/${maxChatbots})`);
+                        console.warn(`⚠️ [Billing] Limite de chatbots atingido para tenant ${maskApiKey(apiKey)} (${existingUrls.length}/${maxChatbots})`);
                         return res.status(429).json({
                             success: false,
                             error: `Limite de assistentes atingido para seu plano (${maxChatbots}). Faça upgrade para criar mais.`,
@@ -13303,17 +13541,28 @@ try {
                 // Fail-open: permite criar em caso de erro
             }
 
+            // Fail-closed: exigir chave AEAD configurada antes de persistir ou cachear short_url com credencial
+            const encKeyStatus = getCacheEncryptionKeyStatus();
+            if (!encKeyStatus.configured) {
+                logger.error(`❌ [ShortUrl] Criptografia de cache indisponível (${encKeyStatus.code})`);
+                return res.status(503).json({
+                    success: false,
+                    code: encKeyStatus.code,
+                    error: 'Armazenamento seguro de credenciais em cache indisponível no momento'
+                });
+            }
+
             // Gerar código curto único
             const shortCode = await ShortUrlGenerator.generateUnique(
                 (code) => DatabaseHelpers.shortCodeExists(code)
             );
 
-            // Construir long URL (formato atual)
+            // Construir long URL pública SEM expor apiKey
             const params = new URLSearchParams({
                 name: robotName,
                 url: salesUrl,
                 instructions: instructions || '',
-                apiKey: apiKey
+                wlId: shortCode
             });
             const longUrl = `/chatbot?${params.toString()}`;
 
@@ -13330,16 +13579,26 @@ try {
                 }
             });
 
-            // Salvar no cache Redis (1 hora)
+            // Salvar no cache Redis (1 hora) com criptografia AEAD AES-256-GCM
             const cacheData = {
                 short_code: shortCode,
                 api_key: apiKey,
                 long_url: longUrl,
                 robot_name: robotName,
                 sales_url: salesUrl,
-                instructions: instructions || ''
+                instructions: instructions || '',
+                status: 'active'
             };
-            await CacheManager.set(`short_url:${shortCode}`, JSON.stringify(cacheData), 3600);
+            const encCache = encryptShortUrlCacheRecord(shortCode, cacheData);
+            if (!encCache.ok) {
+                logger.error(`❌ [ShortUrl] Falha ao criptografar cache (${encCache.code})`);
+                return res.status(503).json({
+                    success: false,
+                    code: encCache.code || 'CACHE_ENCRYPTION_FAILED',
+                    error: 'Armazenamento seguro de credenciais em cache indisponível no momento'
+                });
+            }
+            await CacheManager.set(`short_url:${shortCode}`, encCache.serialized, 3600);
 
             // Analytics
             analyticsManager.trackEvent(apiKey, 'short_url_created', {
@@ -13351,22 +13610,25 @@ try {
             const protocol = req.protocol;
             const host = req.get('host');
             const shortUrl = `${protocol}://${host}/l/${shortCode}`;
+            const calendarHash = schedulingManager ? schedulingManager.generatePublicHash(apiKey) : null;
 
-            logger.info(`✅ Short URL criado: ${shortUrl} para tenant ${apiKey}`);
+            logger.info(`✅ Short URL criado: ${shortUrl} para tenant ${maskApiKey(apiKey)}`);
 
             res.json({
                 success: true,
                 shortCode,
                 shortUrl,
                 longUrl: `${protocol}://${host}${longUrl}`,
+                calendarHash,
                 message: 'Short URL created successfully'
             });
 
         } catch (error) {
-            logger.error('❌ Erro ao criar short URL:', error);
+            const safeErrMsg = redactSensitiveErrorMessage(error?.message, 'Erro desconhecido');
+            logger.error('❌ Erro ao criar short URL:', safeErrMsg);
             res.status(500).json({
                 success: false,
-                error: 'Failed to create short URL: ' + error.message
+                error: 'Failed to create short URL: ' + safeErrMsg
             });
         }
     });
@@ -13398,12 +13660,15 @@ try {
                 const shortUrls = await DatabaseHelpers.getShortUrlsByApiKey(apiKey);
                 const protocol = req.protocol;
                 const host = req.get('host');
+                const calHash = (schedulingManager && apiKey) ? schedulingManager.generatePublicHash(apiKey) : null;
                 assistants = shortUrls.map(s => ({
                     id: s.short_code,
+                    shortCode: s.short_code,
                     name: s.robot_name || 'Assistente IA',
                     salesUrl: s.sales_url || '',
                     instructions: s.instructions || '',
                     shortUrl: `${protocol}://${host}/l/${s.short_code}`,
+                    calendarHash: calHash,
                     accessCount: s.access_count || 0,
                     createdAt: s.created_at,
                     status: s.status || 'active'

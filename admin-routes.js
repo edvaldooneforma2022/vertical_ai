@@ -31,9 +31,19 @@ function adminAuth(req, res, next) {
     // SEC-01: Apenas header (admin-billing.html usa x-admin-key via header)
     const providedKey = req.headers['x-admin-key'];
 
-    // SEC-01: Comparação timing-safe para impedir timing attack
-    if (!providedKey || providedKey.length !== adminKey.length ||
-        !crypto.timingSafeEqual(Buffer.from(providedKey, 'utf8'), Buffer.from(adminKey, 'utf8'))) {
+    if (typeof providedKey !== 'string' || !providedKey) {
+        return res.status(401).json({
+            success: false,
+            error: 'Acesso negado. Chave admin inválida.'
+        });
+    }
+
+    // SEC-01: Comparação timing-safe em buffers UTF-8 evitando RangeError com bytes distintos
+    const expectedBuf = Buffer.from(adminKey, 'utf8');
+    const providedBuf = Buffer.from(providedKey, 'utf8');
+
+    if (expectedBuf.length !== providedBuf.length ||
+        !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
         return res.status(401).json({
             success: false,
             error: 'Acesso negado. Chave admin inválida.'
@@ -439,4 +449,4 @@ function setupAdminRoutes(app) {
     console.log('🔧 [ADMIN] Rotas administrativas configuradas (/api/admin/*)');
 }
 
-module.exports = { setupAdminRoutes };
+module.exports = { setupAdminRoutes, adminAuth };

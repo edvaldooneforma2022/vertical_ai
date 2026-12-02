@@ -9,11 +9,19 @@ function generateModernWidgetScript(config) {
         salesUrl = '',
         instructions = '',
         primaryColor = '#3b82f6',
-        apiKey = 'SUA_API_KEY',
+        shortCode = '',
+        widgetToken = '',
+        calendarHash = '',
+        apiKey = '',
         greetingMessage = 'Oi! Posso ajudar?',
         welcomeMessage = 'Olá 👋 Muito bom ter você aqui!',
         secondMessage = 'Como posso ajudar você hoje?'
     } = config;
+
+    const rawId = String(shortCode || '').trim();
+    const safeShortCode = /^LMV7-|^lm_live_/i.test(rawId) ? '' : rawId;
+    const rawKey = String(apiKey || '').trim();
+    const includeLegacyKey = rawKey && rawKey !== 'SUA_API_KEY' && !safeShortCode && !widgetToken;
 
     return `<script>
 (function() {
@@ -25,7 +33,8 @@ function generateModernWidgetScript(config) {
         salesUrl: "${salesUrl}",
         instructions: "${instructions}",
         primaryColor: "${primaryColor}",
-        apiKey: "${apiKey}",
+        shortCode: "${safeShortCode}",
+        calendarHash: "${calendarHash}",${widgetToken ? `\n        widgetToken: "${widgetToken}",` : ''}${includeLegacyKey ? `\n        apiKey: "${rawKey}",` : ''}
         greetingMessage: "${greetingMessage}",
         welcomeMessage: "${welcomeMessage}",
         secondMessage: "${secondMessage}"
@@ -35,8 +44,9 @@ function generateModernWidgetScript(config) {
     const apiBase = "https://linkmagico.app.br";
     
     // ===== VERIFICAÇÃO =====
-    if (!config.apiKey || config.apiKey === "SUA_API_KEY") {
-        console.error("❌ LinkMágico Widget: API Key não configurada!");
+    const publicId = config.shortCode || config.wlId || config.chatbotId || config.widgetToken || '';
+    if (!publicId && (!config.apiKey || config.apiKey === "SUA_API_KEY")) {
+        console.error("❌ LinkMágico Widget: shortCode do assistente não configurado!");
         return;
     }
 
@@ -46,7 +56,7 @@ function generateModernWidgetScript(config) {
     let leadCaptured = false;
     let conversationId = 'lm_' + Date.now();
     // SAFE PATCH - CALENDAR-V2-002: Hash do calendário para renderização
-    let calendarHash = null;
+    let calendarHash = config.calendarHash || null;
 
     // ===== INJETAR CSS =====
     const styles = document.createElement('style');
@@ -574,17 +584,21 @@ function generateModernWidgetScript(config) {
         if (form) form.remove();
 
         try {
+            const leadBody = {
+                nome: name,
+                email: email || '',
+                telefone: phone || '',
+                url_origem: config.salesUrl,
+                robotName: config.robotName
+            };
+            if (publicId) leadBody.shortCode = config.shortCode || config.wlId || config.chatbotId || undefined;
+            if (config.widgetToken) leadBody.widgetToken = config.widgetToken;
+            if (config.apiKey) leadBody.apiKey = config.apiKey;
+
             const response = await fetch(apiBase + '/api/capture-lead', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    nome: name,
-                    email: email || '',
-                    telefone: phone || '',
-                    url_origem: config.salesUrl,
-                    robotName: config.robotName,
-                    apiKey: config.apiKey
-                })
+                body: JSON.stringify(leadBody)
             });
 
             const data = await response.json();
@@ -614,18 +628,24 @@ function generateModernWidgetScript(config) {
         typing.classList.add('lm-active');
 
         try {
+            const chatBody = {
+                message: message,
+                pageData: { url: config.salesUrl, checkoutLink: (function(){try{var els=Array.from(document.querySelectorAll('a,button'));var kH=['comprar','buy','checkout','pagar','finalizar'];var pD=['hotmart','kiwify','eduzz','monetizze','pay.','checkout.','mercadopago','stripe','paypal'];var sc=els.map(function(e){var s=0,t=(e.innerText||'').toLowerCase(),h=(e.href||'').toLowerCase();kH.forEach(function(k){if(t.includes(k)||h.includes(k))s+=50;});pD.forEach(function(d){if(h.includes(d))s+=60;});if(h.startsWith('http'))s+=10;return{score:s,href:e.href||null};}).filter(function(i){return i.href&&i.score>0;}).sort(function(a,b){return b.score-a.score;});return sc.length?sc[0].href:null;}catch(_){return null;}})() },
+                robotName: config.robotName,
+                instructions: config.instructions,
+                conversationId: conversationId,
+                leadId: leadId
+            };
+            if (config.shortCode || config.wlId || config.chatbotId) {
+                chatBody.shortCode = config.shortCode || config.wlId || config.chatbotId;
+            }
+            if (config.widgetToken) chatBody.widgetToken = config.widgetToken;
+            if (config.apiKey) chatBody.apiKey = config.apiKey;
+
             const response = await fetch(apiBase + '/api/process-chat-inteligente', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    message: message,
-                    pageData: { url: config.salesUrl, checkoutLink: (function(){try{var els=Array.from(document.querySelectorAll('a,button'));var kH=['comprar','buy','checkout','pagar','finalizar'];var pD=['hotmart','kiwify','eduzz','monetizze','pay.','checkout.','mercadopago','stripe','paypal'];var sc=els.map(function(e){var s=0,t=(e.innerText||'').toLowerCase(),h=(e.href||'').toLowerCase();kH.forEach(function(k){if(t.includes(k)||h.includes(k))s+=50;});pD.forEach(function(d){if(h.includes(d))s+=60;});if(h.startsWith('http'))s+=10;return{score:s,href:e.href||null};}).filter(function(i){return i.href&&i.score>0;}).sort(function(a,b){return b.score-a.score;});return sc.length?sc[0].href:null;}catch(_){return null;}})() },
-                    robotName: config.robotName,
-                    instructions: config.instructions,
-                    conversationId: conversationId,
-                    leadId: leadId,
-                    apiKey: config.apiKey
-                })
+                body: JSON.stringify(chatBody)
             });
 
             const data = await response.json();
@@ -860,7 +880,7 @@ function generateModernWidgetScript(config) {
     // Executa APÓS widget criado (não bloqueia renderização inicial)
     // Fallback silencioso: se falhar, widget usa cores padrão do config
     try {
-        fetch(apiBase + '/api/whitelabel-public/' + encodeURIComponent(config.apiKey))
+        fetch(apiBase + '/api/whitelabel-public/' + encodeURIComponent(publicId || config.apiKey))
             .then(function(r) { return r.ok ? r.json() : null; })
             .then(function(data) {
                 if (!data || !data.success || !data.config) return;

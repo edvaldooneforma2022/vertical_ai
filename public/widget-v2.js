@@ -24,16 +24,19 @@
     const salesUrl = config.salesUrl || window.location.href;
     const instructions = config.instructions || '';
     const primaryColor = config.primaryColor || '#3b82f6';
+    const shortCode = config.shortCode || config.chatbotId || config.wlId || '';
+    const widgetToken = config.widgetToken || '';
     const apiKey = config.apiKey || '';
+    const initialCalendarHash = config.calendarHash || null;
     const apiBase = config.apiBase || 'https://linkmagico.app.br';
     const avatarUrl = config.avatarUrl || '';
     const greetingMessage = config.greetingMessage || 'Oi! Posso ajudar?';
     const welcomeMessage = config.welcomeMessage || `Olá 👋 Muito bom ter você aqui!`;
     const secondMessage = config.secondMessage || `Vou te ajudar a tirar todas as suas dúvidas!`;
 
-    // Verificar API Key
-    if (!apiKey || apiKey === 'SUA_API_KEY') {
-        console.error('❌ LinkMágico: API Key não configurada!');
+    // Verificar identificador público (preferencial) ou API Key legada
+    if (!shortCode && !widgetToken && (!apiKey || apiKey === 'SUA_API_KEY')) {
+        console.error('❌ LinkMágico: shortCode do assistente não configurado!');
         return;
     }
 
@@ -728,17 +731,21 @@
             if (form) form.remove();
 
             try {
+                const leadPayload = {
+                    nome: name,
+                    email: email || '',
+                    telefone: phone || '',
+                    url_origem: salesUrl,
+                    robotName: robotName
+                };
+                if (shortCode) leadPayload.shortCode = shortCode;
+                if (widgetToken) leadPayload.widgetToken = widgetToken;
+                if (apiKey) leadPayload.apiKey = apiKey;
+
                 const response = await fetch(apiBase + '/api/capture-lead', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        nome: name,
-                        email: email || '',
-                        telefone: phone || '',
-                        url_origem: salesUrl,
-                        robotName: robotName,
-                        apiKey: apiKey
-                    })
+                    body: JSON.stringify(leadPayload)
                 });
 
                 const data = await response.json();
@@ -794,21 +801,25 @@
             } catch(_chkErr) { console.warn('[SMART-CHECKOUT-V2] erro:', _chkErr.message); }
 
             try {
+                const chatPayload = {
+                    message: message,
+                    pageData: {
+                        url: salesUrl,
+                        checkoutLink: _detectedCheckout  // 🔥 V9.1
+                    },
+                    robotName: robotName,
+                    instructions: instructions,
+                    conversationId: conversationId,
+                    leadId: leadId
+                };
+                if (shortCode) chatPayload.shortCode = shortCode;
+                if (widgetToken) chatPayload.widgetToken = widgetToken;
+                if (apiKey) chatPayload.apiKey = apiKey;
+
                 const response = await fetch(apiBase + '/api/process-chat-inteligente', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        message: message,
-                        pageData: {
-                            url: salesUrl,
-                            checkoutLink: _detectedCheckout  // 🔥 V9.1
-                        },
-                        robotName: robotName,
-                        instructions: instructions,
-                        conversationId: conversationId,
-                        leadId: leadId,
-                        apiKey: apiKey
-                    })
+                    body: JSON.stringify(chatPayload)
                 });
 
                 const data = await response.json();
@@ -867,7 +878,7 @@
         var container = document.createElement('div');
         container.className = 'lm-cal-container';
         container.innerHTML = '<div class="lm-cal-loading"><div class="lm-cal-spinner"></div><br>Carregando horários...</div>';
-        var hash = calendarHash || null;
+        var hash = calendarHash || initialCalendarHash || null;
         if (!hash && apiKey) {
             try {
                 crypto.subtle.digest('SHA-256', new TextEncoder().encode('calendar_' + apiKey))
@@ -941,7 +952,8 @@
     // Executa APÓS widget criado (não bloqueia renderização inicial)
     // Fallback silencioso: se falhar, widget usa cores padrão do config
     try {
-        fetch(apiBase + '/api/whitelabel-public/' + encodeURIComponent(apiKey))
+        var wlLookupId = shortCode || widgetToken || apiKey;
+        fetch(apiBase + '/api/whitelabel-public/' + encodeURIComponent(wlLookupId))
             .then(function(r) { return r.ok ? r.json() : null; })
             .then(function(data) {
                 if (!data || !data.success || !data.config) return;

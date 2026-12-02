@@ -116,12 +116,16 @@ function hideLoading() {
     activateChatbotBtn.innerHTML = '<i class="fas fa-play-circle"></i> Ativar Chatbot Inteligente';
 }
 
-function generateChatbotUrl(robotName, salesUrl, instructions) {
+function generateChatbotUrl(robotName, salesUrl, instructions, shortCodeOrId) {
     const params = new URLSearchParams({
         name: robotName,
         url: salesUrl,
         instructions: instructions
     });
+    const rawId = String(shortCodeOrId || '').trim();
+    if (rawId && !/^LMV7-|^lm_live_/i.test(rawId)) {
+        params.set('wlId', rawId);
+    }
     return `${window.location.origin}/chatbot?${params.toString()}`;
 }
 

@@ -870,7 +870,17 @@
 
         // URL Parameters
         const urlParams = new URLSearchParams(window.location.search);
-        const apiKey = urlParams.get('apiKey');
+        const rawQueryApiKey = urlParams.get('apiKey');
+        const publicWlId = urlParams.get('wlId') || urlParams.get('shortCode') || urlParams.get('chatbotId') || '';
+        const apiKey = '';
+        if (rawQueryApiKey && window.history && window.history.replaceState) {
+            try {
+                const cleanParams = new URLSearchParams(window.location.search);
+                cleanParams.delete('apiKey');
+                const cleanQs = cleanParams.toString();
+                window.history.replaceState(null, '', window.location.pathname + (cleanQs ? '?' + cleanQs : '') + window.location.hash);
+            } catch (_) {}
+        }
         const pageUrl = urlParams.get('url');
         const robotNameParam = urlParams.get('name');
 
@@ -1175,7 +1185,8 @@
                         robotName: robotName,
                         conversationId: conversationId,
                         instructions: customInstructions,
-                        apiKey: apiKey
+                        shortCode: publicWlId || undefined,
+                        wlId: publicWlId || undefined
                     })
                 });
 

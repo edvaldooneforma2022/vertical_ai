@@ -14,7 +14,7 @@
         salesUrl: "https://seusite.com/produto",  // URL do produto/página de vendas
         instructions: "foco em vendas e conversão", // Instruções personalizadas
         primaryColor: "#3b82f6",                  // Cor primária do widget
-        apiKey: "SUA_API_KEY_AQUI"                // ⚠️ CHAVE ÚNICA DE CADA CLIENTE (OBRIGATÓRIA)
+        shortCode: "SEU_CODIGO_AQUI"              // ⚠️ CÓDIGO PÚBLICO DO ASSISTENTE (OBRIGATÓRIO)
     };
 
     // ===== CONFIGURAÇÃO DO SERVIDOR =====
@@ -22,9 +22,9 @@
     
     // ===== NÃO MODIFICAR ABAIXO DESTA LINHA =====
     
-    // Verificar se apiKey foi configurada
-    if (!config.apiKey || config.apiKey === "SUA_API_KEY_AQUI") {
-        console.error("❌ LinkMágico Widget: API Key não configurada! Configure a propriedade 'apiKey' no objeto config.");
+    // Verificar se shortCode foi configurado
+    if (!config.shortCode || config.shortCode === "SEU_CODIGO_AQUI") {
+        console.error("❌ LinkMágico Widget: shortCode não configurado! Configure a propriedade 'shortCode' no objeto config.");
         return;
     }
     
@@ -83,9 +83,9 @@
     
     // Abrir janela do chatbot ao clicar no balão
     document.getElementById('linkmagicoChatBubble').addEventListener('click', function() {
-        // Construir URL com todos os parâmetros incluindo apiKey
+        // Construir URL com todos os parâmetros públicos (wlId, sem apiKey)
         const chatUrl = `${apiBase}/chatbot?` + 
-            `apiKey=${encodeURIComponent(config.apiKey)}&` +
+            `wlId=${encodeURIComponent(config.shortCode)}&` +
             `robotName=${encodeURIComponent(config.robotName)}&` +
             `url=${encodeURIComponent(config.salesUrl)}&` +
             `instructions=${encodeURIComponent(config.instructions)}&` +
@@ -105,7 +105,7 @@
     });
     
     console.log('✅ LinkMágico Widget carregado com sucesso!');
-    console.log('📊 API Key:', config.apiKey);
+    console.log('📊 Short Code:', config.shortCode);
     console.log('🤖 Robot Name:', config.robotName);
     
 })();
@@ -117,7 +117,7 @@
 <!--
 
 1. CONFIGURAÇÃO OBRIGATÓRIA:
-   - Substitua "SUA_API_KEY_AQUI" pela sua API Key única
+   - Substitua "SEU_CODIGO_AQUI" pelo código público (shortCode) do seu assistente
    - Configure robotName, salesUrl e instructions conforme necessário
    - Ajuste primaryColor para a cor da sua marca (opcional)
 
@@ -132,13 +132,12 @@
        salesUrl: "https://meusite.com/produto-xyz",
        instructions: "especialista em vendas de cursos online",
        primaryColor: "#ff6b6b",
-       apiKey: "LMV7-NI12-9HIH-46S6"  // ⚠️ Sua chave única
+       shortCode: "DEMO_SHORT_CODE"  // ⚠️ Código público do assistente
    };
 
-4. OBTER SUA API KEY:
+4. OBTER SEU CÓDIGO PÚBLICO:
    - Acesse o painel administrativo do LinkMágico
-   - Vá em Configurações > API Keys
-   - Copie sua chave única
+   - Ative seu assistente e copie o código do widget / shortCode gerado
 
 5. SUPORTE:
    - Documentação: https://linkmagico.com/docs

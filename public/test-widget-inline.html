@@ -169,7 +169,7 @@
             <p><strong>Sales URL:</strong> <code>https://www.arsenalsecretodosceos.com.br/ebook</code></p>
             <p><strong>Instructions:</strong> <code>foco em vendas e conversão</code></p>
             <p><strong>Primary Color:</strong> <code>#3b82f6</code></p>
-            <p><strong>API Key:</strong> <code>LMV7-NI12-9HIH-46S6</code> (teste)</p>
+            <p><strong>Short Code:</strong> <code>DEMO_SHORT_CODE</code> (teste)</p>
         </div>
         
         <div class="success-box">
@@ -182,7 +182,7 @@
             <ol>
                 <li>Verifique se o balão flutuante aparece no canto inferior direito</li>
                 <li>Clique no balão para abrir a janela do chatbot</li>
-                <li>Verifique se a URL da janela contém o parâmetro <code>apiKey</code></li>
+                <li>Verifique se a URL da janela contém o parâmetro público <code>wlId</code> (sem expor <code>apiKey</code>)</li>
                 <li>Preencha o formulário de lead com seus dados de teste</li>
                 <li>Clique em "Iniciar Conversa"</li>
                 <li>Verifique se o lead foi capturado com sucesso</li>
@@ -212,7 +212,7 @@
             salesUrl: "https://www.arsenalsecretodosceos.com.br/ebook",
             instructions: "foco em vendas e conversão",
             primaryColor: "#3b82f6",
-            apiKey: "LMV7-NI12-9HIH-46S6" // API Key de teste
+            shortCode: "DEMO_SHORT_CODE" // Código público de teste
         };
 
         // ===== CONFIGURAÇÃO DO SERVIDOR =====
@@ -220,9 +220,9 @@
         
         // ===== NÃO MODIFICAR ABAIXO DESTA LINHA =====
         
-        // Verificar se apiKey foi configurada
-        if (!config.apiKey || config.apiKey === "SUA_API_KEY_AQUI") {
-            console.error("❌ LinkMágico Widget: API Key não configurada!");
+        // Verificar se shortCode foi configurado
+        if (!config.shortCode || config.shortCode === "SEU_CODIGO_DO_ASSISTENTE") {
+            console.error("❌ LinkMágico Widget: shortCode não configurada!");
             return;
         }
         
@@ -281,9 +281,9 @@
         
         // Abrir janela do chatbot ao clicar no balão
         document.getElementById('linkmagicoChatBubble').addEventListener('click', function() {
-            // Construir URL com todos os parâmetros incluindo apiKey
+            // Construir URL com todos os parâmetros públicos (wlId, sem apiKey)
             const chatUrl = `${apiBase}/chatbot?` + 
-                `apiKey=${encodeURIComponent(config.apiKey)}&` +
+                `wlId=${encodeURIComponent(config.shortCode)}&` +
                 `robotName=${encodeURIComponent(config.robotName)}&` +
                 `url=${encodeURIComponent(config.salesUrl)}&` +
                 `instructions=${encodeURIComponent(config.instructions)}&` +
@@ -305,7 +305,7 @@
         });
         
         console.log('✅ LinkMágico Widget carregado com sucesso!');
-        console.log('📊 API Key:', config.apiKey);
+        console.log('📊 Short Code:', config.shortCode);
         console.log('🤖 Robot Name:', config.robotName);
         
     })();

@@ -93,6 +93,9 @@
 
             // Lead capture
             captureLeads: true,
+            shortCode: '',
+            wlId: '',
+            calendarHash: '',
             apiKey: '',
 
             // Callbacks
@@ -172,7 +175,7 @@
                 const apiBase = this.config.apiBase;
                 // WL-MULTI-003: Priorizar chatbotId (short_code) sobre apiKey para WL per-assistente
                 // Fallback: apiKey (comportamento anterior) → token → 'default'
-                const chatbotId = this.config.chatbotId || this.config.apiKey || this.token || 'default';
+                const chatbotId = this.config.shortCode || this.config.wlId || this.config.chatbotId || this.token || this.config.apiKey || 'default';
 
                 // Usar endpoint público (não requer autenticação)
                 // SAFE PATCH - WL-V4-001: Removido Content-Type header do GET para evitar CORS preflight
@@ -205,6 +208,9 @@
                         // 🎯 BUG-FIX-002/005: Aplicar mensagem de saudação do whitelabel
                         if (wlConfig.welcomeMessage) {
                             this.config.welcomeMessage = wlConfig.welcomeMessage;
+                        }
+                        if (wlConfig.calendarHash && !this.calendarHash) {
+                            this.calendarHash = wlConfig.calendarHash;
                         }
 
                         console.log('🎨 LinkMagico Widget: Whitelabel aplicado', {
@@ -1450,9 +1456,12 @@
                     email: email || '',
                     telefone: phone || '',
                     url_origem: this.config.salesUrl || window.location.href,
-                    robotName: this.config.robotName,
-                    apiKey: this.config.apiKey || ''
+                    robotName: this.config.robotName
                 };
+                var resolvedShortCode = this.config.shortCode || this.config.wlId || this.config.chatbotId || '';
+                if (resolvedShortCode) payload.shortCode = resolvedShortCode;
+                if (this.token) payload.widgetToken = this.token;
+                if (this.config.apiKey) payload.apiKey = this.config.apiKey;
 
                 fetch(this.config.apiBase + '/api/capture-lead', {
                     method: 'POST',
@@ -1518,14 +1527,16 @@
         // localStorage helpers for lead persistence
         getStoredLeadId: function () {
             try {
-                var key = 'lm_lead_' + (this.config.apiKey || this.config.robotName || 'default');
+                var idPart = this.config.shortCode || this.config.wlId || this.config.chatbotId || this.config.robotName || 'default';
+                var key = 'lm_lead_' + idPart;
                 return localStorage.getItem(key);
             } catch (e) { return null; }
         },
 
         storeLeadId: function (leadId) {
             try {
-                var key = 'lm_lead_' + (this.config.apiKey || this.config.robotName || 'default');
+                var idPart = this.config.shortCode || this.config.wlId || this.config.chatbotId || this.config.robotName || 'default';
+                var key = 'lm_lead_' + idPart;
                 localStorage.setItem(key, leadId);
             } catch (e) { /* localStorage not available */ }
         },
@@ -1782,9 +1793,12 @@
                 },
                 conversationId: this.conversationId,
                 // SAFE PATCH - LEAD-005: Include lead data in API call
-                leadId: this.leadId || null,
-                apiKey: this.config.apiKey || ''
+                leadId: this.leadId || null
             };
+            var resolvedShortCode = this.config.shortCode || this.config.wlId || this.config.chatbotId || '';
+            if (resolvedShortCode) payload.shortCode = resolvedShortCode;
+            if (this.token) payload.widgetToken = this.token;
+            if (this.config.apiKey) payload.apiKey = this.config.apiKey;
 
             var headers = {
                 'Content-Type': 'application/json',
@@ -2324,9 +2338,9 @@
             // Estado de loading
             container.innerHTML = '<div class="lm-cal-loading"><div class="lm-cal-spinner"></div><br>Carregando horários...</div>';
 
-            // Determinar hash: prefere o armazenado via API, senão gera client-side
-            var hash = this.calendarHash || null;
-            console.log('📅 [CALENDAR-V3-002] renderCalendarWidget chamado. calendarHash:', hash, '| apiKey:', this.config.apiKey ? this.config.apiKey.substring(0, 8) + '...' : 'vazio');
+            // Determinar hash: prefere o armazenado via API ou config pública
+            var hash = this.calendarHash || this.config.calendarHash || null;
+            console.log('📅 [CALENDAR-V3-002] renderCalendarWidget chamado. calendarHash:', hash, '| shortCode:', this.config.shortCode || this.config.chatbotId || 'legacy');
 
             if (!hash && this.config.apiKey) {
                 // SAFE PATCH - CALENDAR-V3-004: Fallback — gerar hash client-side

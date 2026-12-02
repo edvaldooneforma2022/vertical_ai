@@ -1916,7 +1916,7 @@
                 function navWithKey(el, path) {
                     try {
                         var k = document.getElementById('apiKeyInput')?.value?.trim() || localStorage.getItem('linkmagico_api_key') || localStorage.getItem('lm_api_key') || '';
-                        if (k) { el.href = path + '?apiKey=' + encodeURIComponent(k); }
+                        if (k) { localStorage.setItem('lm_api_key', k); }
                     } catch(e) {}
                     return true;
                 }
@@ -1992,6 +1992,7 @@
         robotName: "Assistente IA",
         salesUrl: "",
         instructions: "",
+        shortCode: "",
         primaryColor: "#3b82f6"
     };
 &lt;/script&gt;
@@ -2514,13 +2515,18 @@
             activateChatbotBtn.innerHTML = '<i class="fas fa-play-circle"></i> Ativar Assistente IA';
         }
 
-        function generateChatbotUrl(robotName, salesUrl, instructions, apiKey) {
+        function generateChatbotUrl(robotName, salesUrl, instructions, shortCodeOrId) {
+            const rawId = String(shortCodeOrId || '').trim();
+            const isSecret = /^LMV7-|^lm_live_/i.test(rawId);
+            const resolvedShortCode = (!isSecret && rawId) ? rawId : (window.currentAssistantShortCode || '');
             const params = new URLSearchParams({
                 name: robotName,
                 url: salesUrl,
-                instructions: instructions,
-                apiKey: apiKey || ''
+                instructions: instructions
             });
+            if (resolvedShortCode) {
+                params.set('wlId', resolvedShortCode);
+            }
             return `${window.location.origin}/chatbot?${params.toString()}`;
         }
 
@@ -2631,9 +2637,6 @@
             showLoading();
 
             try {
-                // Gerar URL do chatbot longo (mantém compatibilidade)
-                const longChatbotUrl = generateChatbotUrl(robotName, salesUrl, customInstructions, apiKeyValue);
-
                 // Criar Short URL via API
                 let shortUrlData = null;
                 try {
@@ -2649,13 +2652,29 @@
                     });
 
                     shortUrlData = await shortUrlResponse.json();
-
-                    if (shortUrlData.success) {
-                        currentChatbotUrl = shortUrlData.shortUrl;
-                    } else {
-                        currentChatbotUrl = longChatbotUrl;
-                    }
                 } catch (shortUrlError) {
+                    shortUrlData = null;
+                }
+
+                const resolvedShortCode = (shortUrlData && shortUrlData.success && shortUrlData.shortCode)
+                    ? shortUrlData.shortCode
+                    : (window.currentAssistantShortCode || '');
+                const resolvedCalendarHash = (shortUrlData && shortUrlData.success && shortUrlData.calendarHash)
+                    ? shortUrlData.calendarHash
+                    : (window.currentAssistantCalendarHash || '');
+                if (resolvedShortCode) {
+                    window.currentAssistantShortCode = resolvedShortCode;
+                }
+                if (resolvedCalendarHash) {
+                    window.currentAssistantCalendarHash = resolvedCalendarHash;
+                }
+
+                // Gerar URL pública do chatbot sem expor apiKey
+                const longChatbotUrl = generateChatbotUrl(robotName, salesUrl, customInstructions, resolvedShortCode);
+
+                if (shortUrlData && shortUrlData.success && shortUrlData.shortUrl) {
+                    currentChatbotUrl = shortUrlData.shortUrl;
+                } else {
                     currentChatbotUrl = longChatbotUrl;
                 }
 
@@ -2675,13 +2694,24 @@
                 const chatbotParams = new URLSearchParams({
                     url: salesUrl,
                     name: robotName,
-                    instructions: customInstructions,
-                    apiKey: apiKeyValue
+                    instructions: customInstructions
                 });
+                if (resolvedShortCode) {
+                    chatbotParams.set('wlId', resolvedShortCode);
+                }
                 chatbotFrame.src = `/chat.html?${chatbotParams.toString()}`;
 
                 const wlPrimaryColor = document.getElementById('wl-primary') ? document.getElementById('wl-primary').value : '#3b82f6';
-                widgetCodeDisplay.textContent = generateModernWidgetScript(robotName, salesUrl, customInstructions, apiKeyValue, wlPrimaryColor);
+                widgetCodeDisplay.textContent = generateModernWidgetScript(
+                    robotName,
+                    salesUrl,
+                    customInstructions,
+                    resolvedShortCode,
+                    wlPrimaryColor,
+                    typeof getSalesMode === 'function' ? getSalesMode() : 'auto',
+                    typeof getSalesPreset === 'function' ? getSalesPreset() : '',
+                    resolvedCalendarHash
+                );
 
                 successAlert.style.display = 'block';
                 showToast('✅ Assistente ativado com sucesso!', 'success');
@@ -2884,18 +2914,25 @@
                 .replace(/\t/g, '\\t');    // Escapa tabs
         }
 
-        function generateModernWidgetScript(robotName, salesUrl, instructions, apiKey, primaryColor, salesMode, salesPreset) {
+        function generateModernWidgetScript(robotName, salesUrl, instructions, shortCodeOrId, primaryColor, salesMode, salesPreset, calendarHash) {
             const greetingMessage = 'Oi! Posso ajudar?';
             const welcomeMessage = 'Olá 👋 Muito bom ter você aqui!';
             const secondMessage = 'Como posso ajudar você hoje?';
             const color = primaryColor || '#3b82f6';
-            const key = apiKey || 'SUA_API_KEY';
+            const rawIdentifier = String(shortCodeOrId || '').trim();
+            const isSecretKey = /^LMV7-|^lm_live_/i.test(rawIdentifier);
+            const resolvedShortCode = (!isSecretKey && rawIdentifier && rawIdentifier !== 'SUA_API_KEY')
+                ? rawIdentifier
+                : (window.currentAssistantShortCode || 'SEU_CODIGO_DO_ASSISTENTE');
+            const resolvedCalendarHash = String(calendarHash || window.currentAssistantCalendarHash || '').trim();
             const apiBase = window.location.origin;
 
             // SAFE PATCH - BUG-WIDGET-002: Escapar todas as strings para evitar quebra de sintaxe JS
             const safeRobotName = escapeForJS(robotName);
             const safeSalesUrl = escapeForJS(salesUrl);
             const safeInstructions = escapeForJS(instructions);
+            const safeShortCode = escapeForJS(resolvedShortCode);
+            const safeCalendarHash = escapeForJS(resolvedCalendarHash);
             const safeGreeting = escapeForJS(greetingMessage);
             const safeWelcome = escapeForJS(welcomeMessage);
             const safeSecond = escapeForJS(secondMessage);
@@ -2912,8 +2949,8 @@
         salesUrl: "${safeSalesUrl}",
         instructions: "${safeInstructions}",
         primaryColor: "${color}",
-        // SAFE PATCH - QA FIX: BUG-006 - Removido apikey duplicado
-        apiKey: "${key}",
+        shortCode: "${safeShortCode}",
+        calendarHash: "${safeCalendarHash}",
         greetingMessage: "${safeGreeting}",
         welcomeMessage: "${safeWelcome}",
         secondMessage: "${safeSecond}",
@@ -2922,12 +2959,12 @@
     };
 
     var apiBase = "${apiBase}";
-    if (!config.apiKey || config.apiKey === "SUA_API_KEY") {
-        console.error("❌ LinkMágico Widget: API Key não configurada!");
-        alert("⚠️ LinkMágico Widget: API Key não configurada! Verifique o script.");
+    var publicShortCode = config.shortCode || config.chatbotId || config.wlId || "";
+    if (!publicShortCode || publicShortCode === "SEU_CODIGO_DO_ASSISTENTE") {
+        console.error("❌ LinkMágico Widget: Código público do assistente (shortCode) não configurado!");
         return;
     }
-    var isOpen = false, leadId = null, leadCaptured = false, conversationId = 'lm_' + Date.now(), calendarHash = null;
+    var isOpen = false, leadId = null, leadCaptured = false, conversationId = 'lm_' + Date.now(), calendarHash = config.calendarHash || null;
     var styles = document.createElement('style');
     styles.textContent = '.lm-cal-container{width:100%;max-height:280px;overflow-y:auto;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0}.lm-cal-container::-webkit-scrollbar{width:4px}.lm-cal-container::-webkit-scrollbar-thumb{background:rgba(0,0,0,.15);border-radius:2px}.lm-cal-loading{text-align:center;padding:20px;color:#64748b;font-size:13px}.lm-cal-spinner{display:inline-block;width:20px;height:20px;border:2px solid rgba(59,130,246,.25);border-top-color:'+config.primaryColor+';border-radius:50%;animation:lm-calSpin .8s linear infinite;margin-bottom:8px}@keyframes lm-calSpin{to{transform:rotate(360deg)}}.lm-cal-day{padding:10px 12px;border-bottom:1px solid #e2e8f0}.lm-cal-day:last-child{border-bottom:none}.lm-cal-day-header{font-weight:600;font-size:12px;color:'+config.primaryColor+';margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px}.lm-cal-slots{display:flex;flex-wrap:wrap;gap:6px}.lm-cal-slot{padding:6px 12px;border:1px solid #cbd5e1;border-radius:20px;background:#fff;color:#334155;font-size:12px;font-weight:500;cursor:pointer;transition:all .2s ease;font-family:inherit;line-height:1}.lm-cal-slot:hover,.lm-cal-slot.lm-cal-selected{background:'+config.primaryColor+';color:#fff;border-color:'+config.primaryColor+';transform:scale(1.05)}.lm-cal-slot:active{transform:scale(.95)}.lm-cal-confirm{margin-top:12px;padding:10px 16px;background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:none;border-radius:20px;font-size:13px;font-weight:600;cursor:pointer;width:100%;transition:all .2s ease;font-family:inherit}.lm-cal-confirm:hover{transform:translateY(-1px)}.lm-cal-confirm:disabled{opacity:.5;cursor:not-allowed;transform:none}.lm-cal-error,.lm-cal-success{text-align:center;padding:16px;font-size:13px}.lm-widget-container *{margin:0;padding:0;box-sizing:border-box;font-family:Segoe UI,Inter,-apple-system,BlinkMacSystemFont,sans-serif}.lm-widget-container{position:fixed;bottom:20px;right:20px;z-index:999999;display:flex;flex-direction:column;align-items:flex-end;gap:12px}.lm-greeting-tooltip{background:#1f2937;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;font-weight:500;box-shadow:0 4px 15px rgba(0,0,0,.15);display:flex;align-items:center;gap:8px;animation:lm-slideIn .3s ease;cursor:pointer;transition:all .2s ease}.lm-greeting-tooltip:hover{transform:scale(1.02);box-shadow:0 6px 20px rgba(0,0,0,.2)}.lm-greeting-tooltip .lm-online-dot{width:8px;height:8px;background:#22c55e;border-radius:50%;animation:lm-pulse 2s infinite}.lm-greeting-tooltip.lm-hidden{display:none}.lm-bubble{width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,'+config.primaryColor+' 0%,#1e40af 100%);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 15px rgba(59,130,246,.4);transition:all .3s ease}.lm-bubble:hover{transform:scale(1.1);box-shadow:0 6px 25px rgba(59,130,246,.5)}.lm-bubble svg{width:28px;height:28px;fill:#fff}.lm-bubble.lm-hidden{display:none}.lm-chat-window{position:fixed;bottom:90px;right:20px;width:380px;height:520px;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.15);display:none;flex-direction:column;overflow:hidden;animation:lm-scaleIn .3s ease;z-index:999998}.lm-chat-window.lm-open{display:flex}.lm-chat-header{background:#fff;border-bottom:1px solid #e5e7eb;padding:16px;display:flex;align-items:center;justify-content:space-between}.lm-chat-header-left{display:flex;align-items:center;gap:12px}.lm-chat-avatar{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,'+config.primaryColor+' 0%,#8b5cf6 100%);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:18px}.lm-chat-header-info{display:flex;flex-direction:column}.lm-chat-header-subtitle{font-size:12px;color:#6b7280}.lm-chat-header-title{font-size:15px;font-weight:600;color:#1f2937}.lm-header-btn{width:36px;height:36px;border-radius:50%;border:none;background:#f3f4f6;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s ease;color:#6b7280}.lm-header-btn:hover{background:#e5e7eb;color:#1f2937}.lm-chat-messages{flex:1;padding:16px;overflow-y:auto;background:#f9fafb;display:flex;flex-direction:column;gap:12px}.lm-message{max-width:80%;padding:12px 16px;border-radius:18px;font-size:14px;line-height:1.5;animation:lm-fadeIn .3s ease}.lm-message.lm-bot{background:#fff;color:#1f2937;align-self:flex-start;border:1px solid #e5e7eb;border-bottom-left-radius:4px}.lm-message.lm-user{background:linear-gradient(135deg,'+config.primaryColor+' 0%,#1e40af 100%);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}.lm-typing{display:none;align-items:center;gap:4px;padding:12px 16px;background:#fff;border-radius:18px;border:1px solid #e5e7eb;align-self:flex-start;max-width:80px}.lm-typing.lm-active{display:flex}.lm-typing-dot{width:8px;height:8px;background:#9ca3af;border-radius:50%;animation:lm-typingBounce 1.4s infinite}.lm-typing-dot:nth-child(2){animation-delay:.2s}.lm-typing-dot:nth-child(3){animation-delay:.4s}.lm-chat-input-area{padding:16px;background:#fff;border-top:1px solid #e5e7eb;display:flex;align-items:center;gap:12px}.lm-chat-input{flex:1;border:1px solid #e5e7eb;border-radius:24px;padding:12px 20px;font-size:14px;outline:none;transition:all .2s ease;background:#f9fafb}.lm-chat-input:focus{border-color:'+config.primaryColor+';background:#fff;box-shadow:0 0 0 3px rgba(59,130,246,.1)}.lm-chat-input::placeholder{color:#9ca3af}.lm-send-btn{width:44px;height:44px;border-radius:50%;border:none;background:linear-gradient(135deg,'+config.primaryColor+' 0%,#1e40af 100%);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s ease}.lm-send-btn:hover{transform:scale(1.05);box-shadow:0 4px 15px rgba(59,130,246,.4)}.lm-send-btn:disabled{opacity:.5;cursor:not-allowed}.lm-send-btn svg{width:20px;height:20px}.lm-lead-prompt{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:8px 0;align-self:flex-start;max-width:90%}.lm-lead-prompt input{width:100%;border:1px solid #e5e7eb;border-radius:8px;padding:10px 14px;font-size:14px;margin-bottom:10px;outline:none;transition:all .2s ease}.lm-lead-prompt input:focus{border-color:'+config.primaryColor+'}.lm-lead-prompt button{width:100%;background:linear-gradient(135deg,'+config.primaryColor+' 0%,#1e40af 100%);color:#fff;border:none;border-radius:8px;padding:10px;font-size:14px;font-weight:500;cursor:pointer;transition:all .2s ease}.lm-lead-prompt button:hover{opacity:.9}@keyframes lm-slideIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}@keyframes lm-scaleIn{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}@keyframes lm-fadeIn{from{opacity:0}to{opacity:1}}@keyframes lm-pulse{0%,100%{opacity:1}50%{opacity:.5}}@keyframes lm-typingBounce{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-4px)}}@media (max-width:480px){.lm-chat-window{width:calc(100% - 20px);height:calc(100% - 100px);right:10px;bottom:80px;border-radius:20px}.lm-widget-container{right:10px;bottom:10px}.lm-bubble{width:55px;height:55px}.lm-greeting-tooltip{display:none}}.lm-powered-badge{text-align:center;padding:6px 12px;background:rgba(0,0,0,.02);border-top:1px solid #e5e7eb}.lm-powered-badge a{color:#94a3b8;text-decoration:none;font-size:10px;font-weight:500;letter-spacing:.02em;transition:color .2s}.lm-powered-badge a:hover{color:#7c3aed}';
     document.head.appendChild(styles);
@@ -2976,10 +3013,7 @@
         try {
         var c = document.createElement('div'); c.className = 'lm-cal-container';
         c.innerHTML = '<div class="lm-cal-loading"><div class="lm-cal-spinner"></div><br>Carregando horarios...</div>';
-        var h = calendarHash || null;
-        if (!h && config.apiKey) {
-            try { crypto.subtle.digest("SHA-256", new TextEncoder().encode("calendar_" + config.apiKey)).then(function(buf) { var hex = Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0")}).join(""); calendarHash = hex.substring(0,16); _fetchSl(c, calendarHash); }).catch(function(e) { c.innerHTML = '<div class="lm-cal-error">📅 Para agendar, entre em contato.</div>'; }); return c; } catch(e) { c.innerHTML = '<div class="lm-cal-error">📅 Para agendar, entre em contato.</div>'; return c; }
-        }
+        var h = calendarHash || config.calendarHash || null;
         if (!h) { c.innerHTML = '<div class="lm-cal-error">📅 Para agendar, entre em contato.</div>'; return c; }
         _fetchSl(c, h); return c;
         } catch(e) { console.error('[CAL-V4-005] renderCal erro:', e); return null; }
@@ -3040,7 +3074,7 @@
         fetch(apiBase + '/api/capture-lead', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ nome: name, email: email || '', telefone: phone || '', url_origem: config.salesUrl, robotName: config.robotName, apiKey: config.apiKey })
+            body: JSON.stringify({ nome: name, email: email || '', telefone: phone || '', url_origem: config.salesUrl, robotName: config.robotName, shortCode: publicShortCode })
         }).then(function (r) { return r.json(); }).then(function (data) {
             if (data.success) { leadId = data.lead.id; leadCaptured = true; addMessage('Olá ' + name + '! Prazer em te conhecer. Como posso ajudar?', false); }
         }).catch(function (e) { console.error('Erro:', e); leadCaptured = true; });
@@ -3056,7 +3090,7 @@
         fetch(apiBase + '/api/process-chat-inteligente', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: message, pageData: { url: config.salesUrl }, robotName: config.robotName, instructions: config.instructions, conversationId: conversationId, leadId: leadId, apiKey: config.apiKey })
+            body: JSON.stringify({ message: message, pageData: { url: config.salesUrl }, robotName: config.robotName, instructions: config.instructions, conversationId: conversationId, leadId: leadId, shortCode: publicShortCode, salesMode: config.salesMode, salesPreset: config.salesPreset })
         }).then(function (r) { return r.json(); }).then(function (data) {
             typing.classList.remove('lm-active');
             if (data.success && data.response) {
@@ -4816,6 +4850,10 @@
             const name = assistantData.name || '';
             const salesUrl = assistantData.salesUrl || '';
             const instructions = assistantData.instructions || '';
+            const resolvedShortCode = assistantData.shortCode || assistantData.short_code || assistantData.id || '';
+            const resolvedCalendarHash = assistantData.calendarHash || '';
+            window.currentAssistantShortCode = resolvedShortCode;
+            window.currentAssistantCalendarHash = resolvedCalendarHash;
             try {
                 document.getElementById('robotName').value = name;
                 document.getElementById('salesUrl').value = salesUrl;
@@ -4823,10 +4861,9 @@
 
                 // SAFE PATCH - BUG-EDIT-002: Regenerar código do widget ao editar assistente
                 try {
-                    const apiKey = document.getElementById('apiKeyInput')?.value?.trim() || localStorage.getItem('linkmagico_api_key') || '';
                     const wlColor = document.getElementById('wl-primary')?.value || '#3b82f6';
                     if (name && salesUrl && typeof generateModernWidgetScript === 'function') {
-                        const widgetCode = generateModernWidgetScript(name, salesUrl, instructions, apiKey, wlColor, getSalesMode(), getSalesPreset());
+                        const widgetCode = generateModernWidgetScript(name, salesUrl, instructions, resolvedShortCode, wlColor, getSalesMode(), getSalesPreset(), resolvedCalendarHash);
                         const mainDisplay = document.getElementById('widgetCodeDisplay');
                         if (mainDisplay) mainDisplay.textContent = widgetCode;
                         const tabDisplay = document.getElementById('widget-code-output');
@@ -5079,7 +5116,8 @@
             const robotName = document.getElementById('robotName').value;
             const salesUrl = document.getElementById('salesUrl').value;
             const instructions = document.getElementById('customInstructions').value;
-            const apiKey = document.getElementById('apiKeyInput').value.trim();
+            const shortCode = window.currentAssistantShortCode || '';
+            const calendarHash = window.currentAssistantCalendarHash || '';
 
             if (!robotName || !salesUrl) {
                 showToast('⚠️ Configure e ative um assistente primeiro!', 'error');
@@ -5087,7 +5125,7 @@
             }
 
             // Gerar novo código com configurações personalizadas
-            const widgetCode = generateModernWidgetScript(robotName, salesUrl, instructions, apiKey, color, getSalesMode(), getSalesPreset());
+            const widgetCode = generateModernWidgetScript(robotName, salesUrl, instructions, shortCode, color, getSalesMode(), getSalesPreset(), calendarHash);
             document.getElementById('widget-code-output').textContent = widgetCode;
 
             // Atualizar também o código principal na página inicial
