@@ -94,6 +94,21 @@ function setupRoutes(app) {
             fromDate.setDate(fromDate.getDate() - (daysParam - 1));
             const fromStr = fromDate.toISOString().split('T')[0];
 
+            // Buckets diários ordenados para série temporal (fallback seguro: sempre daysParam entradas)
+            const dailyBuckets = new Map();
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            for (let i = 0; i < daysParam; i++) {
+                const dayDate = new Date(fromDate.getTime() + i * DAY_MS);
+                const dayKey = dayDate.toISOString().split('T')[0];
+                dailyBuckets.set(dayKey, {
+                    messages: 0,
+                    userMessages: 0,
+                    botMessages: 0,
+                    leadsCaptured: 0,
+                    activeLeadIds: new Set()
+                });
+            }
+
             // --- Buscar leads do tenant (exclusivamente por UUID) ---
             let leads;
             if (typeof DatabaseHelpers.getLeadsByTenant === 'function') {
@@ -106,7 +121,7 @@ function setupRoutes(app) {
                 });
             }
 
-            // --- Single-pass: calcular todas as métricas em uma única iteração ---
+            // --- Single-pass: calcular todas as métricas e série diária em uma única iteração ---
             let totalMessages = 0;
             const activeLeadIds = new Set();
             let leadsCaptured = 0;
@@ -124,6 +139,10 @@ function setupRoutes(app) {
                         if (createdStr >= fromStr && createdStr <= toStr) {
                             leadCapturedInPeriod = true;
                             leadsCaptured++;
+                            const createdBucket = dailyBuckets.get(createdStr);
+                            if (createdBucket) {
+                                createdBucket.leadsCaptured++;
+                            }
 
                             // Verificar contato válido (somente para leads capturados no período)
                             const email = lead.email;
@@ -137,7 +156,7 @@ function setupRoutes(app) {
                     }
                 }
 
-                // 2. Iterar mensagens para totalMessages e activeLeads
+                // 2. Iterar mensagens para totalMessages, activeLeads e série diária
                 const convs = lead.conversations;
                 if (!Array.isArray(convs)) continue;
 
@@ -153,6 +172,16 @@ function setupRoutes(app) {
                     if (entryStr >= fromStr && entryStr <= toStr) {
                         totalMessages++;
                         activeLeadIds.add(lead.id);
+                        const msgBucket = dailyBuckets.get(entryStr);
+                        if (msgBucket) {
+                            msgBucket.messages++;
+                            if (entry.isUser) {
+                                msgBucket.userMessages++;
+                            } else {
+                                msgBucket.botMessages++;
+                            }
+                            msgBucket.activeLeadIds.add(lead.id);
+                        }
                     }
                 }
             }
@@ -161,6 +190,15 @@ function setupRoutes(app) {
             const successRate = leadsCaptured > 0
                 ? Math.round((leadsWithContact / leadsCaptured) * 100)
                 : 0;
+
+            const dailySeries = Array.from(dailyBuckets.entries()).map(([date, bucket]) => ({
+                date,
+                messages: bucket.messages,
+                userMessages: bucket.userMessages,
+                botMessages: bucket.botMessages,
+                activeLeads: bucket.activeLeadIds.size,
+                leadsCaptured: bucket.leadsCaptured
+            }));
 
             const durationMs = Date.now() - startMs;
             console.log(`📊 [analytics/tenant] ${tenantUuid.substring(0, 8)}...: ${totalMessages} msgs, ${activeLeads} ativos, ${leadsCaptured} capturados, ${successRate}% sucesso — ${durationMs}ms (${leads.length} leads)`);
@@ -177,6 +215,9 @@ function setupRoutes(app) {
                     activeLeads,
                     leadsCaptured,
                     successRate
+                },
+                series: {
+                    daily: dailySeries
                 }
             });
 

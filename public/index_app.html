@@ -15,24 +15,25 @@
     <!-- LM-UI V5: Driver.js CDN (onboarding guiado, carregamento nao-bloqueante) -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css">
     <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js" defer></script>
+    <script src="/public/lm-charts.js" defer></script>
 
     <style>
         :root {
-            --primary: #3b82f6;
-            --primary-dark: #2563eb;
-            --primary-light: #60a5fa;
-            --secondary: #8b5cf6;
-            --accent: #06d6a0;
+            --primary: #7c3aed;
+            --primary-dark: #6d28d9;
+            --primary-light: #7c3aed;
+            --secondary: #6d28d9;
+            --accent: #10b981;
             --success: #10b981;
-            --warning: #f59e0b;
-            --error: #ef4444;
+            --warning: #d97706;
+            --error: #dc2626;
             --dark: #0f172a;
-            --dark-surface: #1e293b;
-            --dark-elevated: #334155;
-            --dark-border: #475569;
-            --dark-text: #f8fafc;
-            --dark-text-secondary: #cbd5e1;
-            --dark-text-muted: #94a3b8;
+            --dark-surface: #ffffff;
+            --dark-elevated: #f8f5ff;
+            --dark-border: rgba(124, 58, 237, 0.22);
+            --dark-text: #0f172a;
+            --dark-text-secondary: #475569;
+            --dark-text-muted: #64748b;
             --white: #ffffff;
             --gray-50: #f8fafc;
             --gray-100: #f1f5f9;
@@ -44,16 +45,16 @@
             --gray-700: #334155;
             --gray-800: #1e293b;
             --gray-900: #0f172a;
-            --gradient-primary: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
-            --gradient-success: linear-gradient(135deg, var(--success) 0%, var(--accent) 100%);
-            --gradient-bg: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
-            --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
-            --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4);
-            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
-            --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
-            --border-subtle: rgba(148, 163, 184, 0.1);
-            --glass-bg: rgba(30, 41, 59, 0.8);
-            --glass-border: rgba(148, 163, 184, 0.2);
+            --gradient-primary: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+            --gradient-success: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            --gradient-bg: linear-gradient(160deg, #f5f0ff 0%, #ede9fe 50%, #f3ecff 100%);
+            --shadow-sm: 0 2px 6px rgba(124, 58, 237, 0.06);
+            --shadow-md: 0 6px 16px rgba(124, 58, 237, 0.08);
+            --shadow-lg: 0 10px 28px rgba(124, 58, 237, 0.09);
+            --shadow-xl: 0 18px 40px rgba(124, 58, 237, 0.11);
+            --border-subtle: rgba(124, 58, 237, 0.14);
+            --glass-bg: rgba(255, 255, 255, 0.96);
+            --glass-border: rgba(124, 58, 237, 0.16);
         }
 
         * {
@@ -1494,6 +1495,316 @@
                 padding: 1.25rem;
             }
         }
+
+        /* ═══ SITE.LINKMAGICO.APP.BR VISUAL THEME OVERRIDES ═══ */
+        body {
+            background-attachment: fixed;
+            color: var(--dark-text);
+        }
+
+        .header {
+            background: rgba(255, 255, 255, 0.95) !important;
+            border-bottom: 1px solid rgba(124, 58, 237, 0.14) !important;
+            box-shadow: 0 4px 20px rgba(124, 58, 237, 0.06) !important;
+        }
+
+        .status-indicator {
+            background: #ecfdf5 !important;
+            border-color: rgba(16, 185, 129, 0.35) !important;
+        }
+
+        .lgpd-badge {
+            background: #ede9fe !important;
+            border: 1px solid rgba(124, 58, 237, 0.25) !important;
+            color: #6d28d9 !important;
+        }
+
+        .control-panel,
+        .dashboard-header,
+        .analytics-card,
+        .chat-preview,
+        .widget-generator {
+            background: #ffffff !important;
+            border: 1px solid rgba(124, 58, 237, 0.14) !important;
+            box-shadow: 0 12px 32px rgba(124, 58, 237, 0.08), 0 2px 8px rgba(15, 23, 42, 0.03) !important;
+        }
+
+        .form-input {
+            background: #faf8ff !important;
+            border: 1.5px solid rgba(124, 58, 237, 0.22) !important;
+            color: #0f172a !important;
+        }
+
+        .form-input:focus {
+            background: #ffffff !important;
+            border-color: #7c3aed !important;
+            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14) !important;
+        }
+
+        .form-input::placeholder {
+            color: #94a3b8 !important;
+        }
+
+        .chatbot-link-url,
+        .extracted-data-section {
+            background: #f8f5ff !important;
+            border: 1px solid rgba(124, 58, 237, 0.16) !important;
+            color: #0f172a !important;
+        }
+
+        .copy-link-btn {
+            background: #ede9fe !important;
+            border-color: rgba(124, 58, 237, 0.3) !important;
+            color: #6d28d9 !important;
+        }
+
+        #emptyStateCard {
+            background: #ffffff !important;
+            border: 1px solid rgba(124, 58, 237, 0.18) !important;
+            box-shadow: 0 12px 32px rgba(124, 58, 237, 0.08) !important;
+        }
+
+        #emptyStateCard h3,
+        #emptyStateCard .fa-rocket {
+            color: #7c3aed !important;
+        }
+
+        #emptyStateCard p {
+            color: #475569 !important;
+        }
+
+        #onboardingCriticalWarning {
+            background: #fffbeb !important;
+            border: 1px solid rgba(217, 119, 6, 0.28) !important;
+        }
+
+        #onboardingCriticalWarning h3,
+        #onboardingCriticalWarning .fa-circle-info,
+        #onboardingCriticalWarning .lm-ui-accordion-chevron {
+            color: #b45309 !important;
+        }
+
+        #onboardingCriticalWarning .lm-ui-accordion-body p {
+            color: #334155 !important;
+        }
+
+        .chat-messages {
+            background: #faf8ff !important;
+        }
+
+        .bot .message-content {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            border: 1px solid rgba(124, 58, 237, 0.18) !important;
+        }
+
+        .chat-input {
+            background: #ffffff !important;
+            border-top: 1px solid rgba(124, 58, 237, 0.14) !important;
+        }
+
+        .chat-input-field {
+            background: #faf8ff !important;
+            color: #0f172a !important;
+            border-color: rgba(124, 58, 237, 0.22) !important;
+        }
+
+        .code-block,
+        .code-block pre {
+            background: #0f172a !important;
+            color: #e2e8f0 !important;
+            border-radius: 14px;
+        }
+
+        .v113-checkout-section {
+            background: #f8f5ff !important;
+            border: 1px solid rgba(124, 58, 237, 0.18) !important;
+        }
+
+        .v113-checkout-section h4 {
+            color: #6d28d9 !important;
+        }
+
+        .v113-checkout-input-row input {
+            background: #ffffff !important;
+            border: 1px solid rgba(124, 58, 237, 0.24) !important;
+            color: #0f172a !important;
+        }
+
+        .v113-checkout-input-row button,
+        #activateChatbotBtn {
+            background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%) !important;
+            color: #ffffff !important;
+            border-radius: 9999px !important;
+            box-shadow: 0 6px 18px rgba(124, 58, 237, 0.26) !important;
+        }
+
+        /* Dashboard & Analytics chart cards */
+        .lm-chart-card {
+            background: #ffffff;
+            border: 1px solid rgba(124, 58, 237, 0.16);
+            border-radius: 20px;
+            padding: 1.4rem 1.5rem;
+            box-shadow: 0 10px 28px rgba(124, 58, 237, 0.08);
+            margin-top: 1.2rem;
+        }
+
+        .lm-chart-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .lm-chart-title {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .lm-chart-sub {
+            font-size: 0.8rem;
+            color: #64748b;
+            margin-top: 2px;
+        }
+
+        .lm-chart-pills {
+            display: inline-flex;
+            gap: 6px;
+        }
+
+        .lm-chart-pill {
+            padding: 6px 12px;
+            border-radius: 9999px;
+            border: 1px solid rgba(124, 58, 237, 0.22);
+            background: #f8f5ff;
+            color: #475569;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .lm-chart-pill.active {
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        /* #newSystemsPanel (Sistemas Avançados / Analytics) light lavender restyle */
+        #newSystemsPanel {
+            background: linear-gradient(160deg, #f5f0ff 0%, #ede9fe 55%, #f3ecff 100%) !important;
+            color: #0f172a !important;
+        }
+
+        #newSystemsPanel > div > h1 {
+            color: #0f172a !important;
+        }
+
+        #newSystemsPanel .new-tab {
+            background: #ffffff !important;
+            color: #475569 !important;
+            border: 1px solid rgba(124, 58, 237, 0.18) !important;
+            border-radius: 9999px !important;
+            box-shadow: 0 2px 8px rgba(124, 58, 237, 0.06);
+        }
+
+        #newSystemsPanel .new-tab.active {
+            background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
+            color: #ffffff !important;
+            border-color: transparent !important;
+            box-shadow: 0 6px 16px rgba(124, 58, 237, 0.28);
+        }
+
+        #newSystemsPanel .new-tab-content > div,
+        #newSystemsPanel [style*="background:#1e293b"],
+        #newSystemsPanel [style*="background: #1e293b"] {
+            background: #ffffff !important;
+            border: 1px solid rgba(124, 58, 237, 0.14) !important;
+            box-shadow: 0 10px 30px rgba(124, 58, 237, 0.08) !important;
+            color: #0f172a !important;
+            border-radius: 20px !important;
+        }
+
+        #newSystemsPanel .new-tab-content [style*="background:#334155"],
+        #newSystemsPanel .new-tab-content [style*="background: #334155"] {
+            background: #f8f5ff !important;
+            border: 1px solid rgba(124, 58, 237, 0.14) !important;
+            color: #0f172a !important;
+        }
+
+        #newSystemsPanel .new-tab-content [style*="background:#0f172a"],
+        #newSystemsPanel .new-tab-content [style*="background: #0f172a"] {
+            background: #faf8ff !important;
+            border: 1px solid rgba(124, 58, 237, 0.16) !important;
+            color: #0f172a !important;
+        }
+
+        #newSystemsPanel .new-tab-content pre,
+        #newSystemsPanel .new-tab-content code,
+        #newSystemsPanel .new-tab-content #widget-code-output {
+            background: #0f172a !important;
+            color: #e2e8f0 !important;
+        }
+
+        #newSystemsPanel .new-tab-content [style*="color:#cbd5e1"],
+        #newSystemsPanel .new-tab-content [style*="color: #cbd5e1"],
+        #newSystemsPanel .new-tab-content [style*="color:#94a3b8"],
+        #newSystemsPanel .new-tab-content [style*="color: #94a3b8"] {
+            color: #475569 !important;
+        }
+
+        #newSystemsPanel .new-tab-content [style*="color:white"] {
+            color: #0f172a !important;
+        }
+
+        #newSystemsPanel .new-tab-content button[style*="color:white"],
+        #newSystemsPanel .new-tab-content button[style*="background:#3b82f6"],
+        #newSystemsPanel .new-tab-content button[style*="background:#10b981"],
+        #newSystemsPanel .new-tab-content button[style*="background:#ef4444"],
+        #newSystemsPanel .new-tab-content button[style*="background:#8b5cf6"],
+        #newSystemsPanel .new-tab-content button[style*="background:linear-gradient"],
+        #newSystemsPanel .new-tab-content .analytics-period-btn.active {
+            color: #ffffff !important;
+        }
+
+        #newSystemsPanel .new-tab-content button[style*="background:#3b82f6"],
+        #newSystemsPanel .new-tab-content .analytics-period-btn.active {
+            background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
+            border-radius: 9999px !important;
+        }
+
+        #newSystemsPanel .new-tab-content .analytics-period-btn:not(.active) {
+            background: #ede9fe !important;
+            color: #6d28d9 !important;
+            border-radius: 9999px !important;
+        }
+
+        #newSystemsPanel .new-tab-content h2,
+        #newSystemsPanel .new-tab-content h3,
+        #newSystemsPanel .new-tab-content h4,
+        #newSystemsPanel .new-tab-content [style*="color:#60a5fa"],
+        #newSystemsPanel .new-tab-content [style*="color: #60a5fa"] {
+            color: #6d28d9 !important;
+        }
+
+        #newSystemsPanel .new-tab-content input,
+        #newSystemsPanel .new-tab-content select,
+        #newSystemsPanel .new-tab-content textarea {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            border: 1.5px solid rgba(124, 58, 237, 0.24) !important;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f5f0ff;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(124, 58, 237, 0.28);
+        }
     </style>
 </head>
 
@@ -1925,10 +2236,10 @@
 
             <!-- UX-005: Card motivacional quando não há assistente ativo -->
             <div id="emptyStateCard"
-                style="background:linear-gradient(135deg, rgba(59,130,246,0.1), rgba(139,92,246,0.1)); border:1px solid rgba(59,130,246,0.25); border-radius:16px; padding:2.5rem; text-align:center; margin-bottom:1.5rem;">
-                <div style="font-size:2.5rem; margin-bottom:1rem;"><i class="fas fa-rocket" style="color:#60a5fa;"></i></div>
-                <h3 style="color:#60a5fa; margin:0 0 0.75rem 0; font-size:1.2rem;">Seu vendedor pode estar ativo em menos de 2 minutos</h3>
-                <p style="color:#94a3b8; margin:0; font-size:0.9rem; line-height:1.6;">Comece criando seu primeiro vendedor: preencha o nome e a URL ao lado,<br>e clique em "Ativar Assistente IA" para começar a vender no automático.</p>
+                style="background:#ffffff; border:1px solid rgba(124,58,237,0.18); border-radius:20px; padding:2.5rem; text-align:center; margin-bottom:1.5rem;">
+                <div style="font-size:2.5rem; margin-bottom:1rem;"><i class="fas fa-rocket" style="color:#7c3aed;"></i></div>
+                <h3 style="color:#6d28d9; margin:0 0 0.75rem 0; font-size:1.2rem;">Seu vendedor pode estar ativo em menos de 2 minutos</h3>
+                <p style="color:#475569; margin:0; font-size:0.9rem; line-height:1.6;">Comece criando seu primeiro vendedor: preencha o nome e a URL ao lado,<br>e clique em "Ativar Assistente IA" para começar a vender no automático.</p>
             </div>
 
             <!-- UX-005: Analytics oculto por padrão (aparece quando existir assistente ativo) -->
@@ -1963,13 +2274,29 @@
                         <div class="card-change"><i class="fas fa-arrow-up"></i> <span id="leadsToday">0</span> Hoje
                         </div>
                     </div>
-                    <div class="analytics-card" style="border:1px solid rgba(16,185,129,0.2); background:linear-gradient(135deg, rgba(16,185,129,0.05), rgba(30,41,59,0.5));">
+                    <div class="analytics-card" style="border:1px solid rgba(16,185,129,0.28); background:linear-gradient(135deg, rgba(16,185,129,0.08), #ffffff);">
                         <div class="card-header">
                             <span class="card-title">📈 Conversões</span>
-                            <div class="card-icon" style="background:rgba(16,185,129,0.15);"><i class="fas fa-chart-line" style="color:#10b981;"></i></div>
+                            <div class="card-icon" style="background:rgba(16,185,129,0.15);"><i class="fas fa-chart-line" style="color:#059669;"></i></div>
                         </div>
-                        <div class="card-value" id="conversionRate" style="color:#10b981;">0%</div>
+                        <div class="card-value" id="conversionRate" style="color:#059669;">0%</div>
                         <div class="card-change"><i class="fas fa-mouse-pointer"></i> <span id="convCtaClicks">0</span> CTAs · <span id="convCheckoutClicks">0</span> Checkouts</div>
+                    </div>
+                </div>
+
+                <div class="lm-chart-card" id="dashboardChartCard">
+                    <div class="lm-chart-header">
+                        <div>
+                            <div class="lm-chart-title">📈 Evolução de Conversões (CTAs vs Checkouts)</div>
+                            <div class="lm-chart-sub">Cliques de interesse e acessos ao checkout registrados no período</div>
+                        </div>
+                        <div class="lm-chart-pills">
+                            <button type="button" class="lm-chart-pill active" data-conv-days="7" onclick="switchDashboardChartRange(7)">7 dias</button>
+                            <button type="button" class="lm-chart-pill" data-conv-days="30" onclick="switchDashboardChartRange(30)">30 dias</button>
+                        </div>
+                    </div>
+                    <div style="position:relative; width:100%; min-height:220px;">
+                        <canvas id="dashboardConversionsChart"></canvas>
                     </div>
                 </div>
             </div>
@@ -2359,7 +2686,16 @@
                     const analyticsEl = document.getElementById('analyticsSection');
                     const emptyEl = document.getElementById('emptyStateCard');
                     if (activeCount > 0) {
-                        if (analyticsEl) analyticsEl.style.display = 'block';
+                        if (analyticsEl) {
+                            analyticsEl.style.display = 'block';
+                            if (typeof requestAnimationFrame === 'function') {
+                                requestAnimationFrame(() => {
+                                    if (typeof renderDashboardConversionsChart === 'function') {
+                                        renderDashboardConversionsChart(window._dashboardChartDays || 7);
+                                    }
+                                });
+                            }
+                        }
                         if (emptyEl) emptyEl.style.display = 'none';
                     } else {
                         if (analyticsEl) analyticsEl.style.display = 'none';
@@ -3229,20 +3565,32 @@
                         <div style="background:#334155; padding:1.5rem; border-radius:12px;">
                             <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">Total de Mensagens</div>
 
-                            <div id="analytics-messages" style="color:#60a5fa; font-size:2rem; font-weight:700;">-</div>
+                            <div id="analytics-messages" style="color:#7c3aed; font-size:2rem; font-weight:700;">-</div>
                         </div>
                         <div style="background:#334155; padding:1.5rem; border-radius:12px;">
                             <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">Leads Ativos</div>
-                            <div id="analytics-conversations" style="color:#10b981; font-size:2rem; font-weight:700;">-
+                            <div id="analytics-conversations" style="color:#059669; font-size:2rem; font-weight:700;">-
                             </div>
                         </div>
                         <div style="background:#334155; padding:1.5rem; border-radius:12px;">
                             <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">Leads Capturados</div>
-                            <div id="analytics-leads" style="color:#f59e0b; font-size:2rem; font-weight:700;">-</div>
+                            <div id="analytics-leads" style="color:#d97706; font-size:2rem; font-weight:700;">-</div>
                         </div>
                         <div style="background:#334155; padding:1.5rem; border-radius:12px;">
-                            <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">Taxa de Sucesso</div>
-                            <div id="analytics-success" style="color:#06d6a0; font-size:2rem; font-weight:700;">-</div>
+                            <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">Taxa de Sucesso (Engajamento)</div>
+                            <div id="analytics-success" style="color:#059669; font-size:2rem; font-weight:700;">-</div>
+                        </div>
+                    </div>
+
+                    <div class="lm-chart-card" id="analyticsTimelineCard" style="margin-bottom:1.5rem; margin-top:0;">
+                        <div class="lm-chart-header">
+                            <div>
+                                <div class="lm-chart-title">📈 Evolução Diária de Mensagens e Leads</div>
+                                <div class="lm-chart-sub" id="analyticsChartSubtitle">Histórico por dia (fuso horário UTC-3 / Brasília)</div>
+                            </div>
+                        </div>
+                        <div style="position:relative; width:100%; min-height:250px;">
+                            <canvas id="analyticsTimelineChart"></canvas>
                         </div>
                     </div>
 
@@ -4464,11 +4812,12 @@
         }
 
         .new-tab.active {
-            background: #3b82f6 !important;
+            background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
+            color: #ffffff !important;
         }
 
         .new-tab:hover {
-            opacity: 0.8;
+            opacity: 0.92;
         }
     </style>
 
@@ -5161,12 +5510,14 @@
             try {
                 // Atualizar visual dos botões de período
                 document.querySelectorAll('.analytics-period-btn').forEach(btn => {
-                    btn.style.background = '#334155';
-                    btn.style.color = '#94a3b8';
+                    btn.classList.remove('active');
+                    btn.style.background = '#ede9fe';
+                    btn.style.color = '#6d28d9';
                 });
                 const activeBtn = document.querySelector(`.analytics-period-btn[data-days="${days}"]`);
                 if (activeBtn) {
-                    activeBtn.style.background = '#3b82f6';
+                    activeBtn.classList.add('active');
+                    activeBtn.style.background = '#7c3aed';
                     activeBtn.style.color = 'white';
                 }
 
@@ -5180,7 +5531,7 @@
                 // [P-01 FIX] Ler credencial após inicialização concluída.
                 // Se vazia, omitir header para que o middleware autentique via sessão.
                 const tenantApiKey = localStorage.getItem('linkmagico_api_key') || '';
-                const fetchOptions = {};
+                const fetchOptions = { credentials: 'include' };
                 if (tenantApiKey) {
                     fetchOptions.headers = { 'X-API-Key': tenantApiKey };
                 }
@@ -5213,6 +5564,7 @@
                     document.getElementById('analytics-conversations').textContent = data.metrics.activeLeads;
                     document.getElementById('analytics-leads').textContent = data.metrics.leadsCaptured;
                     document.getElementById('analytics-success').textContent = data.metrics.successRate + '%';
+                    renderAnalyticsTimelineChart(data, days);
                     console.log(`📊 Analytics (${days}d): ${data.metrics.totalMessages} msgs, ` +
                         `${data.metrics.activeLeads} ativos, ${data.metrics.leadsCaptured} capturados, ` +
                         `${data.metrics.successRate}% sucesso`);
@@ -5227,6 +5579,51 @@
                 if (requestId !== _analyticsRequestId) return;
                 console.error('Erro ao carregar analytics:', error);
                 // Preservar valores anteriores — não zerar
+            }
+        }
+
+        function renderAnalyticsTimelineChart(data, days) {
+            try {
+                if (!window.LMCharts) return;
+                const daily = Array.isArray(data?.series?.daily) ? data.series.daily : [];
+                const subtitleEl = document.getElementById('analyticsChartSubtitle');
+                if (subtitleEl) {
+                    const effectiveDays = data?.period?.days || days || 30;
+                    subtitleEl.textContent = `Últimos ${effectiveDays} dias (fuso horário UTC-3 / Brasília)`;
+                }
+
+                const labels = daily.map(item => {
+                    const parts = String(item.date || '').split('-');
+                    return parts.length === 3 ? `${parts[2]}/${parts[1]}` : String(item.date || '');
+                });
+
+                window.LMCharts.renderLineBarChart('analyticsTimelineChart', {
+                    labels,
+                    height: 250,
+                    emptyText: 'Sem mensagens registradas neste período ainda',
+                    series: [
+                        {
+                            label: 'Mensagens',
+                            type: 'bar',
+                            color: '#7c3aed',
+                            values: daily.map(d => Number(d.messages || 0))
+                        },
+                        {
+                            label: 'Leads Ativos',
+                            type: 'line',
+                            color: '#10b981',
+                            values: daily.map(d => Number(d.activeLeads || 0))
+                        },
+                        {
+                            label: 'Leads Capturados',
+                            type: 'line',
+                            color: '#d97706',
+                            values: daily.map(d => Number(d.leadsCaptured || 0))
+                        }
+                    ]
+                });
+            } catch (chartErr) {
+                console.warn('[Analytics] Falha não crítica ao renderizar gráfico:', chartErr);
             }
         }
 
@@ -6354,12 +6751,14 @@
                         const convData = await convResp.json();
                         if (convData.success && convData.stats) {
                             const s = convData.stats;
+                            window._dashboardConversionStats = s;
                             const rateEl = document.getElementById('conversionRate');
                             const ctaEl = document.getElementById('convCtaClicks');
                             const chkEl = document.getElementById('convCheckoutClicks');
                             if (rateEl) rateEl.textContent = s.conversionRate || '0%';
                             if (ctaEl) ctaEl.textContent = s.totalCtaClicks || 0;
                             if (chkEl) chkEl.textContent = s.totalCheckoutClicks || 0;
+                            renderDashboardConversionsChart(window._dashboardChartDays || 7);
                             console.log(`📈 Conversões: ${s.totalCtaClicks} CTAs, ${s.totalCheckoutClicks} checkouts, taxa ${s.conversionRate}`);
                         }
                     }
@@ -6368,6 +6767,52 @@
                 }
             } catch (error) {
                 console.error('Erro ao carregar leads do dashboard:', error);
+            }
+        }
+
+        function switchDashboardChartRange(days) {
+            window._dashboardChartDays = days === 30 ? 30 : 7;
+            document.querySelectorAll('#dashboardChartCard [data-conv-days]').forEach(btn => {
+                const isTarget = Number(btn.getAttribute('data-conv-days')) === window._dashboardChartDays;
+                btn.classList.toggle('active', isTarget);
+            });
+            renderDashboardConversionsChart(window._dashboardChartDays);
+        }
+
+        function renderDashboardConversionsChart(days = 7) {
+            try {
+                if (!window.LMCharts) return;
+                const stats = window._dashboardConversionStats || {};
+                const rawList = Number(days) === 30
+                    ? (Array.isArray(stats.last30days) ? stats.last30days : [])
+                    : (Array.isArray(stats.last7days) ? stats.last7days : []);
+
+                const labels = rawList.map(item => {
+                    const parts = String(item.date || '').split('-');
+                    return parts.length === 3 ? `${parts[2]}/${parts[1]}` : String(item.date || '');
+                });
+
+                window.LMCharts.renderLineBarChart('dashboardConversionsChart', {
+                    labels,
+                    height: 220,
+                    emptyText: `Sem eventos de CTA ou checkout nos últimos ${days === 30 ? 30 : 7} dias`,
+                    series: [
+                        {
+                            label: 'Cliques CTA',
+                            type: 'bar',
+                            color: '#7c3aed',
+                            values: rawList.map(d => Number(d.cta || 0))
+                        },
+                        {
+                            label: 'Checkouts',
+                            type: 'line',
+                            color: '#10b981',
+                            values: rawList.map(d => Number(d.checkout || 0))
+                        }
+                    ]
+                });
+            } catch (chartErr) {
+                console.warn('[Dashboard] Falha não crítica ao renderizar gráfico:', chartErr);
             }
         }
 

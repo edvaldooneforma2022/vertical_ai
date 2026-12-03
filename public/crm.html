@@ -4,34 +4,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CRM Pipeline — Link Mágico V7.0</title>
+    <title>CRM Comercial — Link Mágico</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
         rel="stylesheet">
+    <script src="/public/lm-charts.js" defer></script>
     <style>
         :root {
-            --bg-primary: #0f172a;
-            --bg-secondary: #1e293b;
-            --bg-card: #1e293b;
-            --bg-hover: #334155;
-            --bg-input: #0f172a;
-            --border: #334155;
-            --text-primary: #f1f5f9;
-            --text-secondary: #94a3b8;
+            --bg-primary: #f5f0ff;
+            --bg-secondary: #ffffff;
+            --bg-card: #ffffff;
+            --bg-soft: #f8f5ff;
+            --bg-hover: #ede9fe;
+            --bg-input: #faf8ff;
+            --border: rgba(124, 58, 237, 0.14);
+            --border-strong: rgba(124, 58, 237, 0.28);
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
             --text-muted: #64748b;
-            --accent: #6366f1;
-            --accent-hover: #818cf8;
+            --accent: #7c3aed;
+            --accent-dark: #6d28d9;
+            --accent-hover: #6d28d9;
+            --accent-soft: #ede9fe;
+            --primary: #7c3aed;
+            --bg-card-hover: #f8f5ff;
             --success: #10b981;
-            --warning: #f59e0b;
-            --danger: #ef4444;
-            --info: #3b82f6;
-            --cold: #3b82f6;
-            --warm: #f59e0b;
-            --hot: #ef4444;
-            --radius: 12px;
-            --radius-sm: 8px;
-            --shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
-            --glass: rgba(30, 41, 59, 0.8);
+            --success-dark: #059669;
+            --warning: #d97706;
+            --danger: #dc2626;
+            --info: #2563eb;
+            --cold: #2563eb;
+            --warm: #d97706;
+            --hot: #dc2626;
+            --radius: 18px;
+            --radius-sm: 12px;
+            --radius-pill: 9999px;
+            --shadow: 0 10px 30px rgba(124, 58, 237, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+            --shadow-hover: 0 14px 36px rgba(124, 58, 237, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+            --glass: rgba(255, 255, 255, 0.94);
         }
 
         * {
@@ -42,16 +52,18 @@
 
         body {
             font-family: 'Inter', sans-serif;
-            background: var(--bg-primary);
+            background: linear-gradient(160deg, #f5f0ff 0%, #ede9fe 50%, #f3ecff 100%);
+            background-attachment: fixed;
             color: var(--text-primary);
             min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
         }
 
         /* ===== HEADER ===== */
         .header {
-            background: linear-gradient(135deg, var(--bg-secondary), #1a1f3a);
+            background: var(--glass);
             border-bottom: 1px solid var(--border);
-            padding: 16px 24px;
+            padding: 14px 28px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -59,66 +71,98 @@
             position: sticky;
             top: 0;
             z-index: 100;
+            box-shadow: 0 4px 20px rgba(124, 58, 237, 0.06);
         }
 
         .header-left {
             display: flex;
             align-items: center;
-            gap: 16px;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .brand-mark {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 800;
+            font-size: 1rem;
+            color: var(--text-primary);
+            letter-spacing: -0.02em;
+        }
+
+        .brand-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.95rem;
+            box-shadow: 0 4px 12px rgba(124, 58, 237, 0.25);
         }
 
         .header h1 {
-            font-size: 1.25rem;
-            font-weight: 700;
-            background: linear-gradient(135deg, #818cf8, #6366f1);
+            font-size: 1.15rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #0f172a 0%, #7c3aed 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
+            letter-spacing: -0.02em;
         }
 
         .header .badge {
-            background: var(--accent);
-            color: #fff;
-            padding: 2px 10px;
-            border-radius: 20px;
-            font-size: 0.7rem;
-            font-weight: 600;
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+            border: 1px solid var(--border);
+            padding: 4px 12px;
+            border-radius: var(--radius-pill);
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
         }
 
         .btn-back {
-            background: none;
-            border: 1px solid var(--border);
+            background: #ffffff;
+            border: 1px solid var(--border-strong);
             color: var(--text-secondary);
             padding: 8px 16px;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-pill);
             cursor: pointer;
             font-size: 0.85rem;
+            font-weight: 600;
             transition: all 0.2s;
         }
 
         .btn-back:hover {
             border-color: var(--accent);
             color: var(--accent);
+            background: var(--bg-soft);
         }
 
         /* ===== TABS ===== */
         .tabs {
             display: flex;
-            gap: 4px;
-            padding: 12px 24px;
-            background: var(--bg-secondary);
+            gap: 8px;
+            padding: 12px 28px;
+            background: rgba(255, 255, 255, 0.86);
+            backdrop-filter: blur(8px);
             border-bottom: 1px solid var(--border);
             overflow-x: auto;
         }
 
         .tab {
-            padding: 10px 20px;
-            border: none;
+            padding: 9px 18px;
+            border: 1px solid transparent;
             background: transparent;
             color: var(--text-secondary);
             cursor: pointer;
-            border-radius: var(--radius-sm);
-            font-size: 0.875rem;
-            font-weight: 500;
+            border-radius: var(--radius-pill);
+            font-size: 0.86rem;
+            font-weight: 600;
             transition: all 0.2s;
             white-space: nowrap;
             display: flex;
@@ -128,23 +172,25 @@
 
         .tab:hover {
             background: var(--bg-hover);
-            color: var(--text-primary);
+            color: var(--accent-dark);
         }
 
         .tab.active {
-            background: var(--accent);
-            color: #fff;
-            box-shadow: 0 2px 12px rgba(99, 102, 241, 0.3);
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(124, 58, 237, 0.28);
         }
 
         /* ===== CONTENT ===== */
         .content {
-            padding: 24px;
+            padding: 24px 28px 40px;
+            max-width: 1480px;
+            margin: 0 auto;
         }
 
         .tab-panel {
             display: none;
-            animation: fadeIn 0.3s;
+            animation: fadeIn 0.25s ease-out;
         }
 
         .tab-panel.active {
@@ -163,6 +209,64 @@
             }
         }
 
+        /* ===== TOOLBAR & FILTERS ===== */
+        .crm-toolbar {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 14px 18px;
+            margin-bottom: 18px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .crm-toolbar-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            flex: 1;
+        }
+
+        .crm-input,
+        .crm-select {
+            padding: 9px 14px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 0.86rem;
+            font-family: inherit;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .crm-input {
+            min-width: 220px;
+            flex: 1;
+            max-width: 340px;
+        }
+
+        .crm-input:focus,
+        .crm-select:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14);
+        }
+
+        .crm-pill-count {
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+            padding: 6px 12px;
+            border-radius: var(--radius-pill);
+            font-size: 0.78rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
         /* ===== KANBAN ===== */
         .kanban-board {
             display: flex;
@@ -170,30 +274,36 @@
             overflow-x: auto;
             padding-bottom: 16px;
             min-height: 60vh;
+            align-items: flex-start;
         }
 
         .kanban-column {
-            min-width: 280px;
+            min-width: 285px;
             max-width: 320px;
-            flex-shrink: 0;
+            flex: 1 0 285px;
             background: var(--bg-secondary);
             border-radius: var(--radius);
             border: 1px solid var(--border);
+            box-shadow: var(--shadow);
             display: flex;
             flex-direction: column;
+            max-height: 76vh;
         }
 
         .kanban-column-header {
             padding: 14px 16px;
             border-bottom: 1px solid var(--border);
+            background: var(--bg-soft);
+            border-radius: var(--radius) var(--radius) 0 0;
             display: flex;
             align-items: center;
             justify-content: space-between;
         }
 
         .kanban-column-header .stage-name {
-            font-weight: 600;
+            font-weight: 700;
             font-size: 0.9rem;
+            color: var(--text-primary);
             display: flex;
             align-items: center;
             gap: 8px;
@@ -203,14 +313,16 @@
             width: 10px;
             height: 10px;
             border-radius: 50%;
+            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.08);
         }
 
         .kanban-column-header .stage-count {
-            background: var(--bg-hover);
-            padding: 2px 8px;
-            border-radius: 10px;
+            background: var(--accent-soft);
+            padding: 3px 10px;
+            border-radius: var(--radius-pill);
             font-size: 0.75rem;
-            color: var(--text-secondary);
+            font-weight: 700;
+            color: var(--accent-dark);
         }
 
         .kanban-cards {
@@ -221,26 +333,27 @@
         }
 
         .kanban-cards.drag-over {
-            background: rgba(99, 102, 241, 0.05);
+            background: rgba(124, 58, 237, 0.06);
             border: 2px dashed var(--accent);
             border-radius: var(--radius-sm);
         }
 
         .kanban-card {
-            background: var(--bg-primary);
+            background: #ffffff;
             border: 1px solid var(--border);
-            border-radius: var(--radius-sm);
+            border-radius: 14px;
             padding: 14px;
             margin-bottom: 10px;
-            cursor: grab;
+            cursor: pointer;
             transition: all 0.2s;
             position: relative;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
         }
 
         .kanban-card:hover {
             border-color: var(--accent);
             transform: translateY(-2px);
-            box-shadow: var(--shadow);
+            box-shadow: var(--shadow-hover);
         }
 
         .kanban-card.dragging {
@@ -249,62 +362,89 @@
         }
 
         .kanban-card .lead-name {
-            font-weight: 600;
-            font-size: 0.9rem;
+            font-weight: 700;
+            font-size: 0.92rem;
+            color: var(--text-primary);
             margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
         }
 
         .kanban-card .lead-email {
-            font-size: 0.8rem;
+            font-size: 0.79rem;
             color: var(--text-secondary);
+            margin-bottom: 6px;
+            word-break: break-word;
+        }
+
+        .kanban-card .lead-snippet {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+            background: var(--bg-soft);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 6px 8px;
             margin-bottom: 8px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
         }
 
         .kanban-card .lead-meta {
             display: flex;
             align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
             gap: 8px;
         }
 
+        .temp-badge,
         .kanban-card .temp-badge {
-            padding: 2px 8px;
-            border-radius: 10px;
-            font-size: 0.7rem;
-            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: var(--radius-pill);
+            font-size: 0.72rem;
+            font-weight: 700;
             cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
         }
 
         .temp-badge.cold {
-            background: rgba(59, 130, 246, 0.15);
-            color: var(--cold);
+            background: rgba(37, 99, 235, 0.12);
+            color: #1d4ed8;
         }
 
         .temp-badge.warm {
-            background: rgba(245, 158, 11, 0.15);
-            color: var(--warm);
+            background: rgba(217, 119, 6, 0.14);
+            color: #b45309;
         }
 
         .temp-badge.hot {
-            background: rgba(239, 68, 68, 0.15);
-            color: var(--hot);
+            background: rgba(220, 38, 38, 0.12);
+            color: #b91c1c;
         }
 
         .kanban-card .lead-value {
             font-size: 0.8rem;
-            color: var(--success);
-            font-weight: 600;
+            color: var(--success-dark);
+            font-weight: 700;
         }
 
         /* ===== FORMS & MODALS ===== */
         .modal-overlay {
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.6);
-            backdrop-filter: blur(4px);
+            background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: blur(5px);
             display: none;
             justify-content: center;
             align-items: center;
             z-index: 200;
+            padding: 16px;
         }
 
         .modal-overlay.active {
@@ -314,19 +454,33 @@
         .modal {
             background: var(--bg-secondary);
             border: 1px solid var(--border);
-            border-radius: var(--radius);
+            border-radius: 22px;
             padding: 28px;
             width: 95%;
-            max-width: 500px;
-            box-shadow: var(--shadow);
+            max-width: 520px;
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+            color: var(--text-primary);
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal.modal-wide {
+            max-width: 940px;
+            width: 96%;
+            padding: 24px 28px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
         }
 
         .modal h2 {
-            font-size: 1.1rem;
-            margin-bottom: 20px;
+            font-size: 1.15rem;
+            font-weight: 800;
+            margin-bottom: 18px;
             display: flex;
             align-items: center;
             gap: 8px;
+            color: var(--text-primary);
         }
 
         .form-group {
@@ -336,7 +490,7 @@
         .form-group label {
             display: block;
             font-size: 0.8rem;
-            font-weight: 500;
+            font-weight: 600;
             color: var(--text-secondary);
             margin-bottom: 6px;
         }
@@ -347,7 +501,7 @@
             width: 100%;
             padding: 10px 14px;
             background: var(--bg-input);
-            border: 1px solid var(--border);
+            border: 1px solid var(--border-strong);
             border-radius: var(--radius-sm);
             color: var(--text-primary);
             font-size: 0.9rem;
@@ -359,6 +513,7 @@
         .form-group textarea:focus {
             outline: none;
             border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14);
         }
 
         .form-group textarea {
@@ -377,7 +532,7 @@
         .btn {
             padding: 10px 20px;
             border: none;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-pill);
             font-weight: 600;
             font-size: 0.85rem;
             cursor: pointer;
@@ -388,36 +543,49 @@
         }
 
         .btn-primary {
-            background: var(--accent);
-            color: #fff;
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(124, 58, 237, 0.24);
         }
 
         .btn-primary:hover {
-            background: var(--accent-hover);
-            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+            background: linear-gradient(135deg, #6d28d9, #5b21b6);
+            box-shadow: 0 6px 18px rgba(124, 58, 237, 0.34);
+            transform: translateY(-1px);
         }
 
         .btn-secondary {
-            background: var(--bg-hover);
-            color: var(--text-primary);
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+            border: 1px solid var(--border-strong);
         }
 
         .btn-secondary:hover {
-            background: var(--border);
+            background: #ddd6fe;
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.24);
+        }
+
+        .btn-success:hover {
+            background: linear-gradient(135deg, #059669, #047857);
         }
 
         .btn-danger {
-            background: transparent;
+            background: #fef2f2;
             color: var(--danger);
-            border: 1px solid var(--danger);
+            border: 1px solid rgba(220, 38, 38, 0.3);
         }
 
         .btn-danger:hover {
-            background: rgba(239, 68, 68, 0.1);
+            background: #fee2e2;
         }
 
         .btn-sm {
-            padding: 6px 12px;
+            padding: 6px 14px;
             font-size: 0.8rem;
         }
 
@@ -425,26 +593,57 @@
         .data-table {
             width: 100%;
             border-collapse: collapse;
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            overflow: hidden;
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
         }
 
         .data-table th {
             text-align: left;
-            padding: 12px 16px;
-            font-size: 0.75rem;
+            padding: 14px 16px;
+            font-size: 0.74rem;
             text-transform: uppercase;
             color: var(--text-muted);
-            font-weight: 600;
+            font-weight: 700;
+            background: var(--bg-soft);
             border-bottom: 1px solid var(--border);
+            letter-spacing: 0.04em;
         }
 
         .data-table td {
-            padding: 12px 16px;
+            padding: 13px 16px;
             border-bottom: 1px solid var(--border);
             font-size: 0.875rem;
+            color: var(--text-primary);
         }
 
-        .data-table tr:hover {
-            background: var(--bg-hover);
+        .data-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .data-table tr:hover td {
+            background: var(--bg-soft);
+        }
+
+        .crm-link-btn {
+            background: none;
+            border: none;
+            color: var(--accent-dark);
+            font-weight: 700;
+            cursor: pointer;
+            font-size: inherit;
+            font-family: inherit;
+            text-align: left;
+            padding: 0;
+            text-decoration: underline;
+            text-decoration-color: rgba(124, 58, 237, 0.35);
+            text-underline-offset: 3px;
+        }
+
+        .crm-link-btn:hover {
+            color: #5b21b6;
         }
 
         /* ===== STATS CARDS ===== */
@@ -456,29 +655,33 @@
         }
 
         .stat-card {
-            background: var(--bg-secondary);
+            background: var(--bg-card);
             border: 1px solid var(--border);
             border-radius: var(--radius);
             padding: 20px;
+            box-shadow: var(--shadow);
             transition: all 0.2s;
         }
 
         .stat-card:hover {
             border-color: var(--accent);
             transform: translateY(-2px);
+            box-shadow: var(--shadow-hover);
         }
 
         .stat-card .stat-label {
             font-size: 0.75rem;
             color: var(--text-muted);
             text-transform: uppercase;
-            font-weight: 600;
+            font-weight: 700;
             margin-bottom: 8px;
+            letter-spacing: 0.03em;
         }
 
         .stat-card .stat-value {
-            font-size: 1.8rem;
+            font-size: 1.75rem;
             font-weight: 800;
+            color: var(--text-primary);
         }
 
         .stat-card .stat-value.accent {
@@ -486,7 +689,7 @@
         }
 
         .stat-card .stat-value.success {
-            color: var(--success);
+            color: var(--success-dark);
         }
 
         .stat-card .stat-value.warning {
@@ -502,24 +705,29 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 18px;
         }
 
         .section-header h2 {
-            font-size: 1.1rem;
-            font-weight: 700;
+            font-size: 1.15rem;
+            font-weight: 800;
+            color: var(--text-primary);
         }
 
         /* ===== RULES LIST ===== */
         .rule-card {
-            background: var(--bg-secondary);
+            background: var(--bg-card);
             border: 1px solid var(--border);
             border-radius: var(--radius);
-            padding: 18px;
+            padding: 18px 20px;
             margin-bottom: 12px;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 12px;
+            box-shadow: var(--shadow);
             transition: all 0.2s;
         }
 
@@ -532,7 +740,8 @@
         }
 
         .rule-name {
-            font-weight: 600;
+            font-weight: 700;
+            color: var(--text-primary);
             margin-bottom: 4px;
         }
 
@@ -567,22 +776,322 @@
         /* ===== PIPELINE BAR ===== */
         .pipeline-bar {
             display: flex;
-            gap: 2px;
-            height: 32px;
+            gap: 3px;
+            height: 36px;
             border-radius: var(--radius-sm);
             overflow: hidden;
             margin-bottom: 24px;
+            background: var(--bg-soft);
+            padding: 3px;
+            border: 1px solid var(--border);
         }
 
         .pipeline-segment {
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 0.7rem;
-            font-weight: 600;
-            color: #fff;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #ffffff;
             min-width: 40px;
+            border-radius: 8px;
             transition: all 0.3s;
+        }
+
+        /* ===== CHARTS GRID & CARDS ===== */
+        .charts-grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+            gap: 18px;
+            margin: 22px 0 26px;
+        }
+
+        .chart-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: var(--shadow);
+        }
+
+        .chart-card-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .chart-card-title {
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .chart-card-sub {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+        }
+
+        .chart-canvas-wrap {
+            position: relative;
+            width: 100%;
+            min-height: 240px;
+        }
+
+        /* ===== CONVERSATIONS SPLIT VIEW ===== */
+        .crm-split-layout {
+            display: grid;
+            grid-template-columns: minmax(290px, 370px) 1fr;
+            gap: 18px;
+            height: calc(100vh - 255px);
+            min-height: 540px;
+        }
+
+        .crm-pane {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .crm-pane-header {
+            padding: 14px 18px;
+            background: var(--bg-soft);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .conv-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+        }
+
+        .conv-item {
+            padding: 12px 14px;
+            border-radius: 14px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            background: #ffffff;
+            border: 1px solid var(--border);
+            transition: all 0.2s;
+        }
+
+        .conv-item:hover {
+            border-color: var(--accent);
+            background: var(--bg-soft);
+        }
+
+        .conv-item.active {
+            background: #f3e8ff;
+            border-color: var(--accent);
+            box-shadow: 0 4px 14px rgba(124, 58, 237, 0.14);
+        }
+
+        .chat-stream {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            background: #fbf9ff;
+        }
+
+        .chat-bubble-row {
+            display: flex;
+            width: 100%;
+        }
+
+        .chat-bubble-row.user {
+            justify-content: flex-start;
+        }
+
+        .chat-bubble-row.bot {
+            justify-content: flex-end;
+        }
+
+        .chat-bubble {
+            max-width: 75%;
+            padding: 11px 15px;
+            font-size: 0.87rem;
+            line-height: 1.5;
+            word-break: break-word;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+        }
+
+        .chat-bubble.user {
+            background: #ffffff;
+            color: var(--text-primary);
+            border: 1px solid var(--border-strong);
+            border-radius: 4px 16px 16px 16px;
+        }
+
+        .chat-bubble.bot {
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            border: 1px solid #6d28d9;
+            border-radius: 16px 4px 16px 16px;
+        }
+
+        .chat-bubble-meta {
+            font-size: 0.7rem;
+            margin-top: 6px;
+            opacity: 0.78;
+            text-align: right;
+        }
+
+        /* ===== HISTORY TIMELINE ===== */
+        .history-timeline {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .history-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 16px 18px;
+            box-shadow: var(--shadow);
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            transition: border-color 0.2s;
+        }
+
+        .history-item:hover {
+            border-color: var(--accent);
+        }
+
+        .history-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            background: var(--accent-soft);
+            color: var(--accent-dark);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1rem;
+            flex-shrink: 0;
+        }
+
+        .history-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .history-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        .history-title {
+            font-weight: 700;
+            font-size: 0.92rem;
+            color: var(--text-primary);
+        }
+
+        .history-time {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+        }
+
+        .history-desc {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            line-height: 1.45;
+        }
+
+        .history-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 8px;
+            align-items: center;
+        }
+
+        /* ===== UNIFIED LEAD MODAL ===== */
+        .lead-modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 14px;
+            padding-bottom: 14px;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 14px;
+        }
+
+        .lead-modal-tabs {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+
+        .lead-modal-tab {
+            padding: 7px 14px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-strong);
+            background: var(--bg-soft);
+            color: var(--text-secondary);
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .lead-modal-tab.active {
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        .lead-modal-body {
+            flex: 1;
+            overflow-y: auto;
+            padding-right: 4px;
+            max-height: 62vh;
+        }
+
+        .lead-info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .lead-info-box {
+            background: var(--bg-soft);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 12px 14px;
+        }
+
+        .lead-info-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+        }
+
+        .lead-info-value {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            word-break: break-word;
         }
 
         /* ===== EMPTY STATE ===== */
@@ -590,16 +1099,20 @@
             text-align: center;
             padding: 60px 20px;
             color: var(--text-muted);
+            background: var(--bg-card);
+            border: 1px dashed var(--border-strong);
+            border-radius: var(--radius);
         }
 
         .empty-state .icon {
-            font-size: 3rem;
-            margin-bottom: 16px;
+            font-size: 2.8rem;
+            margin-bottom: 12px;
         }
 
         .empty-state p {
-            font-size: 0.9rem;
+            font-size: 0.92rem;
             margin-bottom: 16px;
+            color: var(--text-secondary);
         }
 
         /* ===== LOADING ===== */
@@ -611,9 +1124,9 @@
 
         .loading .spinner {
             display: inline-block;
-            width: 32px;
-            height: 32px;
-            border: 3px solid var(--border);
+            width: 34px;
+            height: 34px;
+            border: 3px solid var(--accent-soft);
             border-top-color: var(--accent);
             border-radius: 50%;
             animation: spin 0.8s linear infinite;
@@ -627,8 +1140,8 @@
 
         /* ===== SCROLLBAR ===== */
         ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
+            width: 7px;
+            height: 7px;
         }
 
         ::-webkit-scrollbar-track {
@@ -636,15 +1149,34 @@
         }
 
         ::-webkit-scrollbar-thumb {
-            background: var(--border);
-            border-radius: 3px;
+            background: rgba(124, 58, 237, 0.25);
+            border-radius: 99px;
         }
 
         ::-webkit-scrollbar-thumb:hover {
-            background: var(--text-muted);
+            background: rgba(124, 58, 237, 0.45);
+        }
+
+        @media (max-width: 900px) {
+            .crm-split-layout {
+                grid-template-columns: 1fr;
+                height: auto;
+            }
         }
 
         @media (max-width: 768px) {
+            .header {
+                padding: 12px 16px;
+            }
+
+            .tabs {
+                padding: 10px 16px;
+            }
+
+            .content {
+                padding: 16px;
+            }
+
             .kanban-board {
                 flex-direction: column;
             }
@@ -652,10 +1184,12 @@
             .kanban-column {
                 max-width: 100%;
                 min-width: 100%;
+                max-height: none;
             }
 
-            .stats-grid {
-                grid-template-columns: repeat(2, 1fr);
+            .stats-grid,
+            .charts-grid-2 {
+                grid-template-columns: 1fr;
             }
         }
     </style>
@@ -667,15 +1201,20 @@
     <div class="header">
         <div class="header-left">
             <button class="btn-back" onclick="window.history.back()">← Voltar</button>
+            <span class="brand-mark"><span class="brand-icon">⚡</span>LinkMágico</span>
             <h1>🏢 CRM Pipeline</h1>
-            <span class="badge">V7.0</span>
+            <span class="badge">Comercial 360°</span>
         </div>
-        <div id="connectionStatus" style="font-size:0.8rem; color: var(--text-muted);">Conectando...</div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span id="connectionStatus" class="crm-pill-count" style="color:var(--text-muted); background:var(--bg-soft);">Conectando...</span>
+        </div>
     </div>
 
     <!-- TABS -->
     <div class="tabs">
         <button class="tab active" data-tab="pipeline" onclick="switchTab('pipeline')">📊 Pipeline</button>
+        <button class="tab" data-tab="conversations" onclick="switchTab('conversations')">💬 Conversas</button>
+        <button class="tab" data-tab="history" onclick="switchTab('history')">📜 Histórico</button>
         <button class="tab" data-tab="followup" onclick="switchTab('followup')">🔄 Follow-Up</button>
         <button class="tab" data-tab="automation" onclick="switchTab('automation')">⚡ Automação</button>
         <button class="tab" data-tab="deals" onclick="switchTab('deals')">💰 Deals</button>
@@ -689,11 +1228,121 @@
 
         <!-- ===== TAB: PIPELINE (KANBAN) ===== -->
         <div id="tab-pipeline" class="tab-panel active">
+            <div class="crm-toolbar">
+                <div class="crm-toolbar-group">
+                    <input type="text" id="kanbanSearchInput" class="crm-input" placeholder="🔍 Buscar lead por nome, e-mail ou telefone..." oninput="filterKanbanView()">
+                    <select id="kanbanStageFilter" class="crm-select" onchange="filterKanbanView()">
+                        <option value="all">Todos os estágios</option>
+                    </select>
+                    <select id="kanbanTempFilter" class="crm-select" onchange="filterKanbanView()">
+                        <option value="all">Todas as temperaturas</option>
+                        <option value="hot">🔥 Quente</option>
+                        <option value="warm">🌤️ Morno</option>
+                        <option value="cold">❄️ Frio</option>
+                    </select>
+                    <span id="kanbanVisibleCount" class="crm-pill-count">0 leads</span>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <button class="btn btn-secondary btn-sm" onclick="syncLeadsToCrm(this)">🔄 Sincronizar Leads</button>
+                </div>
+            </div>
             <div class="loading" id="kanbanLoading">
                 <div class="spinner"></div>
                 <p style="margin-top:12px;">Carregando pipeline...</p>
             </div>
             <div id="kanbanBoard" class="kanban-board" style="display:none;"></div>
+        </div>
+
+        <!-- ===== TAB: CONVERSAS (WEB / CHAT-VENDEDOR IA) ===== -->
+        <div id="tab-conversations" class="tab-panel">
+            <div class="section-header">
+                <div>
+                    <h2>💬 Conversas do Chat-Vendedor IA</h2>
+                    <p style="color:var(--text-secondary); font-size:0.86rem; margin-top:4px;">Histórico isolado das interações Web / Widget com o agente de vendas da sua conta.</p>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <span id="convTotalBadge" class="crm-pill-count">0 conversas</span>
+                    <span id="convActiveBadge" class="crm-pill-count" style="background:#dcfce7; color:#047857;">0 ativas</span>
+                    <button class="btn btn-secondary btn-sm" onclick="loadConversations()">🔄 Atualizar</button>
+                </div>
+            </div>
+            <div class="crm-split-layout">
+                <div class="crm-pane">
+                    <div class="crm-pane-header">
+                        <input type="text" id="convSearchInput" class="crm-input" style="max-width:100%; width:100%; min-width:0;" placeholder="🔍 Buscar lead, mensagem ou URL..." oninput="debounceConversationsSearch()">
+                        <div style="display:flex; gap:8px;">
+                            <select id="convStatusFilter" class="crm-select" style="flex:1;" onchange="loadConversations()">
+                                <option value="">Todos os status</option>
+                                <option value="active">🟢 Ativas</option>
+                                <option value="closed">⚪ Encerradas</option>
+                            </select>
+                            <select id="convTempFilter" class="crm-select" style="flex:1;" onchange="loadConversations()">
+                                <option value="">Temperatura</option>
+                                <option value="hot">🔥 Quente</option>
+                                <option value="warm">🌤️ Morno</option>
+                                <option value="cold">❄️ Frio</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="conversationsList" class="conv-list">
+                        <div class="loading"><div class="spinner"></div><p style="margin-top:10px;">Carregando conversas...</p></div>
+                    </div>
+                </div>
+                <div class="crm-pane">
+                    <div id="convDetailHeader" class="crm-pane-header" style="flex-direction:row; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                        <div>
+                            <strong id="convDetailName" style="font-size:1rem; color:var(--text-primary); display:block;">Selecione uma conversa</strong>
+                            <span id="convDetailMeta" style="font-size:0.8rem; color:var(--text-secondary);">Clique em um lead à esquerda para inspecionar o histórico completo com a IA.</span>
+                        </div>
+                        <div id="convDetailActions" style="display:none; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <span id="convDetailStageBadge" class="crm-pill-count"></span>
+                            <span id="convDetailStatusBadge" class="crm-pill-count"></span>
+                            <button class="btn btn-primary btn-sm" onclick="openSelectedConversationLeadModal()">Ficha 360° →</button>
+                        </div>
+                    </div>
+                    <div id="convMessagesBody" class="chat-stream">
+                        <div style="margin:auto; text-align:center; color:var(--text-muted); max-width:340px;">
+                            <div style="font-size:2.4rem; margin-bottom:10px;">💬</div>
+                            <p>Selecione uma conversa à esquerda para visualizar as perguntas do visitante e as respostas do Chat-Vendedor IA.</p>
+                        </div>
+                    </div>
+                    <div id="convQuickNoteBar" style="display:none; padding:12px 16px; border-top:1px solid var(--border); background:var(--bg-soft); gap:8px; align-items:center;">
+                        <input type="text" id="convQuickNoteInput" class="crm-input" style="max-width:none; flex:1;" placeholder="Registrar nota rápida sobre este atendimento no Histórico CRM..." onkeydown="if(event.key==='Enter') submitConversationQuickNote()">
+                        <button class="btn btn-primary btn-sm" onclick="submitConversationQuickNote()">Salvar Nota</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== TAB: HISTÓRICO UNIFICADO ===== -->
+        <div id="tab-history" class="tab-panel">
+            <div class="section-header">
+                <div>
+                    <h2>📜 Histórico Unificado CRM & Follow-Up</h2>
+                    <p style="color:var(--text-secondary); font-size:0.86rem; margin-top:4px;">Linha do tempo auditável de mudanças de estágio, temperaturas, notas e envios de follow-up.</p>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <span id="historyTotalBadge" class="crm-pill-count">0 eventos</span>
+                    <button class="btn btn-secondary btn-sm" onclick="loadHistory()">🔄 Atualizar</button>
+                </div>
+            </div>
+            <div class="crm-toolbar">
+                <div class="crm-toolbar-group">
+                    <input type="text" id="historySearchInput" class="crm-input" placeholder="🔍 Filtrar por lead, descrição ou e-mail..." oninput="debounceHistorySearch()">
+                    <select id="historyTypeFilter" class="crm-select" onchange="loadHistory()">
+                        <option value="all">Todos os eventos</option>
+                        <option value="stage_change">📦 Mudança de estágio</option>
+                        <option value="temperature_change">🌡️ Temperatura</option>
+                        <option value="note">📝 Notas</option>
+                        <option value="lead_created">📥 Captura de lead</option>
+                        <option value="followup">🔄 Jobs Follow-Up</option>
+                        <option value="activity">📋 Somente Atividades CRM</option>
+                    </select>
+                </div>
+            </div>
+            <div id="historyTimelineList" class="history-timeline">
+                <div class="loading"><div class="spinner"></div><p style="margin-top:10px;">Carregando histórico...</p></div>
+            </div>
         </div>
 
         <!-- ===== TAB: FOLLOW-UP ===== -->
@@ -781,8 +1430,41 @@
         <div id="tab-reports" class="tab-panel">
             <div class="section-header">
                 <h2>📈 Relatórios Comerciais</h2>
+                <button class="btn btn-secondary btn-sm" onclick="loadReports()">🔄 Atualizar Relatórios</button>
             </div>
             <div class="stats-grid" id="reportStats"></div>
+
+            <div class="charts-grid-2" id="crmReportChartsGrid">
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span class="chart-card-title">📊 Leads por Estágio do Pipeline</span>
+                        <span class="chart-card-sub">Quantidade por etapa</span>
+                    </div>
+                    <div class="chart-canvas-wrap"><canvas id="crmStageChart"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span class="chart-card-title">🌡️ Distribuição por Temperatura</span>
+                        <span class="chart-card-sub">Frio, Morno e Quente</span>
+                    </div>
+                    <div class="chart-canvas-wrap"><canvas id="crmTempChart"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span class="chart-card-title">💰 Receita Estimada por Canal</span>
+                        <span class="chart-card-sub">Origem comercial</span>
+                    </div>
+                    <div class="chart-canvas-wrap"><canvas id="crmRevenueChannelChart"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span class="chart-card-title">🔄 Desempenho de Follow-Up</span>
+                        <span class="chart-card-sub">Status dos disparos</span>
+                    </div>
+                    <div class="chart-canvas-wrap"><canvas id="crmFollowupChart"></canvas></div>
+                </div>
+            </div>
+
             <div style="margin-top:24px;">
                 <h3 style="font-size:1rem; margin-bottom:16px;">Distribuição por Estágio (Conversão)</h3>
                 <div id="pipelineBar" class="pipeline-bar"></div>
@@ -978,36 +1660,134 @@
         </div>
     </div>
 
+    <!-- ===== MODAL: Ficha Unificada 360° do Lead ===== -->
+    <div class="modal-overlay" id="leadDetailModal" onclick="if(event.target===this) closeModal('leadDetailModal')">
+        <div class="modal modal-wide">
+            <div class="lead-modal-header">
+                <div style="min-width:0;">
+                    <h2 id="lmTitle" style="margin-bottom:4px;">👤 Carregando lead...</h2>
+                    <div id="lmSubtitle" style="font-size:0.84rem; color:var(--text-secondary);"></div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0;">
+                    <span id="lmStageBadge" class="crm-pill-count">—</span>
+                    <button type="button" id="lmTempBadge" class="temp-badge cold" onclick="cycleModalLeadTemperature()">❄️ Frio</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('leadDetailModal')">✕ Fechar</button>
+                </div>
+            </div>
+
+            <div class="lead-modal-tabs">
+                <button type="button" class="lead-modal-tab active" data-lm-tab="overview" onclick="switchLeadModalTab('overview')">📋 Resumo & CRM</button>
+                <button type="button" class="lead-modal-tab" data-lm-tab="conversations" onclick="switchLeadModalTab('conversations')">💬 Conversas IA (<span id="lmConvCount">0</span>)</button>
+                <button type="button" class="lead-modal-tab" data-lm-tab="timeline" onclick="switchLeadModalTab('timeline')">📜 Histórico (<span id="lmHistoryCount">0</span>)</button>
+                <button type="button" class="lead-modal-tab" data-lm-tab="commercial" onclick="switchLeadModalTab('commercial')">📅 Deals & Agenda (<span id="lmCommercialCount">0</span>)</button>
+            </div>
+
+            <div class="lead-modal-body" id="leadModalBody">
+                <div class="loading"><div class="spinner"></div><p style="margin-top:10px;">Carregando detalhes completos...</p></div>
+            </div>
+        </div>
+    </div>
+
     <script>
-        // ===== CONFIG =====
-        const API_KEY = localStorage.getItem('linkmagico_api_key') || new URLSearchParams(window.location.search).get('apiKey') || '';
+        // ===== CONFIG & SESSION AUTH =====
+        const _urlParams = new URLSearchParams(window.location.search);
+        const _urlApiKey = _urlParams.get('apiKey') || '';
+        if (_urlApiKey) {
+            try {
+                if (!localStorage.getItem('linkmagico_api_key')) {
+                    sessionStorage.setItem('linkmagico_api_key', _urlApiKey);
+                }
+                _urlParams.delete('apiKey');
+                const _cleanSearch = _urlParams.toString();
+                const _cleanUrl = window.location.pathname + (_cleanSearch ? `?${_cleanSearch}` : '') + window.location.hash;
+                window.history.replaceState({}, document.title, _cleanUrl);
+            } catch (_) { }
+        }
+
+        const API_KEY = localStorage.getItem('linkmagico_api_key') || sessionStorage.getItem('linkmagico_api_key') || _urlApiKey || '';
         const BASE_URL = window.location.origin;
 
+        let kanbanStagesCache = [];
+        let conversationsCache = [];
+        let selectedConversationId = null;
+        let currentLeadModalData = null;
+        let currentLeadModalTab = 'overview';
+        let _convSearchTimer = null;
+        let _histSearchTimer = null;
+
+        function escapeCrmHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function escapeJsAttr(str) {
+            return escapeCrmHtml(String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        }
+
+        function safeCssColor(color, fallback = '#7c3aed') {
+            return /^#[0-9a-fA-F]{3,8}$|^rgba?\([0-9.,\s]+\)$/.test(String(color || '').trim())
+                ? String(color).trim()
+                : fallback;
+        }
+
         function getHeaders() {
-            return { 'Content-Type': 'application/json', 'x-api-key': API_KEY };
+            const headers = { 'Content-Type': 'application/json' };
+            if (API_KEY) headers['x-api-key'] = API_KEY;
+            return headers;
         }
 
         async function apiFetch(path, options = {}) {
-            const url = `${BASE_URL}${path}${path.includes('?') ? '&' : '?'}apiKey=${encodeURIComponent(API_KEY)}`;
-            const res = await fetch(url, { headers: getHeaders(), ...options });
-            return res.json();
+            const mergedHeaders = { ...getHeaders(), ...(options.headers || {}) };
+            const res = await fetch(`${BASE_URL}${path}`, {
+                credentials: 'include',
+                ...options,
+                headers: mergedHeaders
+            });
+            let data = null;
+            try {
+                data = await res.json();
+            } catch (_) {
+                data = { success: false, error: `HTTP ${res.status}` };
+            }
+            if (!res.ok && data && typeof data === 'object' && data.status === undefined) {
+                data.status = res.status;
+            }
+            return data;
+        }
+
+        function setConnectionBadge(connected, label) {
+            const el = document.getElementById('connectionStatus');
+            if (!el) return;
+            el.textContent = label || (connected ? '🟢 Conectado' : '🔴 Desconectado');
+            el.style.color = connected ? '#047857' : '#b91c1c';
+            el.style.background = connected ? '#dcfce7' : '#fee2e2';
         }
 
         // ===== TABS =====
         function switchTab(tabId) {
             // [WA-SHUTDOWN] Tab WhatsApp desativada operacionalmente
             if (tabId === 'whatsapp') return;
+            const targetBtn = document.querySelector(`[data-tab="${tabId}"]`);
+            const targetPanel = document.getElementById(`tab-${tabId}`);
+            if (!targetBtn || !targetPanel) return;
+
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-            document.querySelector(`[data-tab="${tabId}"]`).classList.add('active');
-            document.getElementById(`tab-${tabId}`).classList.add('active');
+            targetBtn.classList.add('active');
+            targetPanel.classList.add('active');
 
             if (tabId === 'pipeline') loadKanban();
+            if (tabId === 'conversations') loadConversations();
+            if (tabId === 'history') loadHistory();
             if (tabId === 'followup') loadFollowUp();
             if (tabId === 'automation') loadAutomation();
             if (tabId === 'deals') loadDeals();
             if (tabId === 'reports') loadReports();
-            if (tabId === 'whatsapp') loadWhatsAppCrm();
         }
 
         // ===== KANBAN =====
@@ -1019,58 +1799,128 @@
 
             try {
                 const data = await apiFetch('/api/crm/leads?view=kanban');
-                if (!data.success) throw new Error(data.error);
+                if (data.status === 401 || data.status === 403) {
+                    throw Object.assign(new Error(data.error || 'Sessão não autenticada ou API Key ausente.'), { authError: true });
+                }
+                if (!data.success) throw new Error(data.error || 'Falha ao carregar pipeline');
 
-                boardEl.innerHTML = '';
-                const stages = data.stages || [];
-
-                stages.forEach(stage => {
-                    const col = document.createElement('div');
-                    col.className = 'kanban-column';
-                    col.innerHTML = `
-                <div class="kanban-column-header">
-                    <span class="stage-name">
-                        <span class="stage-dot" style="background:${stage.color}"></span>
-                        ${stage.name}
-                    </span>
-                    <span class="stage-count">${stage.leads.length}</span>
-                </div>
-                <div class="kanban-cards" data-stage-id="${stage.id}"
-                     ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)"
-                     ondrop="handleDrop(event, '${stage.id}')">
-                    ${stage.leads.map(lead => renderKanbanCard(lead)).join('')}
-                </div>
-            `;
-                    boardEl.appendChild(col);
-                });
+                kanbanStagesCache = data.stages || [];
+                populateKanbanStageFilter(kanbanStagesCache);
+                filterKanbanView();
 
                 loadingEl.style.display = 'none';
                 boardEl.style.display = 'flex';
-                document.getElementById('connectionStatus').textContent = '🟢 Conectado';
-                document.getElementById('connectionStatus').style.color = 'var(--success)';
+                setConnectionBadge(true, '🟢 Conectado');
             } catch (err) {
-                loadingEl.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${err.message}</p><button class="btn btn-primary" onclick="loadKanban()">Tentar Novamente</button></div>`;
-                document.getElementById('connectionStatus').textContent = '🔴 Erro';
-                document.getElementById('connectionStatus').style.color = 'var(--danger)';
+                if (err.authError) {
+                    setConnectionBadge(false, '🔴 Login necessário');
+                    document.querySelector('.content').innerHTML = `<div class="empty-state"><div class="icon">🔑</div><p>${escapeCrmHtml(err.message)} Faça login no painel principal primeiro.</p><a href="/" class="btn btn-primary">Ir para Login</a></div>`;
+                    return;
+                }
+                loadingEl.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${escapeCrmHtml(err.message)}</p><button class="btn btn-primary" onclick="loadKanban()">Tentar Novamente</button></div>`;
+                setConnectionBadge(false, '🔴 Erro');
             }
         }
 
+        function populateKanbanStageFilter(stages) {
+            const sel = document.getElementById('kanbanStageFilter');
+            if (!sel) return;
+            const prev = sel.value || 'all';
+            sel.innerHTML = '<option value="all">Todos os estágios</option>' +
+                stages.map(s => `<option value="${escapeCrmHtml(s.id)}">${escapeCrmHtml(s.name)}</option>`).join('');
+            if (prev === 'all' || stages.some(s => String(s.id) === String(prev))) {
+                sel.value = prev;
+            }
+        }
+
+        function filterKanbanView() {
+            const boardEl = document.getElementById('kanbanBoard');
+            if (!boardEl) return;
+
+            const search = (document.getElementById('kanbanSearchInput')?.value || '').trim().toLowerCase();
+            const stageFilter = document.getElementById('kanbanStageFilter')?.value || 'all';
+            const tempFilter = document.getElementById('kanbanTempFilter')?.value || 'all';
+
+            let visibleTotal = 0;
+            boardEl.innerHTML = '';
+
+            const visibleStages = stageFilter === 'all'
+                ? kanbanStagesCache
+                : kanbanStagesCache.filter(s => String(s.id) === String(stageFilter));
+
+            visibleStages.forEach(stage => {
+                const leads = (stage.leads || []).filter(lead => {
+                    if (tempFilter !== 'all' && (lead.temperature || 'cold') !== tempFilter) return false;
+                    if (search) {
+                        const hay = [lead.name, lead.email, lead.phone, lead.source, lead.notes]
+                            .filter(Boolean).join(' ').toLowerCase();
+                        if (!hay.includes(search)) return false;
+                    }
+                    return true;
+                });
+
+                visibleTotal += leads.length;
+                const col = document.createElement('div');
+                col.className = 'kanban-column';
+                col.innerHTML = `
+                    <div class="kanban-column-header">
+                        <span class="stage-name">
+                            <span class="stage-dot" style="background:${safeCssColor(stage.color)}"></span>
+                            ${escapeCrmHtml(stage.name)}
+                        </span>
+                        <span class="stage-count">${leads.length}</span>
+                    </div>
+                    <div class="kanban-cards" data-stage-id="${escapeCrmHtml(stage.id)}"
+                         ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)"
+                         ondrop="handleDrop(event, '${escapeJsAttr(stage.id)}')">
+                        ${leads.map(lead => renderKanbanCard(lead)).join('')}
+                    </div>
+                `;
+                boardEl.appendChild(col);
+            });
+
+            const countEl = document.getElementById('kanbanVisibleCount');
+            if (countEl) countEl.textContent = `${visibleTotal} ${visibleTotal === 1 ? 'lead' : 'leads'}`;
+        }
+
         function renderKanbanCard(lead) {
-            const tempClass = lead.temperature || 'cold';
+            const tempClass = ['cold', 'warm', 'hot'].includes(lead.temperature) ? lead.temperature : 'cold';
             const tempLabel = { cold: '❄️ Frio', warm: '🌤️ Morno', hot: '🔥 Quente' }[tempClass] || '❄️ Frio';
             const value = lead.estimated_value > 0 ? `R$ ${parseFloat(lead.estimated_value).toLocaleString('pt-BR')}` : '';
+            const safeId = escapeJsAttr(lead.id);
+            const contactLine = [lead.email, lead.phone].filter(Boolean).join(' • ');
+            const originSnippet = lead.source || (lead.notes ? String(lead.notes).slice(0, 72) : '');
 
             return `
-        <div class="kanban-card" draggable="true" data-lead-id="${lead.id}"
-             ondragstart="handleDragStart(event, '${lead.id}')">
-            <div class="lead-name">${lead.name || 'Sem nome'}</div>
-            <div class="lead-email">${lead.email || ''}</div>
-            <div class="lead-meta">
-                <span class="temp-badge ${tempClass}" onclick="cycleTemperature('${lead.id}', '${tempClass}')">${tempLabel}</span>
-                ${value ? `<span class="lead-value">${value}</span>` : ''}
-            </div>
-        </div>
-    `;
+                <div class="kanban-card" draggable="true" data-lead-id="${escapeCrmHtml(lead.id)}"
+                     ondragstart="handleDragStart(event, '${safeId}')"
+                     onclick="openLeadModal('${safeId}')">
+                    <div class="lead-name">
+                        <span>${escapeCrmHtml(lead.name || 'Sem nome')}</span>
+                        <span style="font-size:0.72rem; color:var(--accent-dark); font-weight:700;">360° →</span>
+                    </div>
+                    <div class="lead-email">${escapeCrmHtml(contactLine || 'Sem contato')}</div>
+                    ${originSnippet ? `<div class="lead-snippet">${escapeCrmHtml(originSnippet)}</div>` : ''}
+                    <div class="lead-meta">
+                        <span class="temp-badge ${tempClass}" onclick="event.stopPropagation(); cycleTemperature('${safeId}', '${tempClass}')">${tempLabel}</span>
+                        ${value ? `<span class="lead-value">${escapeCrmHtml(value)}</span>` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        async function syncLeadsToCrm(btn) {
+            const originalText = btn ? btn.textContent : '';
+            try {
+                if (btn) { btn.disabled = true; btn.textContent = '⏳ Sincronizando...'; }
+                const res = await apiFetch('/api/crm/sync-leads', { method: 'POST' });
+                if (!res.success) throw new Error(res.error || 'Erro ao sincronizar leads');
+                await loadKanban();
+            } catch (err) {
+                alert('Erro ao sincronizar leads: ' + err.message);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = originalText; }
+            }
         }
 
         // ===== DRAG & DROP =====
@@ -1099,11 +1949,11 @@
             if (!draggedLeadId) return;
 
             try {
-                await apiFetch(`/api/crm/leads/${draggedLeadId}/stage`, {
+                await apiFetch(`/api/crm/leads/${encodeURIComponent(draggedLeadId)}/stage`, {
                     method: 'PUT',
                     body: JSON.stringify({ stage_id: stageId })
                 });
-                loadKanban(); // Reload
+                loadKanban();
             } catch (err) {
                 console.error('Erro ao mover lead:', err);
             }
@@ -1113,7 +1963,7 @@
         async function cycleTemperature(leadId, current) {
             const next = { cold: 'warm', warm: 'hot', hot: 'cold' }[current] || 'cold';
             try {
-                await apiFetch(`/api/crm/leads/${leadId}/temperature`, {
+                await apiFetch(`/api/crm/leads/${encodeURIComponent(leadId)}/temperature`, {
                     method: 'PUT',
                     body: JSON.stringify({ temperature: next })
                 });
@@ -1121,6 +1971,606 @@
             } catch (err) {
                 console.error('Erro ao atualizar temperatura:', err);
             }
+        }
+
+        // ===== CONVERSAS (WEB / CHAT-VENDEDOR IA) =====
+        function debounceConversationsSearch() {
+            clearTimeout(_convSearchTimer);
+            _convSearchTimer = setTimeout(loadConversations, 250);
+        }
+
+        async function loadConversations() {
+            const listEl = document.getElementById('conversationsList');
+            if (listEl && !conversationsCache.length) {
+                listEl.innerHTML = '<div class="loading"><div class="spinner"></div><p style="margin-top:10px;">Carregando conversas...</p></div>';
+            }
+
+            try {
+                const params = new URLSearchParams();
+                const search = document.getElementById('convSearchInput')?.value?.trim();
+                const status = document.getElementById('convStatusFilter')?.value;
+                const temp = document.getElementById('convTempFilter')?.value;
+                if (search) params.set('search', search);
+                if (status) params.set('status', status);
+                if (temp) params.set('temperature', temp);
+                params.set('limit', '120');
+
+                const res = await apiFetch(`/api/crm/conversations?${params.toString()}`);
+                if (!res.success) throw new Error(res.error || 'Falha ao carregar conversas');
+
+                conversationsCache = res.conversations || [];
+                const totalEl = document.getElementById('convTotalBadge');
+                const activeEl = document.getElementById('convActiveBadge');
+                if (totalEl) totalEl.textContent = `${res.total ?? conversationsCache.length} conversas`;
+                if (activeEl) activeEl.textContent = `${res.activeCount ?? conversationsCache.filter(c => (c.conversation_status || c.status) === 'active').length} ativas`;
+
+                renderConversationsList();
+            } catch (err) {
+                if (listEl) {
+                    listEl.innerHTML = `<div class="empty-state" style="padding:28px 16px;"><div class="icon">⚠️</div><p>${escapeCrmHtml(err.message)}</p></div>`;
+                }
+            }
+        }
+
+        function getConversationKey(conv) {
+            return String(conv?.crm_lead_id || conv?.lead_id || conv?.id || '');
+        }
+
+        function renderConversationsList() {
+            const listEl = document.getElementById('conversationsList');
+            if (!listEl) return;
+
+            if (conversationsCache.length === 0) {
+                listEl.innerHTML = '<div class="empty-state" style="padding:36px 16px;"><div class="icon">💬</div><p>Nenhuma conversa encontrada com os filtros atuais.</p></div>';
+                selectedConversationId = null;
+                return;
+            }
+
+            const existingSelected = conversationsCache.find(c => getConversationKey(c) === String(selectedConversationId));
+            if (!existingSelected) {
+                selectedConversationId = getConversationKey(conversationsCache[0]);
+            }
+
+            listEl.innerHTML = conversationsCache.map(conv => {
+                const convKey = getConversationKey(conv);
+                const isActive = convKey === String(selectedConversationId);
+                const tempClass = ['cold', 'warm', 'hot'].includes(conv.temperature) ? conv.temperature : 'cold';
+                const tempLabel = { cold: '❄️', warm: '🌤️', hot: '🔥' }[tempClass] || '❄️';
+                const when = conv.last_interaction || conv.updatedAt || conv.created_at;
+                const timeStr = when ? new Date(when).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+                const msgCount = conv.message_count ?? conv.messagesCount ?? (Array.isArray(conv.messages) ? conv.messages.length : 0);
+                const preview = conv.last_message || conv.lastMessage || (msgCount > 0 ? 'Clique para abrir a conversa' : 'Lead sem mensagens registradas');
+                const stageName = conv.stage_name || conv.stageName || '';
+                const convStatus = conv.conversation_status || conv.status || 'active';
+                const displayName = conv.nome || conv.name || conv.email || conv.telefone || conv.phone || 'Visitante';
+
+                return `
+                    <div class="conv-item ${isActive ? 'active' : ''}" onclick="selectConversation('${escapeJsAttr(convKey)}')">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+                            <strong style="font-size:0.9rem; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeCrmHtml(displayName)}</strong>
+                            <span style="font-size:0.72rem; color:var(--text-muted); white-space:nowrap;">${escapeCrmHtml(timeStr)}</span>
+                        </div>
+                        <div style="font-size:0.78rem; color:var(--text-secondary); margin-bottom:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            ${escapeCrmHtml(preview)}
+                        </div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                            <span class="temp-badge ${tempClass}" style="cursor:default;">${tempLabel}</span>
+                            ${stageName ? `<span class="crm-pill-count" style="padding:2px 8px; font-size:0.7rem;">${escapeCrmHtml(stageName)}</span>` : ''}
+                            <span style="font-size:0.72rem; color:var(--text-muted);">${msgCount} msgs</span>
+                            <span style="font-size:0.72rem; margin-left:auto; color:${convStatus === 'active' ? '#047857' : 'var(--text-muted)'}; font-weight:600;">${convStatus === 'active' ? '🟢 Ativa' : '⚪ Encerrada'}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            selectConversation(selectedConversationId, true);
+        }
+
+        function selectConversation(convId, skipListRerender = false) {
+            selectedConversationId = String(convId || '');
+            if (!skipListRerender) renderConversationsList();
+
+            const item = conversationsCache.find(c => getConversationKey(c) === selectedConversationId);
+            if (!item) return;
+
+            const nameEl = document.getElementById('convDetailName');
+            const metaEl = document.getElementById('convDetailMeta');
+            const actionsEl = document.getElementById('convDetailActions');
+            const stageEl = document.getElementById('convDetailStageBadge');
+            const statusEl = document.getElementById('convDetailStatusBadge');
+            const bodyEl = document.getElementById('convMessagesBody');
+            const noteBar = document.getElementById('convQuickNoteBar');
+
+            const displayName = item.nome || item.name || item.email || 'Visitante';
+            const stageName = item.stage_name || item.stageName || '';
+            const convStatus = item.conversation_status || item.status || 'active';
+            const phone = item.telefone || item.phone || '';
+            const origin = item.url_origem || item.url || '';
+            const lastMsg = item.last_message || item.lastMessage || '';
+            const crmId = item.crm_lead_id || item.crmLeadId || null;
+
+            if (nameEl) nameEl.textContent = displayName;
+            if (metaEl) {
+                metaEl.textContent = [item.email, phone, origin].filter(Boolean).join(' • ') || 'Canal Web / Chat-Vendedor IA';
+            }
+            if (stageEl) {
+                stageEl.textContent = stageName || 'Pipeline CRM';
+                stageEl.style.display = stageName ? 'inline-flex' : 'none';
+            }
+            if (statusEl) {
+                const isAct = convStatus === 'active';
+                statusEl.textContent = isAct ? '🟢 Ativa' : '⚪ Encerrada';
+                statusEl.style.background = isAct ? '#dcfce7' : 'var(--bg-soft)';
+                statusEl.style.color = isAct ? '#047857' : 'var(--text-muted)';
+            }
+            if (actionsEl) actionsEl.style.display = 'flex';
+            if (noteBar) noteBar.style.display = crmId ? 'flex' : 'none';
+
+            const messages = Array.isArray(item.messages) ? item.messages : [];
+            if (!bodyEl) return;
+
+            if (messages.length === 0) {
+                bodyEl.innerHTML = `<div style="margin:auto; text-align:center; color:var(--text-muted); max-width:360px;">
+                    <div style="font-size:2rem; margin-bottom:8px;">💬</div>
+                    <p>${lastMsg ? `Último registro: "${escapeCrmHtml(lastMsg)}"` : 'Lead capturado sem trocas de chat registradas nesta sessão.'}</p>
+                </div>`;
+                return;
+            }
+
+            bodyEl.innerHTML = renderChatMessagesHtml(messages);
+            bodyEl.scrollTop = bodyEl.scrollHeight;
+        }
+
+        function renderChatMessagesHtml(messages) {
+            return (messages || []).map(msg => {
+                const role = String(msg.role || msg.sender || msg.author || '').toLowerCase();
+                const isUser = typeof msg.isUser === 'boolean'
+                    ? msg.isUser
+                    : ['user', 'visitor', 'lead', 'human'].includes(role);
+                const text = msg.message || msg.content || msg.text || '';
+                const when = msg.timestamp || msg.created_at || msg.createdAt;
+                const timeStr = when ? new Date(when).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+
+                return `
+                    <div class="chat-bubble-row ${isUser ? 'user' : 'bot'}">
+                        <div class="chat-bubble ${isUser ? 'user' : 'bot'}">
+                            <div>${escapeCrmHtml(text).replace(/\n/g, '<br>')}</div>
+                            <div class="chat-bubble-meta">${isUser ? '👤 Visitante' : '🤖 Chat-Vendedor IA'}${timeStr ? ` • ${escapeCrmHtml(timeStr)}` : ''}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openSelectedConversationLeadModal() {
+            const item = conversationsCache.find(c => getConversationKey(c) === selectedConversationId);
+            if (!item) return;
+            openLeadModal(item.crm_lead_id || item.crmLeadId || item.lead_id || item.id, 'conversations');
+        }
+
+        async function submitConversationQuickNote() {
+            const item = conversationsCache.find(c => getConversationKey(c) === selectedConversationId);
+            const crmId = item?.crm_lead_id || item?.crmLeadId;
+            const input = document.getElementById('convQuickNoteInput');
+            const text = input?.value?.trim();
+            if (!crmId || !text) return;
+
+            try {
+                const res = await apiFetch(`/api/crm/leads/${encodeURIComponent(crmId)}/activity`, {
+                    method: 'POST',
+                    body: JSON.stringify({ type: 'note', description: text })
+                });
+                if (!res.success) throw new Error(res.error || 'Erro ao registrar nota');
+                input.value = '';
+                alert('✅ Nota salva no Histórico CRM deste lead.');
+            } catch (err) {
+                alert('Erro ao salvar nota: ' + err.message);
+            }
+        }
+
+        // ===== HISTÓRICO UNIFICADO =====
+        function debounceHistorySearch() {
+            clearTimeout(_histSearchTimer);
+            _histSearchTimer = setTimeout(loadHistory, 250);
+        }
+
+        async function loadHistory() {
+            const container = document.getElementById('historyTimelineList');
+            if (container) {
+                container.innerHTML = '<div class="loading"><div class="spinner"></div><p style="margin-top:10px;">Carregando histórico...</p></div>';
+            }
+
+            try {
+                const params = new URLSearchParams();
+                const search = document.getElementById('historySearchInput')?.value?.trim();
+                const type = document.getElementById('historyTypeFilter')?.value;
+                if (search) params.set('search', search);
+                if (type && type !== 'all') params.set('type', type);
+                params.set('limit', '120');
+
+                const res = await apiFetch(`/api/crm/history?${params.toString()}`);
+                if (!res.success) throw new Error(res.error || 'Falha ao carregar histórico');
+
+                const items = res.history || [];
+                const badge = document.getElementById('historyTotalBadge');
+                if (badge) badge.textContent = `${res.total ?? items.length} eventos`;
+
+                renderHistoryTimeline(items);
+            } catch (err) {
+                if (container) {
+                    container.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${escapeCrmHtml(err.message)}</p></div>`;
+                }
+            }
+        }
+
+        function getHistoryIcon(type, sourceKind) {
+            if (sourceKind === 'followup_job' || type === 'followup') return '🔄';
+            const map = {
+                stage_change: '📦',
+                temperature_change: '🌡️',
+                note: '📝',
+                lead_created: '📥',
+                deal_created: '💰',
+                deal_won: '🏆',
+                call: '📞',
+                email: '📧'
+            };
+            return map[type] || '📌';
+        }
+
+        function getHistoryLabel(type, sourceKind) {
+            if (sourceKind === 'followup_job' || type === 'followup') return 'Follow-Up Automático';
+            const map = {
+                stage_change: 'Mudança de Estágio',
+                temperature_change: 'Temperatura Alterada',
+                note: 'Nota Registrada',
+                lead_created: 'Lead Capturado',
+                deal_created: 'Negócio Criado',
+                deal_won: 'Negócio Ganho'
+            };
+            return map[type] || type || 'Atividade CRM';
+        }
+
+        function renderHistoryTimeline(items) {
+            const container = document.getElementById('historyTimelineList');
+            if (!container) return;
+
+            if (!items || items.length === 0) {
+                container.innerHTML = '<div class="empty-state"><div class="icon">📜</div><p>Nenhum evento registrado para os filtros selecionados.</p></div>';
+                return;
+            }
+
+            container.innerHTML = items.map(ev => {
+                const evTime = ev.created_at || ev.createdAt;
+                const evType = ev.event_type || ev.type;
+                const evSource = ev.source_type || ev.sourceKind;
+                const evLeadId = ev.lead_id || ev.leadId;
+                const evLeadName = ev.lead_name || ev.leadName;
+                const evLeadEmail = ev.lead_email || ev.leadEmail;
+                const when = evTime ? new Date(evTime).toLocaleString('pt-BR') : '—';
+                const icon = getHistoryIcon(evType, evSource);
+                const label = getHistoryLabel(evType, evSource);
+                const leadLabel = evLeadName || evLeadEmail || 'Lead CRM';
+
+                return `
+                    <div class="history-item">
+                        <div class="history-icon">${icon}</div>
+                        <div class="history-content">
+                            <div class="history-top">
+                                <div class="history-title">
+                                    ${escapeCrmHtml(label)}
+                                    ${evLeadId ? ` • <button type="button" class="crm-link-btn" onclick="openLeadModal('${escapeJsAttr(evLeadId)}', 'timeline')">${escapeCrmHtml(leadLabel)}</button>` : ''}
+                                </div>
+                                <span class="history-time">${escapeCrmHtml(when)}</span>
+                            </div>
+                            <div class="history-desc">${escapeCrmHtml(ev.description || '—')}</div>
+                            <div class="history-meta">
+                                ${ev.channel ? `<span class="crm-pill-count" style="font-size:0.72rem; padding:2px 10px;">${escapeCrmHtml(ev.channel)}</span>` : ''}
+                                ${ev.stage_name ? `<span class="crm-pill-count" style="font-size:0.72rem; padding:2px 10px; background:var(--bg-soft); color:var(--text-secondary);">${escapeCrmHtml(ev.stage_name)}</span>` : ''}
+                                ${ev.status ? `<span class="temp-badge ${getJobStatusClass(ev.status)}" style="cursor:default;">${escapeCrmHtml(getJobStatusLabel(ev.status))}</span>` : ''}
+                                ${evLeadId ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;" onclick="openLeadModal('${escapeJsAttr(evLeadId)}')">Abrir Ficha 360°</button>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ===== MODAL UNIFICADA 360° DO LEAD =====
+        async function openLeadModal(leadId, initialTab = 'overview') {
+            if (!leadId) return;
+            const modal = document.getElementById('leadDetailModal');
+            const body = document.getElementById('leadModalBody');
+            const title = document.getElementById('lmTitle');
+            const subtitle = document.getElementById('lmSubtitle');
+
+            if (modal) modal.classList.add('active');
+            if (title) title.textContent = '👤 Carregando ficha...';
+            if (subtitle) subtitle.textContent = '';
+            if (body) {
+                body.innerHTML = '<div class="loading"><div class="spinner"></div><p style="margin-top:10px;">Carregando dados comerciais, conversas e histórico...</p></div>';
+            }
+
+            try {
+                const res = await apiFetch(`/api/crm/leads/${encodeURIComponent(leadId)}/details`);
+                if (!res.success || !res.lead) throw new Error(res.error || 'Lead não encontrado');
+
+                currentLeadModalData = res;
+                const lead = res.lead;
+                if (title) title.textContent = `👤 ${lead.name || 'Lead sem nome'}`;
+                if (subtitle) {
+                    subtitle.textContent = [lead.email, lead.phone, lead.source].filter(Boolean).join(' • ') || 'Sem dados de contato extras';
+                }
+
+                const stageBadge = document.getElementById('lmStageBadge');
+                if (stageBadge) stageBadge.textContent = lead.stage_name || 'Pipeline CRM';
+
+                const tempBtn = document.getElementById('lmTempBadge');
+                const tClass = ['cold', 'warm', 'hot'].includes(lead.temperature) ? lead.temperature : 'cold';
+                if (tempBtn) {
+                    tempBtn.className = `temp-badge ${tClass}`;
+                    tempBtn.textContent = { cold: '❄️ Frio', warm: '🌤️ Morno', hot: '🔥 Quente' }[tClass] || '❄️ Frio';
+                }
+
+                const convs = res.conversations || [];
+                const histTotal = (res.activities || []).length + (res.followupJobs || []).length;
+                const commTotal = (res.deals || []).length + (res.appointments || []).length;
+                const convCountEl = document.getElementById('lmConvCount');
+                const histCountEl = document.getElementById('lmHistoryCount');
+                const commCountEl = document.getElementById('lmCommercialCount');
+                if (convCountEl) convCountEl.textContent = String(convs.length);
+                if (histCountEl) histCountEl.textContent = String(histTotal);
+                if (commCountEl) commCountEl.textContent = String(commTotal);
+
+                if (kanbanStagesCache.length === 0) {
+                    const kb = await apiFetch('/api/crm/leads?view=kanban').catch(() => null);
+                    if (kb?.success && kb.stages) kanbanStagesCache = kb.stages;
+                }
+
+                switchLeadModalTab(initialTab || 'overview');
+            } catch (err) {
+                if (body) {
+                    body.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${escapeCrmHtml(err.message)}</p></div>`;
+                }
+            }
+        }
+
+        function switchLeadModalTab(tabName) {
+            currentLeadModalTab = tabName;
+            document.querySelectorAll('.lead-modal-tab').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-lm-tab') === tabName);
+            });
+            renderLeadModalBody();
+        }
+
+        function renderLeadModalBody() {
+            const body = document.getElementById('leadModalBody');
+            if (!body || !currentLeadModalData || !currentLeadModalData.lead) return;
+
+            const { lead, originUrl, conversationStatus, conversations = [], activities = [], appointments = [], deals = [], followupJobs = [] } = currentLeadModalData;
+            const safeLeadId = escapeJsAttr(lead.id);
+
+            if (currentLeadModalTab === 'overview') {
+                const stageOptions = kanbanStagesCache.length > 0
+                    ? kanbanStagesCache.map(s => `<option value="${escapeCrmHtml(s.id)}" ${String(s.id) === String(lead.stage_id) ? 'selected' : ''}>${escapeCrmHtml(s.name)}</option>`).join('')
+                    : `<option value="${escapeCrmHtml(lead.stage_id || '')}" selected>${escapeCrmHtml(lead.stage_name || 'Estágio atual')}</option>`;
+
+                body.innerHTML = `
+                    <div class="lead-info-grid">
+                        <div class="lead-info-box"><div class="lead-info-label">E-mail</div><div class="lead-info-value">${escapeCrmHtml(lead.email || '—')}</div></div>
+                        <div class="lead-info-box"><div class="lead-info-label">Telefone</div><div class="lead-info-value">${escapeCrmHtml(lead.phone || '—')}</div></div>
+                        <div class="lead-info-box"><div class="lead-info-label">Valor Estimado</div><div class="lead-info-value" style="color:var(--success-dark);">R$ ${parseFloat(lead.estimated_value || 0).toLocaleString('pt-BR')}</div></div>
+                        <div class="lead-info-box"><div class="lead-info-label">Score / Conversa</div><div class="lead-info-value">${lead.score || 0} pts • ${conversationStatus === 'active' ? '🟢 Ativa' : '⚪ Encerrada'}</div></div>
+                        <div class="lead-info-box" style="grid-column: 1 / -1;"><div class="lead-info-label">Origem / Página Capturada</div><div class="lead-info-value">${escapeCrmHtml(originUrl || lead.source || '—')}</div></div>
+                    </div>
+
+                    <div class="lead-info-box" style="margin-bottom:16px; background:#ffffff;">
+                        <div class="lead-info-label" style="margin-bottom:10px;">Controles do Funil Comercial</div>
+                        ${lead.is_crm_synced === false ? `
+                            <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;">
+                                <span style="font-size:0.86rem; color:var(--text-secondary);">Este lead ainda existe apenas nas conversas capturadas e não foi adicionado ao Pipeline CRM.</span>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="syncLeadsToCrm(this).then(() => openLeadModal('${safeLeadId}', 'overview'))">🔄 Sincronizar para Pipeline</button>
+                            </div>
+                        ` : `
+                            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+                                <div style="flex:1; min-width:200px;">
+                                    <select id="lmStageSelect" class="crm-select" style="width:100%;" onchange="updateModalLeadStage(this.value)">
+                                        ${stageOptions}
+                                    </select>
+                                </div>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <button type="button" class="temp-badge cold" onclick="setModalLeadTemp('cold')">❄️ Frio</button>
+                                    <button type="button" class="temp-badge warm" onclick="setModalLeadTemp('warm')">🌤️ Morno</button>
+                                    <button type="button" class="temp-badge hot" onclick="setModalLeadTemp('hot')">🔥 Quente</button>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="openNewDealForLead('${safeLeadId}')">+ Novo Deal</button>
+                            </div>
+                        `}
+                    </div>
+
+                    ${lead.is_crm_synced === false ? '' : `
+                    <div class="lead-info-box" style="background:#ffffff;">
+                        <div class="lead-info-label" style="margin-bottom:8px;">Registrar Nota no Histórico CRM</div>
+                        <textarea id="lmQuickNoteInput" class="crm-input" style="width:100%; max-width:none; min-height:76px; margin-bottom:10px;" placeholder="Anote detalhes da negociação, objeções ou próximos passos..."></textarea>
+                        <div style="display:flex; justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="submitModalLeadNote()">📝 Salvar Nota</button>
+                        </div>
+                    </div>
+                    `}
+                `;
+                return;
+            }
+
+            if (currentLeadModalTab === 'conversations') {
+                if (conversations.length === 0) {
+                    body.innerHTML = '<div class="empty-state"><div class="icon">💬</div><p>Este lead ainda não possui mensagens registradas com o Chat-Vendedor IA.</p></div>';
+                    return;
+                }
+                body.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+                        <span style="font-size:0.84rem; color:var(--text-secondary);">Exibindo ${conversations.length} mensagens da conversa IA</span>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="jumpToLeadConversations()">Abrir na aba Conversas →</button>
+                    </div>
+                    <div class="chat-stream" style="border:1px solid var(--border); border-radius:16px; max-height:46vh;">
+                        ${renderChatMessagesHtml(conversations)}
+                    </div>
+                `;
+                return;
+            }
+
+            if (currentLeadModalTab === 'timeline') {
+                const merged = [
+                    ...activities.map(a => ({
+                        type: a.type,
+                        sourceKind: 'activity',
+                        description: a.description,
+                        createdAt: a.created_at
+                    })),
+                    ...followupJobs.map(j => ({
+                        type: 'followup',
+                        sourceKind: 'followup_job',
+                        description: `Follow-up "${j.rule_name || 'Regra'}" via ${j.channel || 'email'}`,
+                        status: j.status,
+                        channel: j.channel,
+                        createdAt: j.scheduled_for || j.created_at
+                    }))
+                ].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+                if (merged.length === 0) {
+                    body.innerHTML = '<div class="empty-state"><div class="icon">📜</div><p>Nenhuma atividade ou follow-up registrado para este lead.</p></div>';
+                    return;
+                }
+
+                body.innerHTML = '<div class="history-timeline">' + merged.map(ev => `
+                    <div class="history-item">
+                        <div class="history-icon">${getHistoryIcon(ev.type, ev.sourceKind)}</div>
+                        <div class="history-content">
+                            <div class="history-top">
+                                <span class="history-title">${escapeCrmHtml(getHistoryLabel(ev.type, ev.sourceKind))}</span>
+                                <span class="history-time">${ev.createdAt ? escapeCrmHtml(new Date(ev.createdAt).toLocaleString('pt-BR')) : '—'}</span>
+                            </div>
+                            <div class="history-desc">${escapeCrmHtml(ev.description || '—')}</div>
+                        </div>
+                    </div>
+                `).join('') + '</div>';
+                return;
+            }
+
+            // Tab: commercial (deals + appointments)
+            body.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <strong style="font-size:0.95rem;">💰 Negócios (Deals)</strong>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openNewDealForLead('${safeLeadId}')">+ Novo Deal</button>
+                </div>
+                ${deals.length === 0 ? '<p style="color:var(--text-muted); margin-bottom:18px;">Nenhum deal vinculado a este lead.</p>' : `
+                    <div style="margin-bottom:20px; display:flex; flex-direction:column; gap:8px;">
+                        ${deals.map(d => `
+                            <div class="rule-card" style="margin-bottom:0;">
+                                <div class="rule-info">
+                                    <div class="rule-name">${escapeCrmHtml(d.title || 'Negócio')}</div>
+                                    <div class="rule-detail">
+                                        <span>Valor: R$ ${parseFloat(d.value || 0).toLocaleString('pt-BR')}</span>
+                                        <span>Probabilidade: ${d.probability || 0}%</span>
+                                        <span>Status: ${escapeCrmHtml(d.status || 'open')}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `}
+                <strong style="display:block; font-size:0.95rem; margin-bottom:10px;">📅 Agendamentos</strong>
+                ${appointments.length === 0 ? '<p style="color:var(--text-muted);">Nenhum agendamento registrado para este lead.</p>' : `
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        ${appointments.map(ap => `
+                            <div class="rule-card" style="margin-bottom:0;">
+                                <div class="rule-info">
+                                    <div class="rule-name">${escapeCrmHtml(ap.service_name || ap.service || ap.title || 'Atendimento Agendado')}</div>
+                                    <div class="rule-detail">
+                                        <span>Data: ${escapeCrmHtml([ap.scheduled_date || ap.date, ap.scheduled_time || ap.time].filter(Boolean).join(' ') || (ap.created_at ? new Date(ap.created_at).toLocaleString('pt-BR') : '—'))}</span>
+                                        <span>Status: ${escapeCrmHtml(ap.status || 'confirmed')}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `}
+            `;
+        }
+
+        async function updateModalLeadStage(stageId) {
+            const leadId = currentLeadModalData?.lead?.id;
+            if (!leadId || !stageId) return;
+            try {
+                await apiFetch(`/api/crm/leads/${encodeURIComponent(leadId)}/stage`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ stage_id: stageId })
+                });
+                await openLeadModal(leadId, 'overview');
+                loadKanban();
+            } catch (err) {
+                alert('Erro ao alterar estágio: ' + err.message);
+            }
+        }
+
+        async function setModalLeadTemp(temp) {
+            const leadId = currentLeadModalData?.lead?.id;
+            if (!leadId) return;
+            try {
+                await apiFetch(`/api/crm/leads/${encodeURIComponent(leadId)}/temperature`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ temperature: temp })
+                });
+                await openLeadModal(leadId, 'overview');
+                loadKanban();
+            } catch (err) {
+                alert('Erro ao alterar temperatura: ' + err.message);
+            }
+        }
+
+        function cycleModalLeadTemperature() {
+            const current = currentLeadModalData?.lead?.temperature || 'cold';
+            const next = { cold: 'warm', warm: 'hot', hot: 'cold' }[current] || 'cold';
+            setModalLeadTemp(next);
+        }
+
+        async function submitModalLeadNote() {
+            const leadId = currentLeadModalData?.lead?.id;
+            const input = document.getElementById('lmQuickNoteInput');
+            const description = input?.value?.trim();
+            if (!leadId || !description) {
+                alert('Digite uma nota para salvar.');
+                return;
+            }
+            try {
+                const res = await apiFetch(`/api/crm/leads/${encodeURIComponent(leadId)}/activity`, {
+                    method: 'POST',
+                    body: JSON.stringify({ type: 'note', description })
+                });
+                if (!res.success) throw new Error(res.error || 'Erro ao salvar nota');
+                await openLeadModal(leadId, 'timeline');
+            } catch (err) {
+                alert('Erro ao salvar nota: ' + err.message);
+            }
+        }
+
+        async function openNewDealForLead(leadId) {
+            closeModal('leadDetailModal');
+            switchTab('deals');
+            showNewDealModal();
+            setTimeout(() => {
+                const sel = document.getElementById('dealLeadId');
+                if (sel && leadId) sel.value = leadId;
+            }, 250);
+        }
+
+        function jumpToLeadConversations() {
+            const lead = currentLeadModalData?.lead;
+            closeModal('leadDetailModal');
+            if (lead?.email || lead?.name) {
+                const searchInput = document.getElementById('convSearchInput');
+                if (searchInput) searchInput.value = lead.email || lead.name;
+            }
+            switchTab('conversations');
         }
 
         // ===== FOLLOW-UP =====
@@ -1140,36 +2590,41 @@
                     rulesList.innerHTML = rules.map(rule => `
                 <div class="rule-card">
                     <div class="rule-info">
-                        <div class="rule-name"><span class="status-dot ${rule.active ? 'active' : 'inactive'}"></span> ${rule.name}</div>
+                        <div class="rule-name"><span class="status-dot ${rule.active ? 'active' : 'inactive'}"></span> ${escapeCrmHtml(rule.name)}</div>
                         <div class="rule-detail">
-                            <span>📌 ${({ no_reply: 'Sem resposta', stage_change: 'Mudança de estágio', new_lead: 'Novo lead' })[rule.trigger_type] || rule.trigger_type}</span>
-                            <span>⏱️ ${formatDelay(rule.delay_minutes)}</span>
-                            <span>${rule.channel === 'email' ? '📧' : '💬'} ${rule.channel}</span>
-                            <span>🔁 Max ${rule.max_attempts}x</span>
+                            <span>📌 ${escapeCrmHtml(({ no_reply: 'Sem resposta', stage_change: 'Mudança de estágio', new_lead: 'Novo lead' })[rule.trigger_type] || rule.trigger_type)}</span>
+                            <span>⏱️ ${escapeCrmHtml(formatDelay(rule.delay_minutes))}</span>
+                            <span>${rule.channel === 'email' ? '📧' : '💬'} ${escapeCrmHtml(rule.channel)}</span>
+                            <span>🔁 Max ${escapeCrmHtml(rule.max_attempts)}x</span>
                         </div>
                     </div>
                     <div class="rule-actions">
-                        <button class="btn btn-danger btn-sm" onclick="deleteRule('${rule.id}')">🗑️</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteRule('${escapeJsAttr(rule.id)}')">🗑️</button>
                     </div>
                 </div>
             `).join('');
                 }
 
-                // Jobs
                 const jobsBody = document.getElementById('jobsBody');
                 const jobs = jobsData.jobs || [];
                 if (jobs.length === 0) {
                     jobsBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:30px;">Nenhum job de follow-up</td></tr>';
                 } else {
-                    jobsBody.innerHTML = jobs.map(job => `
+                    jobsBody.innerHTML = jobs.map(job => {
+                        const leadLabel = job.lead_name || job.lead_email || 'Lead';
+                        const leadCell = job.lead_id
+                            ? `<button type="button" class="crm-link-btn" onclick="openLeadModal('${escapeJsAttr(job.lead_id)}')">${escapeCrmHtml(leadLabel)}</button>`
+                            : escapeCrmHtml(leadLabel);
+                        return `
                 <tr>
-                    <td>${job.lead_name || job.lead_email}</td>
-                    <td>${job.rule_name}</td>
-                    <td>${job.channel === 'email' ? '📧' : '💬'} ${job.channel}</td>
-                    <td>${new Date(job.scheduled_for).toLocaleString('pt-BR')}</td>
-                    <td><span class="temp-badge ${getJobStatusClass(job.status)}">${getJobStatusLabel(job.status)}</span></td>
+                    <td>${leadCell}</td>
+                    <td>${escapeCrmHtml(job.rule_name)}</td>
+                    <td>${job.channel === 'email' ? '📧' : '💬'} ${escapeCrmHtml(job.channel)}</td>
+                    <td>${escapeCrmHtml(new Date(job.scheduled_for).toLocaleString('pt-BR'))}</td>
+                    <td><span class="temp-badge ${getJobStatusClass(job.status)}">${escapeCrmHtml(getJobStatusLabel(job.status))}</span></td>
                 </tr>
-            `).join('');
+            `;
+                    }).join('');
                 }
             } catch (err) {
                 console.error('Erro ao carregar follow-up:', err);
@@ -1212,25 +2667,30 @@
                 if (deals.length === 0) {
                     dealsBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:30px;">Nenhum deal criado</td></tr>';
                 } else {
-                    dealsBody.innerHTML = deals.map(deal => `
+                    dealsBody.innerHTML = deals.map(deal => {
+                        const leadLabel = deal.lead_name || deal.lead_email || '—';
+                        const leadCell = deal.lead_id
+                            ? `<button type="button" class="crm-link-btn" onclick="openLeadModal('${escapeJsAttr(deal.lead_id)}', 'commercial')">${escapeCrmHtml(leadLabel)}</button>`
+                            : escapeCrmHtml(leadLabel);
+                        return `
                 <tr>
-                    <td>${deal.title || 'Sem título'}</td>
-                    <td>${deal.lead_name || deal.lead_email || '—'}</td>
-                    <td style="color:var(--success);font-weight:600;">R$ ${parseFloat(deal.value || 0).toLocaleString('pt-BR')}</td>
-                    <td>${deal.probability}%</td>
-                    <td><span class="temp-badge ${deal.status === 'won' ? 'cold' : deal.status === 'lost' ? 'hot' : 'warm'}">${deal.status}</span></td>
+                    <td>${escapeCrmHtml(deal.title || 'Sem título')}</td>
+                    <td>${leadCell}</td>
+                    <td style="color:var(--success-dark);font-weight:700;">R$ ${parseFloat(deal.value || 0).toLocaleString('pt-BR')}</td>
+                    <td>${escapeCrmHtml(deal.probability)}%</td>
+                    <td><span class="temp-badge ${deal.status === 'won' ? 'cold' : deal.status === 'lost' ? 'hot' : 'warm'}">${escapeCrmHtml(deal.status)}</span></td>
                     <td>
-                        <button class="btn btn-sm btn-secondary" onclick="updateDealStatus('${deal.id}', 'won')">✅</button>
-                        <button class="btn btn-sm btn-danger" onclick="updateDealStatus('${deal.id}', 'lost')">❌</button>
+                        <button class="btn btn-sm btn-secondary" onclick="updateDealStatus('${escapeJsAttr(deal.id)}', 'won')">✅</button>
+                        <button class="btn btn-sm btn-danger" onclick="updateDealStatus('${escapeJsAttr(deal.id)}', 'lost')">❌</button>
                     </td>
                 </tr>
-            `).join('');
+            `;
+                    }).join('');
                 }
 
-                // Popular select de leads no modal de deal
                 const leadsData = await apiFetch('/api/crm/leads');
                 const selectEl = document.getElementById('dealLeadId');
-                selectEl.innerHTML = (leadsData.leads || []).map(l => `<option value="${l.id}">${l.name || l.email}</option>`).join('');
+                selectEl.innerHTML = (leadsData.leads || []).map(l => `<option value="${escapeCrmHtml(l.id)}">${escapeCrmHtml(l.name || l.email)}</option>`).join('');
             } catch (err) {
                 console.error('Erro ao carregar deals:', err);
             }
@@ -1251,22 +2711,19 @@
                     <div class="stat-card"><div class="stat-label">Receita Ponderada</div><div class="stat-value accent">R$ ${(a.deals?.weightedValue || 0).toLocaleString('pt-BR')}</div></div>
                 `;
 
-                // Pipeline bar
                 const byStage = a.byStage || [];
                 const total = byStage.reduce((s, v) => s + v.count, 0) || 1;
                 document.getElementById('pipelineBar').innerHTML = byStage.map(s =>
-                    `<div class="pipeline-segment" style="background:${s.color}; flex:${Math.max(s.count / total, 0.05)};" title="${s.name}: ${s.count} (${s.conversionRate || 0}%)">${s.count > 0 ? s.count : ''}</div>`
+                    `<div class="pipeline-segment" style="background:${safeCssColor(s.color)}; flex:${Math.max(s.count / total, 0.05)};" title="${escapeCrmHtml(s.name)}: ${s.count} (${s.conversionRate || 0}%)">${s.count > 0 ? s.count : ''}</div>`
                 ).join('');
 
-                // Conversion by stage (percentages)
                 const convEl = document.getElementById('conversionByStage');
                 if (convEl) {
                     convEl.innerHTML = byStage.map(s =>
-                        `<div class="stat-card"><div class="stat-label">${s.name}</div><div class="stat-value" style="color:${s.color}">${s.conversionRate || 0}%</div></div>`
+                        `<div class="stat-card"><div class="stat-label">${escapeCrmHtml(s.name)}</div><div class="stat-value" style="color:${safeCssColor(s.color)}">${s.conversionRate || 0}%</div></div>`
                     ).join('');
                 }
 
-                // Temperature grid
                 const t = a.byTemperature || {};
                 document.getElementById('temperatureGrid').innerHTML = `
                     <div class="stat-card"><div class="stat-label">❄️ Frios</div><div class="stat-value" style="color:var(--cold)">${t.cold || 0}</div></div>
@@ -1274,7 +2731,6 @@
                     <div class="stat-card"><div class="stat-label">🔥 Quentes</div><div class="stat-value" style="color:var(--hot)">${t.hot || 0}</div></div>
                 `;
 
-                // Advanced metrics
                 const advEl = document.getElementById('advancedMetrics');
                 if (advEl) {
                     advEl.innerHTML = `
@@ -1284,20 +2740,18 @@
                     `;
                 }
 
-                // Revenue by channel
                 const chanEl = document.getElementById('revenueByChannel');
+                const channels = adv.revenueByChannel || [];
                 if (chanEl) {
-                    const channels = adv.revenueByChannel || [];
                     if (channels.length === 0) {
                         chanEl.innerHTML = '<p style="color:var(--text-muted)">Nenhum dado de receita por canal ainda.</p>';
                     } else {
                         chanEl.innerHTML = '<div class="stats-grid">' + channels.map(c =>
-                            `<div class="stat-card"><div class="stat-label">${c.source}</div><div class="stat-value success">R$ ${c.totalValue.toLocaleString('pt-BR')}</div><div style="font-size:0.75rem;color:var(--text-muted)">${c.dealCount} deals</div></div>`
+                            `<div class="stat-card"><div class="stat-label">${escapeCrmHtml(c.source)}</div><div class="stat-value success">R$ ${Number(c.totalValue || 0).toLocaleString('pt-BR')}</div><div style="font-size:0.75rem;color:var(--text-muted)">${c.dealCount} deals</div></div>`
                         ).join('') + '</div>';
                     }
                 }
 
-                // Follow-up performance
                 const fu = a.followup || {};
                 document.getElementById('followupPerf').innerHTML = `
                     <div class="stat-card"><div class="stat-label">⏳ Pendentes</div><div class="stat-value warning">${fu.pending || 0}</div></div>
@@ -1305,15 +2759,75 @@
                     <div class="stat-card"><div class="stat-label">🚫 Cancelados</div><div class="stat-value" style="color:var(--text-muted)">${fu.cancelled || 0}</div></div>
                     <div class="stat-card"><div class="stat-label">❌ Falhas</div><div class="stat-value danger">${fu.failed || 0}</div></div>
                 `;
+
+                renderCrmReportCharts(a);
             } catch (err) {
-                document.getElementById('reportStats').innerHTML = `<div class="empty-state"><p>Erro: ${err.message}</p></div>`;
+                document.getElementById('reportStats').innerHTML = `<div class="empty-state"><p>Erro: ${escapeCrmHtml(err.message)}</p></div>`;
+            }
+        }
+
+        function renderCrmReportCharts(analytics) {
+            try {
+                if (!window.LMCharts || !analytics) return;
+                const byStage = analytics.byStage || [];
+                const t = analytics.byTemperature || {};
+                const channels = analytics.advancedMetrics?.revenueByChannel || [];
+                const fu = analytics.followup || {};
+
+                window.LMCharts.renderHorizontalBarChart('crmStageChart', {
+                    items: byStage.map(s => ({
+                        label: s.name || 'Estágio',
+                        value: Number(s.count || 0),
+                        displayValue: `${s.count || 0} (${s.conversionRate || 0}%)`,
+                        color: safeCssColor(s.color, '#7c3aed')
+                    })),
+                    emptyText: 'Sem leads nos estágios ainda'
+                });
+
+                window.LMCharts.renderDoughnutChart('crmTempChart', {
+                    items: [
+                        { label: 'Frios', value: Number(t.cold || 0), color: '#2563eb' },
+                        { label: 'Mornos', value: Number(t.warm || 0), color: '#d97706' },
+                        { label: 'Quentes', value: Number(t.hot || 0), color: '#dc2626' }
+                    ],
+                    centerLabel: 'Leads',
+                    emptyText: 'Sem leads classificados'
+                });
+
+                window.LMCharts.renderHorizontalBarChart('crmRevenueChannelChart', {
+                    items: channels.map(c => ({
+                        label: c.source || 'Direto',
+                        value: Number(c.totalValue || 0),
+                        displayValue: `R$ ${Number(c.totalValue || 0).toLocaleString('pt-BR')}`,
+                        color: '#10b981'
+                    })),
+                    emptyText: 'Nenhuma receita por canal registrada'
+                });
+
+                window.LMCharts.renderLineBarChart('crmFollowupChart', {
+                    labels: ['Pendentes', 'Enviados', 'Cancelados', 'Falhas'],
+                    series: [{
+                        label: 'Jobs de Follow-Up',
+                        type: 'bar',
+                        values: [
+                            Number(fu.pending || 0),
+                            Number(fu.sent || 0),
+                            Number(fu.cancelled || 0),
+                            Number(fu.failed || 0)
+                        ],
+                        color: '#7c3aed'
+                    }],
+                    emptyText: 'Nenhum disparo de follow-up registrado'
+                });
+            } catch (chartErr) {
+                console.warn('[CRM] Falha não crítica ao renderizar gráficos:', chartErr);
             }
         }
 
         // ===== MODALS =====
         function showNewRuleModal() { document.getElementById('ruleModal').classList.add('active'); }
         function showNewDealModal() { document.getElementById('dealModal').classList.add('active'); }
-        function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+        function closeModal(id) { document.getElementById(id)?.classList.remove('active'); }
 
         async function saveRule() {
             try {
@@ -1342,7 +2856,7 @@
         async function deleteRule(ruleId) {
             if (!confirm('Remover esta regra? Jobs pendentes serão cancelados.')) return;
             try {
-                await apiFetch(`/api/crm/followup/rules/${ruleId}`, { method: 'DELETE' });
+                await apiFetch(`/api/crm/followup/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
                 loadFollowUp();
             } catch (err) {
                 alert('Erro ao remover: ' + err.message);
@@ -1371,7 +2885,7 @@
 
         async function updateDealStatus(dealId, status) {
             try {
-                await apiFetch(`/api/crm/deals/${dealId}`, { method: 'PUT', body: JSON.stringify({ status }) });
+                await apiFetch(`/api/crm/deals/${encodeURIComponent(dealId)}`, { method: 'PUT', body: JSON.stringify({ status }) });
                 loadDeals();
             } catch (err) {
                 alert('Erro: ' + err.message);
@@ -1386,7 +2900,6 @@
                     apiFetch('/api/crm/webhooks')
                 ]);
 
-                // Render automation rules
                 const rules = rulesData.rules || [];
                 const rulesList = document.getElementById('automationRulesList');
                 if (rules.length === 0) {
@@ -1397,22 +2910,21 @@
                     rulesList.innerHTML = rules.map(rule => `
                         <div class="rule-card">
                             <div class="rule-info">
-                                <div class="rule-name"><span class="status-dot ${rule.active ? 'active' : 'inactive'}"></span> ${rule.name}</div>
+                                <div class="rule-name"><span class="status-dot ${rule.active ? 'active' : 'inactive'}"></span> ${escapeCrmHtml(rule.name)}</div>
                                 <div class="rule-detail">
-                                    <span>📌 ${triggerLabels[rule.trigger_type] || rule.trigger_type}</span>
-                                    ${rule.condition_field ? `<span>🔍 ${rule.condition_field} ${rule.condition_operator} ${rule.condition_value}</span>` : ''}
-                                    <span>➡️ ${actionLabels[rule.action_type] || rule.action_type}: ${rule.action_target || '-'}</span>
+                                    <span>📌 ${escapeCrmHtml(triggerLabels[rule.trigger_type] || rule.trigger_type)}</span>
+                                    ${rule.condition_field ? `<span>🔍 ${escapeCrmHtml(rule.condition_field)} ${escapeCrmHtml(rule.condition_operator)} ${escapeCrmHtml(rule.condition_value)}</span>` : ''}
+                                    <span>➡️ ${escapeCrmHtml(actionLabels[rule.action_type] || rule.action_type)}: ${escapeCrmHtml(rule.action_target || '-')}</span>
                                 </div>
                             </div>
                             <div class="rule-actions">
-                                <button class="btn btn-sm btn-secondary" onclick="toggleAutomationRule('${rule.id}', ${!rule.active})">${rule.active ? '⏸ Pausar' : '▶ Ativar'}</button>
-                                <button class="btn btn-sm btn-danger" onclick="deleteAutomationRule('${rule.id}')">Excluir</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toggleAutomationRule('${escapeJsAttr(rule.id)}', ${!rule.active})">${rule.active ? '⏸ Pausar' : '▶ Ativar'}</button>
+                                <button class="btn btn-sm btn-danger" onclick="deleteAutomationRule('${escapeJsAttr(rule.id)}')">Excluir</button>
                             </div>
                         </div>
                     `).join('');
                 }
 
-                // Render webhooks
                 const webhooks = webhooksData.webhooks || [];
                 const webhooksList = document.getElementById('webhooksList');
                 if (webhooks.length === 0) {
@@ -1421,11 +2933,11 @@
                     webhooksList.innerHTML = webhooks.map(wh => `
                         <div class="rule-card">
                             <div class="rule-info">
-                                <div class="rule-name"><span class="status-dot ${wh.active ? 'active' : 'inactive'}"></span> ${wh.url}</div>
-                                <div class="rule-detail"><span>📡 Evento: ${wh.event_type}</span></div>
+                                <div class="rule-name"><span class="status-dot ${wh.active ? 'active' : 'inactive'}"></span> ${escapeCrmHtml(wh.url)}</div>
+                                <div class="rule-detail"><span>📡 Evento: ${escapeCrmHtml(wh.event_type)}</span></div>
                             </div>
                             <div class="rule-actions">
-                                <button class="btn btn-sm btn-danger" onclick="deleteWebhook('${wh.id}')">Excluir</button>
+                                <button class="btn btn-sm btn-danger" onclick="deleteWebhook('${escapeJsAttr(wh.id)}')">Excluir</button>
                             </div>
                         </div>
                     `).join('');
@@ -1461,14 +2973,14 @@
         async function deleteAutomationRule(ruleId) {
             if (!confirm('Remover esta regra de automação?')) return;
             try {
-                await apiFetch(`/api/crm/automation/rules/${ruleId}`, { method: 'DELETE' });
+                await apiFetch(`/api/crm/automation/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
                 loadAutomation();
             } catch (err) { alert('Erro: ' + err.message); }
         }
 
         async function toggleAutomationRule(ruleId, active) {
             try {
-                await apiFetch(`/api/crm/automation/rules/${ruleId}/toggle`, {
+                await apiFetch(`/api/crm/automation/rules/${encodeURIComponent(ruleId)}/toggle`, {
                     method: 'PATCH',
                     body: JSON.stringify({ active })
                 });
@@ -1490,19 +3002,13 @@
         async function deleteWebhook(webhookId) {
             if (!confirm('Remover este webhook?')) return;
             try {
-                await apiFetch(`/api/crm/webhooks/${webhookId}`, { method: 'DELETE' });
+                await apiFetch(`/api/crm/webhooks/${encodeURIComponent(webhookId)}`, { method: 'DELETE' });
                 loadAutomation();
             } catch (err) { alert('Erro: ' + err.message); }
         }
 
         // ===== INIT =====
         document.addEventListener('DOMContentLoaded', () => {
-            if (!API_KEY) {
-                document.getElementById('connectionStatus').textContent = '🔴 Sem API Key';
-                document.getElementById('connectionStatus').style.color = 'var(--danger)';
-                document.querySelector('.content').innerHTML = '<div class="empty-state"><div class="icon">🔑</div><p>API Key não encontrada. Faça login no painel principal primeiro.</p><a href="/" class="btn btn-primary">Ir para Login</a></div>';
-                return;
-            }
             loadKanban();
         });
     </script>
@@ -1513,16 +3019,6 @@
     <script>
     let crmWaMessagesList = [];
     let crmWaActivePhone = null;
-
-    function escapeCrmHtml(str) {
-        if (!str) return '';
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    }
 
     async function loadWhatsAppCrm() {
         const container = document.getElementById('crmWaContactsList');
