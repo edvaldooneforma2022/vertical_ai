@@ -869,22 +869,24 @@
 
         .copy-btn {
             position: absolute;
-            top: 1rem;
-            right: 1rem;
-            background: rgba(59, 130, 246, 0.1);
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            color: var(--primary-light);
-            padding: 0.5rem 0.8rem;
-            border-radius: 8px;
+            top: 0.85rem;
+            right: 0.85rem;
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            border: 1px solid rgba(167, 139, 250, 0.55);
+            color: #ffffff;
+            padding: 0.5rem 0.95rem;
+            border-radius: 9999px;
             cursor: pointer;
-            font-size: 0.75rem;
-            transition: all 0.3s ease;
-            backdrop-filter: blur(10px);
+            font-size: 0.78rem;
+            font-weight: 700;
+            box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35);
+            transition: all 0.2s ease;
         }
 
         .copy-btn:hover {
-            background: rgba(59, 130, 246, 0.2);
+            background: linear-gradient(135deg, #6d28d9, #5b21b6);
             transform: translateY(-1px);
+            box-shadow: 0 6px 16px rgba(124, 58, 237, 0.48);
         }
 
         /* Loading States */
@@ -1719,26 +1721,28 @@
         }
 
         #newSystemsPanel .new-tab-content > div,
-        #newSystemsPanel [style*="background:#1e293b"],
-        #newSystemsPanel [style*="background: #1e293b"] {
+        #newSystemsPanel [style*="#1e293b"],
+        #newSystemsPanel [style*="rgb(30, 41, 59)"] {
             background: #ffffff !important;
-            border: 1px solid rgba(124, 58, 237, 0.14) !important;
-            box-shadow: 0 10px 30px rgba(124, 58, 237, 0.08) !important;
+            border: 1px solid rgba(124, 58, 237, 0.16) !important;
+            box-shadow: 0 12px 32px rgba(124, 58, 237, 0.08) !important;
             color: #0f172a !important;
             border-radius: 20px !important;
         }
 
-        #newSystemsPanel .new-tab-content [style*="background:#334155"],
-        #newSystemsPanel .new-tab-content [style*="background: #334155"] {
+        #newSystemsPanel .new-tab-content [style*="#334155"],
+        #newSystemsPanel .new-tab-content [style*="rgb(51, 65, 85)"] {
             background: #f8f5ff !important;
-            border: 1px solid rgba(124, 58, 237, 0.14) !important;
+            border: 1px solid rgba(124, 58, 237, 0.16) !important;
             color: #0f172a !important;
         }
 
-        #newSystemsPanel .new-tab-content [style*="background:#0f172a"],
-        #newSystemsPanel .new-tab-content [style*="background: #0f172a"] {
+        #newSystemsPanel .new-tab-content [style*="#0f172a"],
+        #newSystemsPanel .new-tab-content [style*="#1a1f2e"],
+        #newSystemsPanel .new-tab-content [style*="rgb(15, 23, 42)"],
+        #newSystemsPanel .new-tab-content [style*="rgb(26, 31, 46)"] {
             background: #faf8ff !important;
-            border: 1px solid rgba(124, 58, 237, 0.16) !important;
+            border: 1px solid rgba(124, 58, 237, 0.18) !important;
             color: #0f172a !important;
         }
 
@@ -1749,28 +1753,38 @@
             color: #e2e8f0 !important;
         }
 
-        #newSystemsPanel .new-tab-content [style*="color:#cbd5e1"],
-        #newSystemsPanel .new-tab-content [style*="color: #cbd5e1"],
-        #newSystemsPanel .new-tab-content [style*="color:#94a3b8"],
-        #newSystemsPanel .new-tab-content [style*="color: #94a3b8"] {
+        #newSystemsPanel .new-tab-content [style*="#cbd5e1"],
+        #newSystemsPanel .new-tab-content [style*="#94a3b8"],
+        #newSystemsPanel .new-tab-content [style*="rgb(203, 213, 225)"],
+        #newSystemsPanel .new-tab-content [style*="rgb(148, 163, 184)"] {
             color: #475569 !important;
         }
 
-        #newSystemsPanel .new-tab-content [style*="color:white"] {
+        #newSystemsPanel .new-tab-content [style*="#e2e8f0"],
+        #newSystemsPanel .new-tab-content [style*="#f8fafc"],
+        #newSystemsPanel .new-tab-content [style*="rgb(226, 232, 240)"],
+        #newSystemsPanel .new-tab-content [style*="rgb(248, 250, 252)"] {
+            color: #0f172a !important;
+        }
+
+        #newSystemsPanel .new-tab-content [style*="color:white"],
+        #newSystemsPanel .new-tab-content [style*="color: white"] {
             color: #0f172a !important;
         }
 
         #newSystemsPanel .new-tab-content button[style*="color:white"],
-        #newSystemsPanel .new-tab-content button[style*="background:#3b82f6"],
-        #newSystemsPanel .new-tab-content button[style*="background:#10b981"],
-        #newSystemsPanel .new-tab-content button[style*="background:#ef4444"],
-        #newSystemsPanel .new-tab-content button[style*="background:#8b5cf6"],
-        #newSystemsPanel .new-tab-content button[style*="background:linear-gradient"],
+        #newSystemsPanel .new-tab-content button[style*="color: white"],
+        #newSystemsPanel .new-tab-content button[style*="#3b82f6"],
+        #newSystemsPanel .new-tab-content button[style*="#10b981"],
+        #newSystemsPanel .new-tab-content button[style*="#ef4444"],
+        #newSystemsPanel .new-tab-content button[style*="#8b5cf6"],
+        #newSystemsPanel .new-tab-content button[style*="#7c3aed"],
+        #newSystemsPanel .new-tab-content button[style*="linear-gradient"],
         #newSystemsPanel .new-tab-content .analytics-period-btn.active {
             color: #ffffff !important;
         }
 
-        #newSystemsPanel .new-tab-content button[style*="background:#3b82f6"],
+        #newSystemsPanel .new-tab-content button[style*="#3b82f6"],
         #newSystemsPanel .new-tab-content .analytics-period-btn.active {
             background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
             border-radius: 9999px !important;
@@ -1778,16 +1792,15 @@
 
         #newSystemsPanel .new-tab-content .analytics-period-btn:not(.active) {
             background: #ede9fe !important;
-            color: #6d28d9 !important;
+            color: #5b21b6 !important;
             border-radius: 9999px !important;
         }
 
         #newSystemsPanel .new-tab-content h2,
         #newSystemsPanel .new-tab-content h3,
         #newSystemsPanel .new-tab-content h4,
-        #newSystemsPanel .new-tab-content [style*="color:#60a5fa"],
-        #newSystemsPanel .new-tab-content [style*="color: #60a5fa"] {
-            color: #6d28d9 !important;
+        #newSystemsPanel .new-tab-content [style*="#60a5fa"] {
+            color: #5b21b6 !important;
         }
 
         #newSystemsPanel .new-tab-content input,
@@ -1795,7 +1808,28 @@
         #newSystemsPanel .new-tab-content textarea {
             background: #ffffff !important;
             color: #0f172a !important;
-            border: 1.5px solid rgba(124, 58, 237, 0.24) !important;
+            border: 1.5px solid rgba(124, 58, 237, 0.28) !important;
+        }
+
+        .lm-ui-tutorial-btn {
+            background: #ffffff !important;
+            border: 1.5px solid rgba(124, 58, 237, 0.28) !important;
+            color: #5b21b6 !important;
+            font-weight: 600 !important;
+            border-radius: 9999px !important;
+            padding: 6px 14px !important;
+            box-shadow: 0 2px 6px rgba(124, 58, 237, 0.08);
+        }
+
+        .lm-ui-tutorial-btn:hover {
+            background: #ede9fe !important;
+            border-color: #7c3aed !important;
+            color: #4c1d95 !important;
+        }
+
+        #activateChatbotBtn:disabled {
+            opacity: 0.72 !important;
+            background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%) !important;
         }
 
         ::-webkit-scrollbar-track {
@@ -1877,7 +1911,7 @@
                 <!-- UX-004: Link para mostrar opções avançadas -->
                 <div style="margin-bottom:1rem;">
                     <button id="toggleAdvancedBtn" onclick="toggleAdvancedOptions()"
-                        style="background:none; border:1px solid #475569; color:#94a3b8; padding:0.5rem 1rem; border-radius:8px; cursor:pointer; font-size:0.85rem; width:100%; transition:all 0.3s;">
+                        style="background:#faf5ff; border:1.5px solid rgba(124,58,237,0.3); color:#5b21b6; font-weight:600; padding:0.55rem 1rem; border-radius:10px; cursor:pointer; font-size:0.85rem; width:100%; transition:all 0.3s;">
                         <i class="fas fa-sliders" style="margin-right:4px;"></i> Mostrar opções avançadas
                     </button>
                 </div>
@@ -1899,15 +1933,15 @@
                             <!-- Botões de modo -->
                             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;" id="salesModeButtons">
                                 <button type="button" onclick="setSalesMode('auto')" id="salesModeAuto"
-                                    style="flex:1;min-width:90px;padding:8px 10px;border-radius:8px;border:2px solid #6366f1;background:#6366f1;color:#fff;font-size:0.82rem;font-weight:600;cursor:pointer;transition:all 0.2s;">
+                                    style="flex:1;min-width:90px;padding:8px 10px;border-radius:8px;border:2px solid #7c3aed;background:#7c3aed;color:#ffffff;font-size:0.82rem;font-weight:600;cursor:pointer;transition:all 0.2s;">
                                     ⚡ Automático
                                 </button>
                                 <button type="button" onclick="setSalesMode('manual')" id="salesModeManual"
-                                    style="flex:1;min-width:90px;padding:8px 10px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.82rem;font-weight:600;cursor:pointer;transition:all 0.2s;">
+                                    style="flex:1;min-width:90px;padding:8px 10px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.82rem;font-weight:600;cursor:pointer;transition:all 0.2s;">
                                     🎛️ Manual
                                 </button>
                                 <button type="button" onclick="setSalesMode('off')" id="salesModeOff"
-                                    style="flex:1;min-width:90px;padding:8px 10px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.82rem;font-weight:600;cursor:pointer;transition:all 0.2s;">
+                                    style="flex:1;min-width:90px;padding:8px 10px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.82rem;font-weight:600;cursor:pointer;transition:all 0.2s;">
                                     ⚫ Desligado
                                 </button>
                             </div>
@@ -1922,32 +1956,32 @@
                                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                                     <button type="button" class="preset-btn"
                                         onclick="selectPresetBtn('produto_digital')" data-preset="produto_digital"
-                                        style="padding:8px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.78rem;cursor:pointer;transition:all 0.2s;text-align:left;">
+                                        style="padding:8px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.2s;text-align:left;">
                                         🛍️ Produto Digital
                                     </button>
                                     <button type="button" class="preset-btn" onclick="selectPresetBtn('afiliado')"
                                         data-preset="afiliado"
-                                        style="padding:8px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.78rem;cursor:pointer;transition:all 0.2s;text-align:left;">
+                                        style="padding:8px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.2s;text-align:left;">
                                         🔗 Afiliado
                                     </button>
                                     <button type="button" class="preset-btn" onclick="selectPresetBtn('servico')"
                                         data-preset="servico"
-                                        style="padding:8px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.78rem;cursor:pointer;transition:all 0.2s;text-align:left;">
+                                        style="padding:8px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.2s;text-align:left;">
                                         🛠️ Serviço
                                     </button>
                                     <button type="button" class="preset-btn" onclick="selectPresetBtn('lead')"
                                         data-preset="lead"
-                                        style="padding:8px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.78rem;cursor:pointer;transition:all 0.2s;text-align:left;">
+                                        style="padding:8px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.2s;text-align:left;">
                                         📋 Captura de Leads
                                     </button>
                                     <button type="button" class="preset-btn" onclick="selectPresetBtn('ecommerce')"
                                         data-preset="ecommerce"
-                                        style="padding:8px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.78rem;cursor:pointer;transition:all 0.2s;text-align:left;">
+                                        style="padding:8px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.2s;text-align:left;">
                                         🛒 E-commerce
                                     </button>
                                     <button type="button" class="preset-btn" onclick="selectPresetBtn('local_business')"
                                         data-preset="local_business"
-                                        style="padding:8px;border-radius:8px;border:2px solid #475569;background:transparent;color:#94a3b8;font-size:0.78rem;cursor:pointer;transition:all 0.2s;text-align:left;">
+                                        style="padding:8px;border-radius:8px;border:2px solid rgba(124,58,237,0.28);background:#f8f5ff;color:#334155;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.2s;text-align:left;">
                                         📍 Negócio Local
                                     </button>
                                 </div>
@@ -1961,9 +1995,9 @@
                         <!-- SALES-MODE-BADGE: Feedback visual do modo ativo -->
                         <div id="salesModeBadge" style="display:none; margin-top:10px;">
                             <div
-                                style="display:inline-flex; align-items:center; gap:6px; background:rgba(99,102,241,0.12); border:1px solid rgba(99,102,241,0.3); border-radius:20px; padding:5px 12px; font-size:0.78rem; color:#a5b4fc;">
+                                style="display:inline-flex; align-items:center; gap:6px; background:#ede9fe; border:1px solid rgba(124,58,237,0.3); border-radius:20px; padding:5px 12px; font-size:0.78rem; color:#5b21b6; font-weight:600;">
                                 <span
-                                    style="width:7px;height:7px;background:#6366f1;border-radius:50%;display:inline-block;animation:lmPulse 2s infinite;"></span>
+                                    style="width:7px;height:7px;background:#7c3aed;border-radius:50%;display:inline-block;animation:lmPulse 2s infinite;"></span>
                                 <span>Modo ativo: <b id="salesModeBadgeText">Automático</b></span>
                             </div>
                         </div>
@@ -1993,7 +2027,7 @@
                             <input type="password" id="apiKeyInput" class="form-input"
                                 placeholder="Ex: LMV7-XXXX-XXXX-XXXX" style="padding-right:3rem;" autocomplete="off" data-form-type="other">
                             <button id="toggleApiKeyBtn" onclick="toggleApiKeyVisibility()"
-                                style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; cursor:pointer; font-size:1.1rem; padding:4px 8px;"
+                                style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#475569; cursor:pointer; font-size:1.1rem; padding:4px 8px;"
                                 title="Mostrar/ocultar API Key">👁</button>
                         </div>
                         <p class="input-hint">Sua chave única para identificar o tenant. Obtenha em Configurações > API
@@ -2003,10 +2037,10 @@
 
                 <!-- UX-003: Botão Ativar desabilitado até que nome+URL estejam preenchidos -->
                 <button class="btn btn-primary" id="activateChatbotBtn" disabled
-                    style="opacity:0.5; cursor:not-allowed;">
+                    style="opacity:0.72; cursor:not-allowed;">
                     <i class="fas fa-play-circle"></i> Ativar Assistente IA
                 </button>
-                <p id="activateBtnHint" style="color:#f59e0b; font-size:0.78rem; text-align:center; margin-top:0.5rem;">
+                <p id="activateBtnHint" style="color:#b45309; font-size:0.8rem; font-weight:600; text-align:center; margin-top:0.5rem;">
                     <i class="fas fa-info-circle"></i> Preencha o nome e a URL para ativar</p>
             </div>
 
@@ -2091,19 +2125,19 @@
 
                 <!-- ONBOARDING: Status visual do assistente (Item 5) -->
                 <div id="onboardingStatusBar"
-                    style="display:flex; gap:12px; flex-wrap:wrap; margin-top:12px; padding:10px 16px; background:rgba(30,41,59,0.6); border-radius:10px; border:1px solid rgba(71,85,105,0.4);">
+                    style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:12px; padding:11px 16px; background:#f5f3ff; border-radius:12px; border:1px solid rgba(124,58,237,0.22);">
                     <span id="obStatusActive"
-                        style="display:inline-flex; align-items:center; gap:6px; font-size:0.82rem; color:#94a3b8;">
+                        style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; color:#1e293b;">
                         <span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;"
                             id="obStatusDot"></span>
                         <span id="obStatusText">Pronto para criar seu vendedor IA</span>
                     </span>
                     <span id="obStatusLink"
-                        style="display:none; align-items:center; gap:6px; font-size:0.82rem; color:#94a3b8;">
+                        style="display:none; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; color:#1e293b;">
                         🔗 <span id="obLinkText">Link não gerado</span>
                     </span>
                     <span id="obStatusFaqs"
-                        style="display:none; align-items:center; gap:6px; font-size:0.82rem; color:#94a3b8;">
+                        style="display:none; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; color:#1e293b;">
                         📚 <span id="obFaqCount">0</span> FAQs
                     </span>
                     <button class="lm-ui-tutorial-btn" onclick="(function(){try{localStorage.removeItem('lm_ui_onboarding_completed');location.reload();}catch(e){}})()" title="Reativar o tutorial guiado">
@@ -2114,10 +2148,10 @@
 
             <!-- 🚀 ONBOARDING ATIVO v2.0 — Guia interativo de primeiro uso -->
             <div id="onboardingChecklist"
-                style="background:linear-gradient(135deg, rgba(59,130,246,0.08), rgba(139,92,246,0.08)); border:2px solid rgba(59,130,246,0.35); border-radius:16px; padding:20px 24px; margin-bottom:1.5rem; transition:all 0.3s; box-shadow: 0 0 20px rgba(59,130,246,0.1); position:relative;">
+                style="background:#ffffff; border:1.5px solid rgba(124,58,237,0.24); border-radius:20px; padding:22px 24px; margin-bottom:1.5rem; transition:all 0.3s; box-shadow: 0 12px 32px rgba(124,58,237,0.10); position:relative;">
                 <!-- Header com progresso -->
                 <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
-                    <h3 style="color:#60a5fa; font-size:1rem; font-weight:700; margin:0; display:flex; align-items:center; gap:10px;">🚀 Ative seu Assistente em 3 Passos <span id="obStartHereBadge" style="background:linear-gradient(135deg,#f59e0b,#ef4444); color:#fff; font-size:0.65rem; font-weight:800; padding:3px 10px; border-radius:20px; text-transform:uppercase; letter-spacing:0.5px; animation:obPulseGlow 2s ease-in-out infinite; white-space:nowrap;">👉 Comece aqui</span></h3>
+                    <h3 style="color:#5b21b6; font-size:1.05rem; font-weight:800; margin:0; display:flex; align-items:center; gap:10px;">🚀 Ative seu Assistente em 3 Passos <span id="obStartHereBadge" style="background:linear-gradient(135deg,#f59e0b,#ef4444); color:#fff; font-size:0.65rem; font-weight:800; padding:3px 10px; border-radius:20px; text-transform:uppercase; letter-spacing:0.5px; animation:obPulseGlow 2s ease-in-out infinite; white-space:nowrap;">👉 Comece aqui</span></h3>
                     <style>
                         @keyframes obPulseGlow {
                             0%, 100% { box-shadow: 0 0 8px rgba(245,158,11,0.4); transform: scale(1); }
@@ -2125,101 +2159,101 @@
                         }
                     </style>
                     <button onclick="dismissOnboarding()"
-                        style="background:none; border:none; color:#64748b; cursor:pointer; font-size:0.8rem; padding:4px 8px;"
+                        style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:8px; color:#475569; cursor:pointer; font-size:0.85rem; font-weight:700; padding:4px 9px;"
                         title="Minimizar">✕</button>
                 </div>
-                <p style="color:#94a3b8; font-size:0.8rem; margin:0 0 12px 0;">Leva menos de 2 minutos. O modo automático já vem ativado! ⚡</p>
+                <p style="color:#475569; font-size:0.84rem; margin:0 0 14px 0;">Leva menos de 2 minutos. O modo automático já vem ativado! ⚡</p>
 
                 <!-- Barra de progresso animada -->
-                <div style="background:rgba(30,41,59,0.6); border-radius:10px; height:8px; margin-bottom:10px; overflow:hidden;">
-                    <div id="obProgressBar" style="height:100%; width:0%; background:linear-gradient(90deg,#3b82f6,#8b5cf6,#10b981); border-radius:10px; transition:width 0.6s ease-in-out;"></div>
+                <div style="background:#ede9fe; border-radius:10px; height:9px; margin-bottom:10px; overflow:hidden;">
+                    <div id="obProgressBar" style="height:100%; width:0%; background:linear-gradient(90deg,#7c3aed,#6d28d9,#10b981); border-radius:10px; transition:width 0.6s ease-in-out;"></div>
                 </div>
                 <div style="display:flex; justify-content:space-between; margin-bottom:14px;">
-                    <span id="obProgressText" style="color:#94a3b8; font-size:0.75rem;">0 de 3 completos</span>
-                    <span id="obProgressPct" style="color:#60a5fa; font-size:0.75rem; font-weight:700;">0%</span>
+                    <span id="obProgressText" style="color:#475569; font-size:0.78rem; font-weight:600;">0 de 3 completos</span>
+                    <span id="obProgressPct" style="color:#6d28d9; font-size:0.8rem; font-weight:800;">0%</span>
                 </div>
 
                 <!-- 3 Steps essenciais -->
-                <div style="display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; flex-direction:column; gap:10px;">
                     <!-- Step 1: Nome do Assistente -->
                     <div id="obStep1" class="ob-step" onclick="focusStep(1)"
-                        style="display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:12px; background:rgba(59,130,246,0.1); cursor:pointer; transition:all 0.3s; border:2px solid rgba(59,130,246,0.3);">
+                        style="display:flex; align-items:center; gap:12px; padding:13px 15px; border-radius:14px; background:#f5f3ff; cursor:pointer; transition:all 0.3s; border:2px solid #7c3aed;">
                         <span id="obCheck1" class="ob-check"
-                            style="width:28px;height:28px;border-radius:50%;border:2px solid #3b82f6;display:flex;align-items:center;justify-content:center;font-size:14px;color:transparent;flex-shrink:0;transition:all 0.3s;background:rgba(59,130,246,0.1);">✓</span>
+                            style="width:28px;height:28px;border-radius:50%;border:2px solid #7c3aed;display:flex;align-items:center;justify-content:center;font-size:14px;color:transparent;flex-shrink:0;transition:all 0.3s;background:#ede9fe;">✓</span>
                         <div style="flex:1;">
-                            <span style="color:#e2e8f0; font-size:0.92rem; font-weight:700;">❶ Dê um nome ao assistente</span>
-                            <div style="color:#93c5fd; font-size:0.75rem; margin-top:2px;">👆 Clique aqui → campo "Nome do Assistente" ao lado</div>
+                            <span style="color:#0f172a; font-size:0.93rem; font-weight:700;">❶ Dê um nome ao assistente</span>
+                            <div style="color:#6d28d9; font-size:0.78rem; font-weight:500; margin-top:2px;">👆 Clique aqui → campo "Nome do Assistente" ao lado</div>
                         </div>
                     </div>
 
                     <!-- Step 2: URL -->
                     <div id="obStep2" class="ob-step" onclick="focusStep(2)"
-                        style="display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:12px; background:rgba(30,41,59,0.4); cursor:pointer; transition:all 0.3s; border:1px solid transparent;">
+                        style="display:flex; align-items:center; gap:12px; padding:13px 15px; border-radius:14px; background:#f8fafc; cursor:pointer; transition:all 0.3s; border:1.5px solid #cbd5e1;">
                         <span id="obCheck2" class="ob-check"
-                            style="width:28px;height:28px;border-radius:50%;border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:14px;color:transparent;flex-shrink:0;transition:all 0.3s;">✓</span>
+                            style="width:28px;height:28px;border-radius:50%;border:2px solid #94a3b8;background:#ffffff;display:flex;align-items:center;justify-content:center;font-size:14px;color:transparent;flex-shrink:0;transition:all 0.3s;">✓</span>
                         <div style="flex:1;">
-                            <span style="color:#cbd5e1; font-size:0.92rem; font-weight:600;">❷ Cole a URL do seu site</span>
-                            <div style="color:#64748b; font-size:0.75rem; margin-top:2px;">Página de vendas ou site — a IA extrai o conteúdo automaticamente</div>
+                            <span style="color:#1e293b; font-size:0.93rem; font-weight:700;">❷ Cole a URL do seu site</span>
+                            <div style="color:#475569; font-size:0.78rem; margin-top:2px;">Página de vendas ou site — a IA extrai o conteúdo automaticamente</div>
                         </div>
                     </div>
 
                     <!-- Step 3: Ativar -->
                     <div id="obStep3" class="ob-step" onclick="focusStep(3)"
-                        style="display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:12px; background:rgba(30,41,59,0.4); cursor:pointer; transition:all 0.3s; border:1px solid transparent;">
+                        style="display:flex; align-items:center; gap:12px; padding:13px 15px; border-radius:14px; background:#f8fafc; cursor:pointer; transition:all 0.3s; border:1.5px solid #cbd5e1;">
                         <span id="obCheck3" class="ob-check"
-                            style="width:28px;height:28px;border-radius:50%;border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-size:14px;color:transparent;flex-shrink:0;transition:all 0.3s;">✓</span>
+                            style="width:28px;height:28px;border-radius:50%;border:2px solid #94a3b8;background:#ffffff;display:flex;align-items:center;justify-content:center;font-size:14px;color:transparent;flex-shrink:0;transition:all 0.3s;">✓</span>
                         <div style="flex:1;">
-                            <span style="color:#cbd5e1; font-size:0.92rem; font-weight:600;">❸ Clique em "Ativar Assistente IA" 🟢</span>
-                            <div style="color:#64748b; font-size:0.75rem; margin-top:2px;">O botão verde gera seu link + widget prontos para usar!</div>
+                            <span style="color:#1e293b; font-size:0.93rem; font-weight:700;">❸ Clique em "Ativar Assistente IA" 🟢</span>
+                            <div style="color:#475569; font-size:0.78rem; margin-top:2px;">O botão roxo gera seu link + widget prontos para usar!</div>
                         </div>
                     </div>
                 </div>
 
                 <!-- Check-in de uso contextual -->
-                <div id="obCheckin" style="display:none; margin-top:14px; padding:12px 16px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:12px; text-align:center;">
-                    <span id="obCheckinText" style="color:#6ee7b7; font-size:0.85rem; font-weight:600;"></span>
+                <div id="obCheckin" style="display:none; margin-top:14px; padding:12px 16px; background:#ecfdf5; border:1px solid #6ee7b7; border-radius:12px; text-align:center;">
+                    <span id="obCheckinText" style="color:#065f46; font-size:0.86rem; font-weight:700;"></span>
                 </div>
 
                 <!-- Conquista (gamificação) -->
-                <div id="obAchievement" style="display:none; margin-top:12px; padding:10px 16px; background:linear-gradient(135deg, rgba(245,158,11,0.1), rgba(249,115,22,0.1)); border:1px solid rgba(245,158,11,0.3); border-radius:12px; text-align:center;">
-                    <span id="obAchievementText" style="color:#fbbf24; font-size:0.85rem; font-weight:700;"></span>
+                <div id="obAchievement" style="display:none; margin-top:12px; padding:10px 16px; background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; text-align:center;">
+                    <span id="obAchievementText" style="color:#92400e; font-size:0.86rem; font-weight:700;"></span>
                 </div>
 
                 <!-- Comunidade + Ajuda -->
                 <div style="margin-top:14px; text-align:center; display:flex; justify-content:center; gap:16px; flex-wrap:wrap; align-items:center;">
                     <a href="https://t.me/+_eGGNYfZUa4wMmEx" target="_blank" rel="noopener"
-                        style="color:#8b5cf6; font-size:0.78rem; text-decoration:none; transition:color 0.2s; display:inline-flex; align-items:center; gap:4px;"
-                        onmouseover="this.style.color='#a78bfa'" onmouseout="this.style.color='#8b5cf6'">
+                        style="color:#6d28d9; font-size:0.8rem; font-weight:600; text-decoration:none; transition:color 0.2s; display:inline-flex; align-items:center; gap:4px;"
+                        onmouseover="this.style.color='#5b21b6'" onmouseout="this.style.color='#6d28d9'">
                         <i class="fab fa-telegram" style="font-size:0.9rem;"></i> Comunidade no Telegram
                     </a>
-                    <span style="color:#334155;">|</span>
+                    <span style="color:#cbd5e1;">|</span>
                     <a href="/ajuda" target="_blank" rel="noopener"
-                        style="color:#60a5fa; font-size:0.78rem; text-decoration:none; transition:color 0.2s;"
-                        onmouseover="this.style.color='#93c5fd'" onmouseout="this.style.color='#60a5fa'">
+                        style="color:#2563eb; font-size:0.8rem; font-weight:600; text-decoration:none; transition:color 0.2s;"
+                        onmouseover="this.style.color='#1d4ed8'" onmouseout="this.style.color='#2563eb'">
                         📖 Central de Ajuda
                     </a>
-                    <span style="color:#334155;">|</span>
+                    <span style="color:#cbd5e1;">|</span>
                     <a href="/api-docs" target="_blank" rel="noopener"
-                        style="color:#10b981; font-size:0.78rem; text-decoration:none; transition:color 0.2s;"
-                        onmouseover="this.style.color='#34d399'" onmouseout="this.style.color='#10b981'">
+                        style="color:#047857; font-size:0.8rem; font-weight:600; text-decoration:none; transition:color 0.2s;"
+                        onmouseover="this.style.color='#065f46'" onmouseout="this.style.color='#047857'">
                         📄 Documentação API
                     </a>
                 </div>
 
                 <!-- SAFE PATCH — Cards de Acesso Rápido: Templates + Afiliados -->
                 <div id="quickAccessCards" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px;">
-                    <a id="quickLinkTemplates" href="/templates.html" onclick="return navWithKey(this,'/templates.html')" style="text-decoration:none; display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:12px; background:linear-gradient(135deg, rgba(124,58,237,0.08), rgba(139,92,246,0.12)); border:1px solid rgba(124,58,237,0.2); cursor:pointer; transition:all 0.3s;" onmouseover="this.style.borderColor='rgba(124,58,237,0.5)';this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='rgba(124,58,237,0.2)';this.style.transform='none'">
+                    <a id="quickLinkTemplates" href="/templates.html" onclick="return navWithKey(this,'/templates.html')" style="text-decoration:none; display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:14px; background:#faf5ff; border:1.5px solid rgba(124,58,237,0.25); cursor:pointer; transition:all 0.3s;" onmouseover="this.style.borderColor='#7c3aed';this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='rgba(124,58,237,0.25)';this.style.transform='none'">
                         <span style="font-size:1.6rem;">📋</span>
                         <div>
-                            <div style="color:#a78bfa; font-size:0.88rem; font-weight:700;">Templates por Nicho</div>
-                            <div style="color:#64748b; font-size:0.7rem;">8 modelos prontos para seu negócio</div>
+                            <div style="color:#6d28d9; font-size:0.9rem; font-weight:700;">Templates por Nicho</div>
+                            <div style="color:#475569; font-size:0.74rem;">8 modelos prontos para seu negócio</div>
                         </div>
                     </a>
-                    <a id="quickLinkAffiliates" href="/affiliates.html" onclick="return navWithKey(this,'/affiliates.html')" style="text-decoration:none; display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:12px; background:linear-gradient(135deg, rgba(245,158,11,0.08), rgba(249,115,22,0.12)); border:1px solid rgba(245,158,11,0.2); cursor:pointer; transition:all 0.3s;" onmouseover="this.style.borderColor='rgba(245,158,11,0.5)';this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='rgba(245,158,11,0.2)';this.style.transform='none'">
+                    <a id="quickLinkAffiliates" href="/affiliates.html" onclick="return navWithKey(this,'/affiliates.html')" style="text-decoration:none; display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:14px; background:#fffbeb; border:1.5px solid rgba(245,158,11,0.35); cursor:pointer; transition:all 0.3s;" onmouseover="this.style.borderColor='#d97706';this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='rgba(245,158,11,0.35)';this.style.transform='none'">
                         <span style="font-size:1.6rem;">🤝</span>
                         <div>
-                            <div style="color:#fbbf24; font-size:0.88rem; font-weight:700;">Indique e Ganhe</div>
-                            <div style="color:#64748b; font-size:0.7rem;">20% de comissão recorrente</div>
+                            <div style="color:#b45309; font-size:0.9rem; font-weight:700;">Indique e Ganhe</div>
+                            <div style="color:#475569; font-size:0.74rem;">20% de comissão recorrente</div>
                         </div>
                     </a>
                 </div>
@@ -2426,9 +2460,9 @@
                     var btn = document.getElementById('salesMode' + m.charAt(0).toUpperCase() + m.slice(1));
                     if (!btn) return;
                     var isActive = m === mode;
-                    btn.style.background = isActive ? '#6366f1' : 'transparent';
-                    btn.style.borderColor = isActive ? '#6366f1' : '#475569';
-                    btn.style.color = isActive ? '#fff' : '#94a3b8';
+                    btn.style.background = isActive ? '#7c3aed' : '#f8f5ff';
+                    btn.style.borderColor = isActive ? '#7c3aed' : 'rgba(124,58,237,0.28)';
+                    btn.style.color = isActive ? '#ffffff' : '#334155';
                 });
 
                 // Mostrar/ocultar grid de presets
@@ -2456,9 +2490,9 @@
                 // Atualizar visual dos botões de preset
                 document.querySelectorAll('.preset-btn').forEach(function (btn) {
                     var isActive = btn.dataset.preset === presetKey;
-                    btn.style.background = isActive ? '#6366f1' : 'transparent';
-                    btn.style.borderColor = isActive ? '#6366f1' : '#475569';
-                    btn.style.color = isActive ? '#fff' : '#94a3b8';
+                    btn.style.background = isActive ? '#7c3aed' : '#f8f5ff';
+                    btn.style.borderColor = isActive ? '#7c3aed' : 'rgba(124,58,237,0.28)';
+                    btn.style.color = isActive ? '#ffffff' : '#334155';
                 });
 
                 // Regenerar código do widget
@@ -4726,23 +4760,23 @@
 
             <!-- ===== TAB AGENDAMENTOS (SAFE PATCH - SCHED-007) ===== -->
             <div id="tab-scheduling" class="new-tab-content" style="display:none;">
-                <div style="background:#1e293b; padding:2rem; border-radius:16px; margin-bottom:1rem;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
+                <div style="background:#ffffff; padding:2rem; border-radius:20px; margin-bottom:1.25rem; border:1px solid rgba(124,58,237,0.16); box-shadow:0 12px 32px rgba(124,58,237,0.08);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:1.5rem;">
                         <div>
-                            <h2 style="color:#10b981; margin:0;">📅 Configuração de Agendamentos</h2>
-                            <p style="color:#94a3b8; margin:0.5rem 0 0 0;">Defina seus horários disponíveis para que
+                            <h2 style="color:#5b21b6; margin:0;">📅 Configuração de Agendamentos</h2>
+                            <p style="color:#475569; margin:0.5rem 0 0 0;">Defina seus horários disponíveis para que
                                 clientes agendem pelo calendário</p>
                         </div>
                         <button onclick="saveScheduling()"
-                            style="background:linear-gradient(135deg,#10b981,#059669); color:white; border:none; padding:0.7rem 1.5rem; border-radius:10px; cursor:pointer; font-weight:600;">💾
+                            style="background:linear-gradient(135deg,#10b981,#059669); color:white; border:none; padding:0.75rem 1.6rem; border-radius:9999px; cursor:pointer; font-weight:700; box-shadow:0 6px 16px rgba(16,185,129,0.28);">💾
                             Salvar</button>
                     </div>
 
                     <!-- Duração do Slot -->
-                    <div style="margin-bottom:1.5rem;">
-                        <label style="color:#e2e8f0; font-weight:600;">⏱️ Duração de cada horário</label>
+                    <div style="margin-bottom:1.5rem; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <label style="color:#0f172a; font-weight:700;">⏱️ Duração de cada horário</label>
                         <select id="sched-slot-duration"
-                            style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; padding:0.5rem 1rem; border-radius:8px; margin-left:1rem;">
+                            style="background:#ffffff; color:#0f172a; border:1.5px solid rgba(124,58,237,0.28); padding:0.55rem 1rem; border-radius:10px; font-weight:600;">
                             <option value="30">30 minutos</option>
                             <option value="60" selected>1 hora</option>
                             <option value="90">1h30</option>
@@ -4757,31 +4791,31 @@
 
                     <!-- Link Público -->
                     <div id="sched-public-link"
-                        style="margin-top:1.5rem; padding:1rem; background:#0f172a; border-radius:10px; display:none;">
-                        <label style="color:#10b981; font-weight:600;">🔗 Link do Calendário Público</label>
+                        style="margin-top:1.5rem; padding:1rem 1.25rem; background:#f8f5ff; border:1px solid rgba(124,58,237,0.2); border-radius:14px; display:none;">
+                        <label style="color:#047857; font-weight:700;">🔗 Link do Calendário Público</label>
                         <div style="display:flex; gap:0.5rem; margin-top:0.5rem;">
                             <input id="sched-public-url" readonly
-                                style="flex:1; background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:0.5rem 1rem; border-radius:8px; font-family:monospace;">
+                                style="flex:1; background:#ffffff; color:#0f172a; border:1.5px solid rgba(124,58,237,0.24); padding:0.55rem 1rem; border-radius:10px; font-family:monospace;">
                             <button
                                 onclick="navigator.clipboard.writeText(document.getElementById('sched-public-url').value); this.textContent='✅ Copiado!'; setTimeout(()=>this.textContent='📋 Copiar',2000)"
-                                style="background:#334155; color:#e2e8f0; border:none; padding:0.5rem 1rem; border-radius:8px; cursor:pointer;">📋
+                                style="background:#7c3aed; color:#ffffff; border:none; padding:0.55rem 1.1rem; border-radius:10px; cursor:pointer; font-weight:600;">📋
                                 Copiar</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Datas Bloqueadas -->
-                <div style="background:#1e293b; padding:2rem; border-radius:16px;">
-                    <h3 style="color:#f59e0b; margin:0 0 1rem 0;">🚫 Datas Bloqueadas</h3>
-                    <p style="color:#94a3b8; margin:0 0 1rem 0;">Bloqueie feriados, férias ou dias que não estará
+                <div style="background:#ffffff; padding:2rem; border-radius:20px; border:1px solid rgba(124,58,237,0.16); box-shadow:0 12px 32px rgba(124,58,237,0.08);">
+                    <h3 style="color:#b45309; margin:0 0 0.6rem 0;">🚫 Datas Bloqueadas</h3>
+                    <p style="color:#475569; margin:0 0 1rem 0;">Bloqueie feriados, férias ou dias que não estará
                         disponível</p>
-                    <div style="display:flex; gap:0.5rem; margin-bottom:1rem; flex-wrap:wrap;">
+                    <div style="display:flex; gap:0.6rem; margin-bottom:1rem; flex-wrap:wrap;">
                         <input type="date" id="sched-block-date"
-                            style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; padding:0.5rem 1rem; border-radius:8px;">
+                            style="background:#ffffff; color:#0f172a; border:1.5px solid rgba(124,58,237,0.28); padding:0.55rem 1rem; border-radius:10px;">
                         <input type="text" id="sched-block-reason" placeholder="Motivo (opcional)"
-                            style="background:#0f172a; color:#e2e8f0; border:1px solid #334155; padding:0.5rem 1rem; border-radius:8px; flex:1; min-width:150px;">
+                            style="background:#ffffff; color:#0f172a; border:1.5px solid rgba(124,58,237,0.28); padding:0.55rem 1rem; border-radius:10px; flex:1; min-width:150px;">
                         <button onclick="addBlockedDate()"
-                            style="background:#f59e0b; color:#0f172a; border:none; padding:0.5rem 1rem; border-radius:8px; cursor:pointer; font-weight:600;">+
+                            style="background:linear-gradient(135deg,#f59e0b,#d97706); color:#ffffff; border:none; padding:0.55rem 1.25rem; border-radius:9999px; cursor:pointer; font-weight:700; box-shadow:0 4px 12px rgba(217,119,6,0.28);">+
                             Bloquear</button>
                     </div>
                     <div id="sched-blocked-list" style="display:flex; flex-wrap:wrap; gap:0.5rem;"></div>
@@ -4794,7 +4828,7 @@
 
     <!-- Botão para abrir novos sistemas -->
     <button id="openNewSystemsBtn" onclick="openNewSystems()"
-        style="position:fixed; bottom:20px; right:20px; background:linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%); color:white; border:none; padding:1rem 1.5rem; border-radius:12px; cursor:pointer; font-weight:600; box-shadow:0 10px 25px rgba(59,130,246,0.4); z-index:1000; display:flex; align-items:center; gap:0.5rem; animation:pulse 2s infinite;">
+        style="position:fixed; bottom:20px; right:20px; background:linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); color:white; border:none; padding:0.95rem 1.5rem; border-radius:9999px; cursor:pointer; font-weight:700; box-shadow:0 10px 28px rgba(124,58,237,0.38); z-index:1000; display:flex; align-items:center; gap:0.55rem; animation:pulse 2s infinite;">
         <i class="fas fa-rocket"></i> Novos Sistemas V2.0
     </button>
 
@@ -4970,22 +5004,22 @@
                 const endTime = slots.length > 0 ? slots[0].endTime : '18:00';
 
                 html += `
-                <div style="background:${isActive ? '#0f172a' : '#1a1f2e'}; padding:1rem; border-radius:12px; border:1px solid ${isActive ? '#10b981' : '#334155'};">
+                <div style="background:${isActive ? '#ecfdf5' : '#faf8ff'}; padding:1.1rem; border-radius:14px; border:1.5px solid ${isActive ? '#10b981' : 'rgba(124,58,237,0.2)'}; box-shadow:0 4px 14px rgba(124,58,237,0.06);">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.8rem;">
-                        <label style="color:#e2e8f0; font-weight:600;">${SCHED_DAY_NAMES[day]}</label>
-                        <label style="cursor:pointer;">
+                        <label style="color:#0f172a; font-weight:700; font-size:0.95rem;">${SCHED_DAY_NAMES[day]}</label>
+                        <label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
                             <input type="checkbox" class="sched-day-toggle" data-day="${day}" ${isActive ? 'checked' : ''}
-                                onchange="this.closest('div').parentElement.style.borderColor = this.checked ? '#10b981' : '#334155'"
+                                onchange="(function(cb){var card=cb.closest('div').parentElement;card.style.borderColor=cb.checked?'#10b981':'rgba(124,58,237,0.2)';card.style.background=cb.checked?'#ecfdf5':'#faf8ff';var lbl=cb.nextElementSibling;if(lbl){lbl.textContent=cb.checked?'Ativo':'Inativo';lbl.style.color=cb.checked?'#047857':'#64748b';}})(this)"
                                 style="accent-color:#10b981;">
-                            <span style="color:${isActive ? '#10b981' : '#64748b'}; font-size:0.85rem;">${isActive ? 'Ativo' : 'Inativo'}</span>
+                            <span style="color:${isActive ? '#047857' : '#64748b'}; font-size:0.84rem; font-weight:600;">${isActive ? 'Ativo' : 'Inativo'}</span>
                         </label>
                     </div>
                     <div style="display:flex; gap:0.5rem; align-items:center;">
                         <input type="time" class="sched-start" data-day="${day}" value="${startTime}"
-                            style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:0.4rem; border-radius:6px; flex:1;">
-                        <span style="color:#64748b;">até</span>
+                            style="background:#ffffff; color:#0f172a; border:1.5px solid rgba(124,58,237,0.24); padding:0.45rem; border-radius:8px; flex:1; font-weight:600;">
+                        <span style="color:#475569; font-weight:600; font-size:0.84rem;">até</span>
                         <input type="time" class="sched-end" data-day="${day}" value="${endTime}"
-                            style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:0.4rem; border-radius:6px; flex:1;">
+                            style="background:#ffffff; color:#0f172a; border:1.5px solid rgba(124,58,237,0.24); padding:0.45rem; border-radius:8px; flex:1; font-weight:600;">
                     </div>
                 </div>`;
             }
@@ -5001,9 +5035,9 @@
             }
             container.innerHTML = blockedDates.map(bd => {
                 const dateStr = new Date(bd.date + 'T12:00:00').toLocaleDateString('pt-BR');
-                return `<div style="background:#451a03; color:#fbbf24; padding:0.4rem 0.8rem; border-radius:8px; display:flex; align-items:center; gap:0.5rem; font-size:0.9rem;">
+                return `<div style="background:#fffbeb; color:#92400e; border:1px solid #fcd34d; padding:0.45rem 0.85rem; border-radius:10px; display:flex; align-items:center; gap:0.5rem; font-size:0.9rem; font-weight:600;">
                     🚫 ${dateStr}${bd.reason ? ' — ' + bd.reason : ''}
-                    <button onclick="removeBlockedDate('${bd.id}')" style="background:none; border:none; color:#ef4444; cursor:pointer; font-size:1rem; padding:0;">✕</button>
+                    <button onclick="removeBlockedDate('${bd.id}')" style="background:none; border:none; color:#dc2626; cursor:pointer; font-size:1rem; padding:0;">✕</button>
                 </div>`;
             }).join('');
         }
@@ -6856,21 +6890,21 @@
                             const notes = apt.notes || '';
 
                             return `
-                                <div style="background:#1e293b; padding:1rem; border-radius:8px; margin-top:0.75rem; border-left:4px solid ${statusInfo.color};">
+                                <div style="background:#ffffff; border:1px solid rgba(124,58,237,0.16); padding:1rem; border-radius:10px; margin-top:0.75rem; border-left:4px solid ${statusInfo.color};">
                                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                                        <div style="color:#cbd5e1; font-weight:600;">📅 ${aptDate}</div>
-                                        <div style="background:${statusInfo.color}; color:white; padding:0.25rem 0.75rem; border-radius:4px; font-size:0.8rem; font-weight:600;">
+                                        <div style="color:#0f172a; font-weight:700;">📅 ${aptDate}</div>
+                                        <div style="background:${statusInfo.color}; color:white; padding:0.25rem 0.75rem; border-radius:9999px; font-size:0.8rem; font-weight:700;">
                                             ${statusInfo.label}
                                         </div>
                                     </div>
-                                    ${notes ? `<div style="color:#94a3b8; font-size:0.85rem; margin-top:0.5rem;">📝 ${notes}</div>` : ''}
+                                    ${notes ? `<div style="color:#475569; font-size:0.85rem; margin-top:0.5rem;">📝 ${notes}</div>` : ''}
                                 </div>
                             `;
                         }).join('');
 
                         appointmentsHtml = `
-                            <div style="background:#334155; padding:1.5rem; border-radius:12px; margin-bottom:1rem;">
-                                <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">📅 Agendamentos</div>
+                            <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.16); padding:1.5rem; border-radius:14px; margin-bottom:1rem;">
+                                <div style="color:#475569; font-weight:600; font-size:0.9rem; margin-bottom:0.5rem;">📅 Agendamentos</div>
                                 ${appointmentsList}
                             </div>
                         `;
@@ -6895,10 +6929,10 @@
                             return `
                                 <div style="display:flex; flex-direction:${isUser ? 'row-reverse' : 'row'}; margin-bottom:0.75rem;">
                                     <div style="max-width:80%; padding:0.75rem 1rem; border-radius:12px; ${isUser
-                                    ? 'background:linear-gradient(135deg, #3b82f6, #2563eb); color:white; border-bottom-right-radius:4px;'
-                                    : 'background:#1e293b; color:#cbd5e1; border-bottom-left-radius:4px;'}">
+                                    ? 'background:linear-gradient(135deg, #7c3aed, #6d28d9); color:#ffffff; border-bottom-right-radius:4px;'
+                                    : 'background:#ffffff; color:#0f172a; border:1px solid rgba(124,58,237,0.2); border-bottom-left-radius:4px;'}">
                                         <div style="font-size:0.85rem; line-height:1.4;">${message}</div>
-                                        <div style="font-size:0.7rem; ${isUser ? 'color:rgba(255,255,255,0.7);' : 'color:#64748b;'} margin-top:0.25rem; text-align:${isUser ? 'right' : 'left'};">
+                                        <div style="font-size:0.7rem; ${isUser ? 'color:rgba(255,255,255,0.8);' : 'color:#64748b;'} margin-top:0.25rem; text-align:${isUser ? 'right' : 'left'};">
                                             ${convDateStr} ${convTime}
                                         </div>
                                     </div>
@@ -6907,10 +6941,10 @@
                         }).join('');
 
                         conversationsHtml = `
-                            <div style="background:#334155; padding:1.5rem; border-radius:12px; margin-bottom:1rem;">
+                            <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.16); padding:1.5rem; border-radius:14px; margin-bottom:1rem;">
                                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-                                    <div style="color:#94a3b8; font-size:0.9rem;">💬 Histórico de Conversas</div>
-                                    <div style="color:#60a5fa; font-size:0.8rem; font-weight:600;">${lead.conversations.length} mensagens</div>
+                                    <div style="color:#475569; font-weight:600; font-size:0.9rem;">💬 Histórico de Conversas</div>
+                                    <div style="color:#6d28d9; font-size:0.8rem; font-weight:700;">${lead.conversations.length} mensagens</div>
                                 </div>
                                 <div style="max-height:300px; overflow-y:auto; padding-right:0.5rem;">
                                     ${conversationsList}
@@ -6920,8 +6954,8 @@
                         console.log(`💬 [SAFE PATCH] Histórico de conversas renderizado: ${lead.conversations.length} mensagens para lead ${leadId}`);
                     } else {
                         conversationsHtml = `
-                            <div style="background:#334155; padding:1.5rem; border-radius:12px; margin-bottom:1rem;">
-                                <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">💬 Histórico de Conversas</div>
+                            <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.16); padding:1.5rem; border-radius:14px; margin-bottom:1rem;">
+                                <div style="color:#475569; font-weight:600; font-size:0.9rem; margin-bottom:0.5rem;">💬 Histórico de Conversas</div>
                                 <div style="color:#64748b; font-size:0.85rem; font-style:italic;">Nenhuma conversa registrada ainda.</div>
                             </div>
                         `;
@@ -6948,49 +6982,49 @@
 
 
                 const modalContent = `
-                <div style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:10000; display:flex; align-items:center; justify-content:center;" onclick="this.remove()">
-                    <div style="background:#1e293b; padding:2rem; border-radius:16px; max-width:600px; width:90%; max-height:80vh; overflow-y:auto;" onclick="event.stopPropagation()">
+                <div style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.55); backdrop-filter:blur(4px); z-index:10000; display:flex; align-items:center; justify-content:center;" onclick="this.remove()">
+                    <div style="background:#ffffff; border:1px solid rgba(124,58,237,0.18); box-shadow:0 24px 60px rgba(15,23,42,0.22); color:#0f172a; padding:2rem; border-radius:20px; max-width:600px; width:90%; max-height:80vh; overflow-y:auto;" onclick="event.stopPropagation()">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
-                            <h2 style="color:#60a5fa; margin:0;">📋 Detalhes do Lead</h2>
-                            <button onclick="this.closest('[style*=fixed]').remove()" style="background:#ef4444; color:white; border:none; padding:0.5rem 1rem; border-radius:8px; cursor:pointer; font-weight:600;">
+                            <h2 style="color:#5b21b6; margin:0;">📋 Detalhes do Lead</h2>
+                            <button onclick="this.closest('[style*=fixed]').remove()" style="background:#ef4444; color:white; border:none; padding:0.5rem 1rem; border-radius:9999px; cursor:pointer; font-weight:700;">
                                 ✕ Fechar
                             </button>
                         </div>
 
-                        <div style="background:#334155; padding:1.5rem; border-radius:12px; margin-bottom:1rem;">
-                            <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">Nome</div>
-                            <div style="color:#cbd5e1; font-size:1.1rem; font-weight:600;">${nome}</div>
+                        <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px; margin-bottom:1rem;">
+                            <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">Nome</div>
+                            <div style="color:#0f172a; font-size:1.1rem; font-weight:700;">${nome}</div>
                         </div>
 
                         <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem;">
-                            <div style="background:#334155; padding:1.5rem; border-radius:12px;">
-                                <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">📧 Email</div>
-                                <div style="color:#cbd5e1; font-weight:600;">${lead.email || 'Não informado'}</div>
+                            <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px;">
+                                <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">📧 Email</div>
+                                <div style="color:#0f172a; font-weight:600;">${lead.email || 'Não informado'}</div>
                             </div>
-                            <div style="background:#334155; padding:1.5rem; border-radius:12px;">
-                                <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">📱 Telefone</div>
-                                <div style="color:#cbd5e1; font-weight:600;">${telefone}</div>
+                            <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px;">
+                                <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">📱 Telefone</div>
+                                <div style="color:#0f172a; font-weight:600;">${telefone}</div>
                             </div>
                         </div>
 
-                        <div style="background:#334155; padding:1.5rem; border-radius:12px; margin-bottom:1rem;">
-                            <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">💬 Última Mensagem</div>
-                            <div style="color:#cbd5e1; line-height:1.6;">${(lead.conversations && lead.conversations.length > 0) ? lead.conversations[lead.conversations.length - 1].message : (lead.message || 'Nenhuma mensagem')}</div>
+                        <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px; margin-bottom:1rem;">
+                            <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">💬 Última Mensagem</div>
+                            <div style="color:#334155; line-height:1.6;">${(lead.conversations && lead.conversations.length > 0) ? lead.conversations[lead.conversations.length - 1].message : (lead.message || 'Nenhuma mensagem')}</div>
                         </div>
 
                         ${appointmentsHtml}
 
                         ${conversationsHtml}
 
-                        <div style="background:#334155; padding:1.5rem; border-radius:12px; margin-bottom:1rem;">
-                            <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">🕒 Data de Captura</div>
-                            <div style="color:#cbd5e1; font-weight:600;">${dateStr}</div>
+                        <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px; margin-bottom:1rem;">
+                            <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">🕒 Data de Captura</div>
+                            <div style="color:#0f172a; font-weight:600;">${dateStr}</div>
                         </div>
 
 
-                        <div style="background:#334155; padding:1.5rem; border-radius:12px;">
-                            <div style="color:#94a3b8; font-size:0.9rem; margin-bottom:0.5rem;">🔗 URL de Origem</div>
-                            <div style="color:#60a5fa; word-break:break-all;">${url}</div>
+                        <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px;">
+                            <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">🔗 URL de Origem</div>
+                            <div style="color:#6d28d9; font-weight:600; word-break:break-all;">${url}</div>
                         </div>
 
                         <!-- 🎯 BUG-FIX-004: Botão Excluir Lead -->
@@ -7520,8 +7554,11 @@
                     const statusDot = document.getElementById('obStatusDot');
                     const statusText = document.getElementById('obStatusText');
                     if (activeCount && parseInt(activeCount) > 0) {
-                        if (statusDot) statusDot.style.background = '#22c55e';
-                        if (statusText) statusText.textContent = activeCount + ' assistente(s) ativo(s)';
+                        if (statusDot) statusDot.style.background = '#10b981';
+                        if (statusText) {
+                            statusText.textContent = activeCount + ' assistente(s) ativo(s)';
+                            statusText.style.color = '#0f172a';
+                        }
                     }
 
                     const linkUrl = document.getElementById('chatbotLinkUrl');
@@ -7530,7 +7567,7 @@
                         if (obLink) {
                             obLink.style.display = 'inline-flex';
                             const obLinkText = document.getElementById('obLinkText');
-                            if (obLinkText) { obLinkText.textContent = 'Link gerado ✓'; obLinkText.style.color = '#22c55e'; }
+                            if (obLinkText) { obLinkText.textContent = 'Link gerado ✓'; obLinkText.style.color = '#047857'; }
                         }
                     }
 
@@ -7550,21 +7587,32 @@
                 const step = document.getElementById('obStep' + num);
                 if (!check || !step) return;
                 if (done) {
-                    check.style.background = '#22c55e';
-                    check.style.borderColor = '#22c55e';
-                    check.style.color = '#fff';
-                    step.style.background = 'rgba(16,185,129,0.1)';
-                    step.style.borderColor = 'rgba(16,185,129,0.3)';
+                    check.style.background = '#10b981';
+                    check.style.borderColor = '#10b981';
+                    check.style.color = '#ffffff';
+                    step.style.background = '#ecfdf5';
+                    step.style.borderColor = '#10b981';
+                    const titleEl = step.querySelector('div > span:first-child');
+                    const subEl = step.querySelector('div > div');
+                    if (titleEl) titleEl.style.color = '#065f46';
+                    if (subEl) subEl.style.color = '#047857';
                 }
             }
 
             function highlightNext(num) {
                 const step = document.getElementById('obStep' + num);
                 if (!step) return;
-                step.style.background = 'rgba(59,130,246,0.1)';
-                step.style.borderColor = 'rgba(59,130,246,0.3)';
-                // Animar arrow
-                step.querySelector('div > span:first-child').style.color = '#e2e8f0';
+                step.style.background = '#f5f3ff';
+                step.style.borderColor = '#7c3aed';
+                const check = document.getElementById('obCheck' + num);
+                if (check) {
+                    check.style.borderColor = '#7c3aed';
+                    check.style.background = '#ede9fe';
+                }
+                const titleEl = step.querySelector('div > span:first-child');
+                const subEl = step.querySelector('div > div');
+                if (titleEl) titleEl.style.color = '#0f172a';
+                if (subEl) subEl.style.color = '#6d28d9';
             }
 
             function updateProgress() {
@@ -7579,8 +7627,8 @@
 
                 // 100% completo: trocar cor para verde
                 if (completed === 3) {
-                    if (bar) bar.style.background = 'linear-gradient(90deg,#10b981,#22c55e)';
-                    if (pctEl) { pctEl.textContent = '✅ 100%'; pctEl.style.color = '#22c55e'; }
+                    if (bar) bar.style.background = 'linear-gradient(90deg,#10b981,#059669)';
+                    if (pctEl) { pctEl.textContent = '✅ 100%'; pctEl.style.color = '#047857'; }
                 }
             }
 
@@ -7593,27 +7641,27 @@
 
                 if (completed === 0) {
                     checkinEl.style.display = 'block';
-                    checkinEl.style.background = 'rgba(245,158,11,0.1)';
-                    checkinEl.style.borderColor = 'rgba(245,158,11,0.3)';
-                    checkinText.style.color = '#fbbf24';
+                    checkinEl.style.background = '#fffbeb';
+                    checkinEl.style.borderColor = '#f59e0b';
+                    checkinText.style.color = '#92400e';
                     checkinText.textContent = '👋 Você ainda não começou! Clique no Passo 1 para iniciar.';
                 } else if (completed === 1) {
                     checkinEl.style.display = 'block';
-                    checkinEl.style.background = 'rgba(59,130,246,0.1)';
-                    checkinEl.style.borderColor = 'rgba(59,130,246,0.3)';
-                    checkinText.style.color = '#93c5fd';
+                    checkinEl.style.background = '#eff6ff';
+                    checkinEl.style.borderColor = '#3b82f6';
+                    checkinText.style.color = '#1e40af';
                     checkinText.textContent = '👏 Ótimo! Agora cole a URL da sua página no Passo 2.';
                 } else if (completed === 2) {
                     checkinEl.style.display = 'block';
-                    checkinEl.style.background = 'rgba(139,92,246,0.1)';
-                    checkinEl.style.borderColor = 'rgba(139,92,246,0.3)';
-                    checkinText.style.color = '#c4b5fd';
-                    checkinText.textContent = '🔥 Quase lá! Clique no botão verde "Ativar Assistente IA"!';
+                    checkinEl.style.background = '#f5f3ff';
+                    checkinEl.style.borderColor = '#7c3aed';
+                    checkinText.style.color = '#5b21b6';
+                    checkinText.textContent = '🔥 Quase lá! Clique no botão "Ativar Assistente IA"!';
                 } else {
                     checkinEl.style.display = 'block';
-                    checkinEl.style.background = 'rgba(16,185,129,0.1)';
-                    checkinEl.style.borderColor = 'rgba(16,185,129,0.3)';
-                    checkinText.style.color = '#6ee7b7';
+                    checkinEl.style.background = '#ecfdf5';
+                    checkinEl.style.borderColor = '#10b981';
+                    checkinText.style.color = '#065f46';
                     checkinText.textContent = '🚀 Perfeito! Seu assistente está vendendo por você 24/7!';
                 }
             }
@@ -7689,19 +7737,19 @@
                     ];
 
                     container.innerHTML = `
-                    <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:12px; padding:14px; margin-bottom:16px;">
-                        <p style="color:#fbbf24; font-size:0.85rem; margin:0 0 4px 0; font-weight:600;">💡 Sugestões de FAQs</p>
-                        <p style="color:#94a3b8; font-size:0.78rem; margin:0;">Edite as perguntas e respostas abaixo e clique "Salvar" em cada uma. Elas NÃO são salvas automaticamente.</p>
+                    <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:14px; margin-bottom:16px;">
+                        <p style="color:#b45309; font-size:0.86rem; margin:0 0 4px 0; font-weight:700;">💡 Sugestões de FAQs</p>
+                        <p style="color:#475569; font-size:0.8rem; margin:0;">Edite as perguntas e respostas abaixo e clique "Salvar" em cada uma. Elas NÃO são salvas automaticamente.</p>
                     </div>
                     ${examples.map((ex, i) => `
-                        <div id="obFaqSuggestion${i}" style="background:#334155; padding:1rem; border-radius:12px; margin-bottom:1rem; border:1px dashed #475569;">
-                            <label style="color:#94a3b8; font-size:0.78rem; display:block; margin-bottom:4px;">Pergunta:</label>
-                            <input id="obFaqQ${i}" type="text" value="${ex.q}" style="width:100%; padding:8px 12px; border:1px solid #475569; border-radius:8px; background:#1e293b; color:#f8fafc; margin-bottom:8px; font-size:0.88rem;">
-                            <label style="color:#94a3b8; font-size:0.78rem; display:block; margin-bottom:4px;">Resposta:</label>
-                            <textarea id="obFaqA${i}" style="width:100%; padding:8px 12px; border:1px solid #475569; border-radius:8px; background:#1e293b; color:#f8fafc; min-height:60px; font-size:0.88rem; resize:vertical;">${ex.a}</textarea>
+                        <div id="obFaqSuggestion${i}" style="background:#f8f5ff; padding:1rem; border-radius:14px; margin-bottom:1rem; border:1.5px dashed rgba(124,58,237,0.3);">
+                            <label style="color:#475569; font-weight:600; font-size:0.8rem; display:block; margin-bottom:4px;">Pergunta:</label>
+                            <input id="obFaqQ${i}" type="text" value="${ex.q}" style="width:100%; padding:8px 12px; border:1.5px solid rgba(124,58,237,0.28); border-radius:10px; background:#ffffff; color:#0f172a; margin-bottom:8px; font-size:0.88rem;">
+                            <label style="color:#475569; font-weight:600; font-size:0.8rem; display:block; margin-bottom:4px;">Resposta:</label>
+                            <textarea id="obFaqA${i}" style="width:100%; padding:8px 12px; border:1.5px solid rgba(124,58,237,0.28); border-radius:10px; background:#ffffff; color:#0f172a; min-height:60px; font-size:0.88rem; resize:vertical;">${ex.a}</textarea>
                             <div style="display:flex; gap:8px; margin-top:8px;">
-                                <button onclick="obSaveFaq(${i})" style="flex:1; background:#10b981; color:white; border:none; padding:8px; border-radius:8px; cursor:pointer; font-weight:600; font-size:0.85rem;">✓ Salvar FAQ</button>
-                                <button onclick="document.getElementById('obFaqSuggestion${i}').remove()" style="background:transparent; color:#ef4444; border:1px solid #ef4444; padding:8px 12px; border-radius:8px; cursor:pointer; font-size:0.85rem;">✕</button>
+                                <button onclick="obSaveFaq(${i})" style="flex:1; background:linear-gradient(135deg,#10b981,#059669); color:white; border:none; padding:8px; border-radius:9999px; cursor:pointer; font-weight:700; font-size:0.85rem;">✓ Salvar FAQ</button>
+                                <button onclick="document.getElementById('obFaqSuggestion${i}').remove()" style="background:#fef2f2; color:#dc2626; border:1px solid #fca5a5; padding:8px 12px; border-radius:9999px; cursor:pointer; font-size:0.85rem;">✕</button>
                             </div>
                         </div>
                     `).join('')}
