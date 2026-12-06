@@ -4267,6 +4267,47 @@ app.use(createPublicAssistantMiddleware({
     schedulingManager
 }));
 
+// ===== P2.1.1: No-store HTTP cache policy for private HTML shells =====
+const PRIVATE_HTML_SHELL_PATHS = new Set([
+    '/app',
+    '/crm.html',
+    '/public/crm.html',
+    '/index_app.html',
+    '/public/index_app.html'
+]);
+
+function canonicalizePrivateShellPath(rawPath) {
+    let candidate = typeof rawPath === 'string' ? rawPath : '';
+    for (let i = 0; i < 3; i++) {
+        try {
+            const decoded = decodeURIComponent(candidate);
+            if (decoded === candidate) break;
+            candidate = decoded;
+        } catch (_decodeErr) {
+            break;
+        }
+    }
+    candidate = candidate.replace(/\\/g, '/').replace(/\/+/g, '/');
+    const resolved = [];
+    for (const seg of candidate.split('/')) {
+        if (!seg || seg === '.') continue;
+        if (seg === '..') {
+            resolved.pop();
+            continue;
+        }
+        resolved.push(seg);
+    }
+    return ('/' + resolved.join('/')).toLowerCase();
+}
+
+function noStorePrivateShells(req, res, next) {
+    if (PRIVATE_HTML_SHELL_PATHS.has(canonicalizePrivateShellPath(req.path))) {
+        res.set('Cache-Control', 'no-store');
+    }
+    return next();
+}
+
+app.use(noStorePrivateShells);
 app.use(requireApiKey);
 
 // ===== Health Check (para UptimeRobot e monitoramento) =====
