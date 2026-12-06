@@ -4100,7 +4100,35 @@ async function requireApiKey(req, res, next) {
     ];
 
     const normalizedPath = typeof req.path === 'string' ? req.path.replace(/\/+$/, '').toLowerCase() : '';
-    if (publicPaths.includes(req.path) || req.path.startsWith("/public/") || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats") {
+    let canonicalPublicPath = typeof req.path === 'string' ? req.path : '';
+    for (let i = 0; i < 3; i++) {
+        try {
+            const decoded = decodeURIComponent(canonicalPublicPath);
+            if (decoded === canonicalPublicPath) break;
+            canonicalPublicPath = decoded;
+        } catch (_decodeErr) {
+            break;
+        }
+    }
+    canonicalPublicPath = canonicalPublicPath.replace(/\\/g, '/').replace(/\/+/g, '/');
+    const rawSegments = canonicalPublicPath.split('/');
+    const resolvedSegments = [];
+    for (let i = 0; i < rawSegments.length; i++) {
+        const seg = rawSegments[i];
+        if (!seg || seg === '.') continue;
+        if (seg === '..') {
+            resolvedSegments.pop();
+            continue;
+        }
+        resolvedSegments.push(seg);
+    }
+    canonicalPublicPath = ('/' + resolvedSegments.join('/')).toLowerCase();
+    const isProtectedPrivateShell = canonicalPublicPath === '/public/index_app.html' ||
+        canonicalPublicPath === '/public/crm.html' ||
+        canonicalPublicPath === '/index_app.html' ||
+        canonicalPublicPath === '/crm.html';
+
+    if (publicPaths.includes(req.path) || (req.path.startsWith("/public/") && !isProtectedPrivateShell) || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats") {
         return next();
     }
 
@@ -13890,6 +13918,16 @@ try {
         } catch (e) {
             console.warn('⚠️ Self-Service Signup não disponível:', e.message);
         }
+    }
+
+    // ===== LOGOUT REAL (Sempre disponível para encerrar sessão) =====
+    try {
+        const authLogin = require('./auth-login');
+        if (typeof authLogin.registerLogoutRoute === 'function') {
+            authLogin.registerLogoutRoute(app);
+        }
+    } catch (e) {
+        console.warn('⚠️ Rota de logout não disponível:', e.message);
     }
 
     // ===== EMAIL/SENHA LOGIN (Feature Flag) =====

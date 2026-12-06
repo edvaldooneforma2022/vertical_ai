@@ -1521,6 +1521,42 @@
             color: #6d28d9 !important;
         }
 
+        .logout-btn {
+            background: #fff1f2 !important;
+            border: 1px solid rgba(225, 29, 72, 0.28) !important;
+            color: #be123c !important;
+            padding: 0.48rem 0.95rem;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .logout-btn:hover:not(:disabled) {
+            background: #ffe4e6 !important;
+            border-color: rgba(225, 29, 72, 0.48) !important;
+            color: #9f1239 !important;
+            transform: translateY(-1px);
+        }
+
+        .logout-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        @media (max-width: 768px) {
+            .logout-btn {
+                padding: 0.4rem 0.78rem;
+                font-size: 0.8rem;
+            }
+        }
+
         .control-panel,
         .dashboard-header,
         .analytics-card,
@@ -1854,7 +1890,7 @@
                     <span class="version-badge">v7.0</span>
                 </div>
             </div>
-            <div style="display: flex; gap: 1rem;">
+            <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
                 <div class="status-indicator">
                     <span class="status-dot"></span>
                     <span class="status-text">Sistema Online</span>
@@ -1862,6 +1898,10 @@
                 <div class="lgpd-badge" id="lgpdBadge">
                     <span>Conforme LGPD</span>
                 </div>
+                <button type="button" id="logoutBtn" class="logout-btn" onclick="logoutSession(this)" title="Encerrar sessão">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span>Sair</span>
+                </button>
             </div>
         </div>
     </header>
@@ -2777,6 +2817,60 @@
                 input.type = 'password';
                 btn.textContent = '👁';
                 btn.title = 'Mostrar API Key';
+            }
+        }
+
+        let _lmLoggingOut = false;
+        async function logoutSession(btn) {
+            if (_lmLoggingOut) return;
+            _lmLoggingOut = true;
+
+            const targetBtn = btn || document.getElementById('logoutBtn');
+            const originalHtml = targetBtn ? targetBtn.innerHTML : '';
+            if (targetBtn) {
+                targetBtn.disabled = true;
+                targetBtn.setAttribute('aria-busy', 'true');
+                targetBtn.innerHTML = '<span>Saindo...</span>';
+            }
+
+            try {
+                const resp = await fetch('/api/auth/logout', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                let data = null;
+                try {
+                    data = await resp.json();
+                } catch (_parseErr) {
+                    data = null;
+                }
+
+                if (!resp.ok || !data || data.success !== true) {
+                    throw new Error((data && (data.error || data.message)) || 'Não foi possível encerrar a sessão.');
+                }
+
+                const authStorageKeys = ['linkmagico_api_key', 'lm_api_key'];
+                authStorageKeys.forEach((key) => {
+                    try { localStorage.removeItem(key); } catch (_) {}
+                    try { sessionStorage.removeItem(key); } catch (_) {}
+                });
+
+                window.location.replace(data.redirectUrl || '/');
+            } catch (error) {
+                _lmLoggingOut = false;
+                if (targetBtn) {
+                    targetBtn.disabled = false;
+                    targetBtn.removeAttribute('aria-busy');
+                    targetBtn.innerHTML = originalHtml;
+                }
+                const message = (error && error.message) ? error.message : 'Erro ao encerrar sessão. Tente novamente.';
+                if (typeof showToast === 'function') {
+                    showToast(message, 'error');
+                } else if (typeof alert === 'function') {
+                    alert(message);
+                }
             }
         }
 

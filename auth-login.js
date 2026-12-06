@@ -336,6 +336,72 @@ async function handleSetPassword(req, res) {
 /**
  * Registra rotas de login no Express app
  */
+/**
+ * POST /api/auth/logout
+ * Destrói a sessão ativa no express-session (RedisStore/MemoryStore)
+ * e limpa o cookie de sessão com as mesmas opções efetivas.
+ */
+function handleLogout(req, res) {
+    try {
+        const cookieCfg = req.session && req.session.cookie ? req.session.cookie : null;
+        const clearCookieOptions = {
+            path: (cookieCfg && cookieCfg.path) || '/',
+            httpOnly: cookieCfg && typeof cookieCfg.httpOnly === 'boolean' ? cookieCfg.httpOnly : true,
+            secure: cookieCfg && typeof cookieCfg.secure === 'boolean' ? cookieCfg.secure : (process.env.NODE_ENV === 'production'),
+            sameSite: (cookieCfg && cookieCfg.sameSite) || 'lax'
+        };
+        if (cookieCfg && cookieCfg.domain) {
+            clearCookieOptions.domain = cookieCfg.domain;
+        }
+
+        if (!req.session || typeof req.session.destroy !== 'function') {
+            res.clearCookie('connect.sid', clearCookieOptions);
+            return res.json({
+                success: true,
+                message: 'Sessão encerrada com sucesso!',
+                redirectUrl: '/'
+            });
+        }
+
+        return req.session.destroy((err) => {
+            if (err) {
+                console.error('❌ [Auth Login] Erro ao destruir sessão no logout:', err.message);
+                return res.status(500).json({
+                    success: false,
+                    error: 'Erro ao encerrar sessão. Tente novamente.',
+                    code: 'LOGOUT_DESTROY_FAILED'
+                });
+            }
+
+            res.clearCookie('connect.sid', clearCookieOptions);
+            return res.json({
+                success: true,
+                message: 'Sessão encerrada com sucesso!',
+                redirectUrl: '/'
+            });
+        });
+    } catch (error) {
+        console.error('❌ [Auth Login] Erro no logout:', error.message);
+        return res.status(500).json({
+            success: false,
+            error: 'Erro interno ao encerrar sessão',
+            code: 'LOGOUT_ERROR'
+        });
+    }
+}
+
+function registerLogoutRoute(app) {
+    if (!app || app._lmLogoutRegistered) {
+        return;
+    }
+
+    // POST /api/auth/logout — Encerrar sessão real
+    app.post('/api/auth/logout', handleLogout);
+    app._lmLogoutRegistered = true;
+
+    console.log('🔐 [Auth Login] Rota registrada: POST /api/auth/logout');
+}
+
 function registerLoginRoutes(app) {
     // POST /api/auth/login — Login com email + senha
     app.post('/api/auth/login', handleLogin);
@@ -346,12 +412,17 @@ function registerLoginRoutes(app) {
     // POST /api/auth/set-password — Definir ou alterar senha
     app.post('/api/auth/set-password', handleSetPassword);
 
-    console.log('🔐 [Auth Login] Rotas registradas: /api/auth/login, /session-check, /set-password');
+    // POST /api/auth/logout — Encerrar sessão real
+    registerLogoutRoute(app);
+
+    console.log('🔐 [Auth Login] Rotas registradas: /api/auth/login, /session-check, /set-password, /logout');
 }
 
 module.exports = {
     registerLoginRoutes,
+    registerLogoutRoute,
     handleLogin,
+    handleLogout,
     handleSessionCheck,
     handleSetPassword
 };
