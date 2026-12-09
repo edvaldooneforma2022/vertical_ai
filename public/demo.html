@@ -592,6 +592,91 @@ footer a{color:var(--text-muted)}
 // =====================================================
 const CHECKOUT_URL = 'https://pay.hotmart.com/G103177435I';
 
+function escapeDemoHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeDemoDisplayName(raw, maxLen = 200) {
+  if (raw === null || raw === undefined) return '';
+  let clean = String(raw)
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  if (maxLen > 0 && clean.length > maxLen) {
+    clean = clean.slice(0, maxLen);
+  }
+  return clean;
+}
+
+function isSafeHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function appendDemoInlineText(parent, segment) {
+  const boldRegex = /\*\*(.+?)\*\*/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = boldRegex.exec(segment)) !== null) {
+    if (match.index > lastIndex) {
+      parent.appendChild(document.createTextNode(segment.slice(lastIndex, match.index)));
+    }
+    const strong = document.createElement('strong');
+    strong.textContent = match[1];
+    parent.appendChild(strong);
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < segment.length) {
+    parent.appendChild(document.createTextNode(segment.slice(lastIndex)));
+  }
+}
+
+function renderDemoMessageSafely(container, texto, allowActionLinks) {
+  let content = String(texto === null || texto === undefined ? '' : texto);
+  const safeUrls = [];
+
+  if (allowActionLinks) {
+    const urlTokenRegex = /(^|[\s*])(https?:\/\/[^\s<>"'*]+)/gi;
+    let m;
+    while ((m = urlTokenRegex.exec(content)) !== null) {
+      const validHref = isSafeHttpUrl(m[2]);
+      if (validHref) {
+        safeUrls.push(validHref);
+      }
+    }
+  }
+
+  const lines = content.split('\n');
+  lines.forEach((line, idx) => {
+    if (idx > 0) container.appendChild(document.createElement('br'));
+    appendDemoInlineText(container, line);
+  });
+
+  if (allowActionLinks && safeUrls.length > 0) {
+    container.appendChild(document.createElement('br'));
+    const actionLink = document.createElement('a');
+    actionLink.href = safeUrls[0];
+    actionLink.target = '_blank';
+    actionLink.rel = 'noopener noreferrer';
+    actionLink.className = 'action-btn';
+    actionLink.textContent = '👉 Acessar agora';
+    container.appendChild(actionLink);
+  }
+}
+
 // =====================================================
 // DADOS DE NICHOS
 // =====================================================
@@ -803,7 +888,7 @@ function testarExemplo(tipo) {
 function iniciarDemo(skipDetect) {
   const input = document.getElementById('url-input');
   const err = document.getElementById('url-error');
-  const texto = input.value.trim();
+  const texto = sanitizeDemoDisplayName(input.value, 500);
   err.style.display='none';
   if (!texto) { err.style.display='block'; input.focus(); return; }
   if (!skipDetect) nichoAtual = detectarNicho(texto);
@@ -827,7 +912,7 @@ function escolherTipo(tipo) {
 // PERSONALIZAÇÃO: confirmar nome
 // =====================================================
 function confirmarNome() {
-  const nameInput = document.getElementById('name-input').value.trim();
+  const nameInput = sanitizeDemoDisplayName(document.getElementById('name-input').value, 200);
   if (nameInput) negocioNome = nameInput;
   iniciarLoading();
 }
@@ -1043,11 +1128,11 @@ function addMsg(tipo, texto) {
     }
     _addSingleMsg(wrap, tipo, texto);
   } catch(e) {
-    // Fallback: original behavior
+    // Fallback seguro usando nós DOM sem innerHTML
     const wrap=document.getElementById('messages-wrap');
     const div=document.createElement('div');
     div.className = tipo==='bot' ? 'msg msg-bot' : 'msg msg-client';
-    div.innerHTML = texto.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');
+    renderDemoMessageSafely(div, texto, false);
     wrap.appendChild(div);
     wrap.scrollTop=wrap.scrollHeight;
   }
@@ -1056,21 +1141,7 @@ function addMsg(tipo, texto) {
 function _addSingleMsg(wrap, tipo, texto) {
   const div=document.createElement('div');
   div.className = tipo==='bot' ? 'msg msg-bot' : 'msg msg-client';
-  // V2.0: Detect URLs and convert to action buttons
-  let html = texto.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');
-  if (ENABLE_V2 && tipo === 'bot') {
-    try {
-      const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
-      const urls = html.match(urlRegex);
-      if (urls && urls.length > 0) {
-        urls.forEach(url => {
-          html = html.replace(url, '');
-        });
-        html += '<br><a href="' + urls[0] + '" target="_blank" class="action-btn">👉 Acessar agora</a>';
-      }
-    } catch(e) { /* fallback: keep original html */ }
-  }
-  div.innerHTML = html;
+  renderDemoMessageSafely(div, texto, ENABLE_V2 && tipo === 'bot');
   wrap.appendChild(div);
   wrap.scrollTop=wrap.scrollHeight;
 }
@@ -1079,7 +1150,11 @@ function addClientMsg(nome, origem, texto) {
   const wrap=document.getElementById('messages-wrap');
   const div=document.createElement('div');
   div.className='msg msg-client';
-  div.innerHTML=`<div class="msg-client-label">${nome} (${origem})</div>${texto}`;
+  const label=document.createElement('div');
+  label.className='msg-client-label';
+  label.textContent=String(nome ?? '') + ' (' + String(origem ?? '') + ')';
+  div.appendChild(label);
+  div.appendChild(document.createTextNode(String(texto ?? '')));
   wrap.appendChild(div);
   wrap.scrollTop=wrap.scrollHeight;
 }
@@ -1234,7 +1309,17 @@ document.getElementById('name-input').addEventListener('keydown',e=>{if(e.key===
     if(existing)existing.remove();
     const div=document.createElement('div');
     div.className='fomo-toast';
-    div.innerHTML='<div class="fomo-avatar">'+initials+'</div><span>🔵 <strong>'+nome+'</strong> '+acao+'</span>';
+    const av=document.createElement('div');
+    av.className='fomo-avatar';
+    av.textContent=initials;
+    const span=document.createElement('span');
+    span.appendChild(document.createTextNode('🔵 '));
+    const strong=document.createElement('strong');
+    strong.textContent=nome;
+    span.appendChild(strong);
+    span.appendChild(document.createTextNode(' ' + acao));
+    div.appendChild(av);
+    div.appendChild(span);
     document.body.appendChild(div);
     setTimeout(()=>div.remove(),5200);
     fomoTimeout=setTimeout(showFomo,10000+Math.random()*10000);
@@ -1314,10 +1399,10 @@ document.getElementById('name-input').addEventListener('keydown',e=>{if(e.key===
   try {
     const params = new URLSearchParams(window.location.search);
     const paramNicho = params.get('nicho');
-    const paramNome = params.get('nome');
-    if (paramNicho && NICHOS[paramNicho]) {
+    const safeParamNome = sanitizeDemoDisplayName(params.get('nome'), 200);
+    if (paramNicho && Object.prototype.hasOwnProperty.call(NICHOS, paramNicho)) {
       nichoAtual = paramNicho;
-      negocioNome = paramNome || NICHOS[paramNicho].nome;
+      negocioNome = safeParamNome || NICHOS[paramNicho].nome;
       // Pular direto para loading → chat (sem steps 1-3)
       setTimeout(function() {
         iniciarLoading();
@@ -1326,6 +1411,8 @@ document.getElementById('name-input').addEventListener('keydown',e=>{if(e.key===
         if (dz) dz.scrollIntoView({behavior:'smooth'});
       }, 600);
       console.log('[DEMO-AUTO] Iniciando demo pré-configurada:', paramNicho, negocioNome);
+    } else if (safeParamNome) {
+      negocioNome = safeParamNome;
     }
   } catch(e) {
     console.log('[DEMO-AUTO] Fallback para fluxo normal:', e.message);
@@ -1355,7 +1442,12 @@ document.getElementById('name-input').addEventListener('keydown',e=>{if(e.key===
     var container = document.createElement('div');
     container.className = 'lm-widget-container';
     container.id = 'lmWidgetContainer';
-    container.innerHTML = '<div class="lm-greeting-tooltip" id="lmGreeting"><span class="lm-online-dot"></span><span>'+config.greetingMessage+'</span></div><div class="lm-bubble" id="lmBubble"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/><path d="M7 9h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z"/></svg></div><div class="lm-chat-window" id="lmChatWindow"><div class="lm-chat-header"><div class="lm-chat-header-left"><div class="lm-chat-avatar">'+config.robotName.charAt(0).toUpperCase()+'</div><div class="lm-chat-header-info"><span class="lm-chat-header-subtitle">Assistente Virtual</span><span class="lm-chat-header-title">'+config.robotName+'</span></div></div><button class="lm-header-btn" id="lmCloseBtn" title="Fechar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><div class="lm-chat-messages" id="lmMessages"></div><div class="lm-typing" id="lmTyping"><span class="lm-typing-dot"></span><span class="lm-typing-dot"></span><span class="lm-typing-dot"></span></div><div class="lm-chat-input-area"><input type="text" class="lm-chat-input" id="lmInput" placeholder="Escreva sua mensagem..." autocomplete="off"><button class="lm-send-btn" id="lmSendBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></div></div>';
+    function escWidgetHtml(s) {
+        return String(s === null || s === undefined ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    container.innerHTML = '<div class="lm-greeting-tooltip" id="lmGreeting"><span class="lm-online-dot"></span><span>'+escWidgetHtml(config.greetingMessage)+'</span></div><div class="lm-bubble" id="lmBubble"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/><path d="M7 9h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z"/></svg></div><div class="lm-chat-window" id="lmChatWindow"><div class="lm-chat-header"><div class="lm-chat-header-left"><div class="lm-chat-avatar">'+escWidgetHtml(config.robotName.charAt(0).toUpperCase())+'</div><div class="lm-chat-header-info"><span class="lm-chat-header-subtitle">Assistente Virtual</span><span class="lm-chat-header-title">'+escWidgetHtml(config.robotName)+'</span></div></div><button class="lm-header-btn" id="lmCloseBtn" title="Fechar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><div class="lm-chat-messages" id="lmMessages"></div><div class="lm-typing" id="lmTyping"><span class="lm-typing-dot"></span><span class="lm-typing-dot"></span><span class="lm-typing-dot"></span></div><div class="lm-chat-input-area"><input type="text" class="lm-chat-input" id="lmInput" placeholder="Escreva sua mensagem..." autocomplete="off"><button class="lm-send-btn" id="lmSendBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></div></div>';
     document.body.appendChild(container);
     var chatWindow = document.getElementById('lmChatWindow');
     var bubble = document.getElementById('lmBubble');
@@ -1368,13 +1460,44 @@ document.getElementById('name-input').addEventListener('keydown',e=>{if(e.key===
     function addMessage(text, isUser) {
         var msgDiv = document.createElement('div');
         msgDiv.className = 'lm-message ' + (isUser ? 'lm-user' : 'lm-bot');
-        if (isUser) { msgDiv.textContent = text; }
-        else if (/https?:\/\//.test(text)) {
-            var esc = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-            msgDiv.innerHTML = esc.replace(/(https?:\/\/[^\s<>"']+)/gi, function(u) {
-                return '<a href="'+u+'" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:linear-gradient(135deg,#10b981,#059669);color:white;padding:6px 14px;border-radius:16px;text-decoration:none;font-size:13px;font-weight:600;margin:4px 0;">&#128279; Acessar agora</a>';
-            });
-        } else { msgDiv.textContent = text; }
+        var rawText = String(text === null || text === undefined ? '' : text);
+        if (isUser) { msgDiv.textContent = rawText; }
+        else if (/https?:\/\//.test(rawText)) {
+            var urlRx = /(^|[\s])(https?:\/\/[^\s<>"']+)/gi;
+            var lastIdx = 0;
+            var m;
+            while ((m = urlRx.exec(rawText)) !== null) {
+                var prefixStart = m.index;
+                var prefixText = m[1] || '';
+                var candidate = m[2];
+                if (prefixStart > lastIdx) {
+                    msgDiv.appendChild(document.createTextNode(rawText.slice(lastIdx, prefixStart)));
+                }
+                if (prefixText) {
+                    msgDiv.appendChild(document.createTextNode(prefixText));
+                }
+                var safeHref = null;
+                try {
+                    var parsed = new URL(candidate);
+                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') safeHref = parsed.href;
+                } catch (_) {}
+                if (safeHref) {
+                    var link = document.createElement('a');
+                    link.href = safeHref;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.style.cssText = 'display:inline-block;background:linear-gradient(135deg,#10b981,#059669);color:white;padding:6px 14px;border-radius:16px;text-decoration:none;font-size:13px;font-weight:600;margin:4px 0;';
+                    link.textContent = '🔗 Acessar agora';
+                    msgDiv.appendChild(link);
+                } else {
+                    msgDiv.appendChild(document.createTextNode(candidate));
+                }
+                lastIdx = m.index + m[0].length;
+            }
+            if (lastIdx < rawText.length) {
+                msgDiv.appendChild(document.createTextNode(rawText.slice(lastIdx)));
+            }
+        } else { msgDiv.textContent = rawText; }
         messages.appendChild(msgDiv);
         messages.scrollTop = messages.scrollHeight;
     }

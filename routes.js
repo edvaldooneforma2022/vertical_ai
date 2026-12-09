@@ -32,11 +32,715 @@ try {
     // Feature flags não disponível — rotas protegidas retornarão 403
 }
 const crypto = require('crypto');
+const dns = require('dns');
+const http = require('http');
+const https = require('https');
+const net = require('net');
+
+// ===== VALIDAÇÃO E PROTEÇÃO CONTRA SSRF EM WEBHOOKS (Grupo 3) =====
+const ALLOWED_WEBHOOK_EVENTS = new Set([
+    'conversation_started',
+    'conversation_ended',
+    'lead_captured',
+    'keyword_detected',
+    'message_sent',
+    'message_received',
+    '*'
+]);
+
+const BLOCKED_WEBHOOK_PORTS = new Set([
+    21, 22, 23, 25, 53, 69, 110, 111, 135, 137, 138, 139, 143, 389,
+    445, 465, 512, 513, 514, 587, 636, 873, 993, 995, 1433, 1521,
+    2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 9300,
+    11211, 27017
+]);
+
+const BLOCKED_WEBHOOK_HOSTNAMES = new Set([
+    'localhost',
+    'localhost.localdomain',
+    'metadata',
+    'metadata.google.internal',
+    'metadata.goog',
+    'instance-data'
+]);
+
+const FORBIDDEN_WEBHOOK_HEADER_NAMES = new Set([
+    'host',
+    'connection',
+    'content-length',
+    'transfer-encoding',
+    'te',
+    'upgrade',
+    'keep-alive',
+    'proxy-authorization',
+    'proxy-connection',
+    'content-type',
+    'x-webhook-signature',
+    'x-webhook-event',
+    'x-webhook-id'
+]);
+
+function ipv4ToInt(ip) {
+    const parts = String(ip || '').split('.');
+    if (parts.length !== 4) return null;
+    let out = 0;
+    for (let i = 0; i < 4; i++) {
+        if (!/^\d{1,3}$/.test(parts[i])) return null;
+        const octet = Number(parts[i]);
+        if (octet < 0 || octet > 255) return null;
+        out = ((out << 8) | octet) >>> 0;
+    }
+    return out;
+}
+
+function isPrivateOrReservedIpv4Int(num) {
+    if (num === null || num === undefined) return true;
+    const b0 = (num >>> 24) & 0xff;
+    const b1 = (num >>> 16) & 0xff;
+    const b2 = (num >>> 8) & 0xff;
+
+    if (b0 === 0) return true;                                  // 0.0.0.0/8
+    if (b0 === 10) return true;                                 // 10.0.0.0/8
+    if (b0 === 100 && b1 >= 64 && b1 <= 127) return true;       // 100.64.0.0/10 (CGNAT / internal cloud)
+    if (b0 === 127) return true;                                // 127.0.0.0/8 (loopback)
+    if (b0 === 169 && b1 === 254) return true;                  // 169.254.0.0/16 (link-local & metadata)
+    if (b0 === 172 && b1 >= 16 && b1 <= 31) return true;        // 172.16.0.0/12
+    if (b0 === 192 && b1 === 0 && b2 === 0) return true;        // 192.0.0.0/24
+    if (b0 === 192 && b1 === 0 && b2 === 2) return true;        // 192.0.2.0/24 (TEST-NET-1)
+    if (b0 === 192 && b1 === 88 && b2 === 99) return true;      // 192.88.99.0/24 (6to4 relay)
+    if (b0 === 192 && b1 === 168) return true;                  // 192.168.0.0/16
+    if (b0 === 198 && (b1 === 18 || b1 === 19)) return true;    // 198.18.0.0/15
+    if (b0 === 198 && b1 === 51 && b2 === 100) return true;     // 198.51.100.0/24 (TEST-NET-2)
+    if (b0 === 203 && b1 === 0 && b2 === 113) return true;      // 203.0.113.0/24 (TEST-NET-3)
+    if (b0 >= 224) return true;                                 // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
+    return false;
+}
+
+function parseIpv6Groups(rawIp) {
+    let ip = String(rawIp || '').trim();
+    if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
+    const zoneIdx = ip.indexOf('%');
+    if (zoneIdx !== -1) ip = ip.slice(0, zoneIdx);
+    if (!ip || ip.indexOf('::') !== ip.lastIndexOf('::')) return null;
+
+    // Converter sufixo IPv4 embutido (ex.: ::ffff:127.0.0.1) em 2 grupos de 16 bits
+    const lastColon = ip.lastIndexOf(':');
+    if (lastColon !== -1 && ip.slice(lastColon + 1).includes('.')) {
+        const ipv4Int = ipv4ToInt(ip.slice(lastColon + 1));
+        if (ipv4Int === null) return null;
+        const hi = ((ipv4Int >>> 16) & 0xffff).toString(16);
+        const lo = (ipv4Int & 0xffff).toString(16);
+        ip = ip.slice(0, lastColon + 1) + `${hi}:${lo}`;
+    }
+
+    const halves = ip.split('::');
+    if (halves.length === 1) {
+        const parts = halves[0].split(':');
+        if (parts.length !== 8 || parts.some(p => !/^[0-9a-fA-F]{1,4}$/.test(p))) return null;
+        return parts.map(p => parseInt(p, 16));
+    }
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    if (left.some(p => !/^[0-9a-fA-F]{1,4}$/.test(p)) || right.some(p => !/^[0-9a-fA-F]{1,4}$/.test(p))) {
+        return null;
+    }
+    const fill = 8 - (left.length + right.length);
+    if (fill < 1) return null;
+    return [
+        ...left.map(p => parseInt(p, 16)),
+        ...new Array(fill).fill(0),
+        ...right.map(p => parseInt(p, 16))
+    ];
+}
+
+function isPrivateOrReservedIp(rawIp) {
+    if (typeof rawIp !== 'string' || !rawIp.trim()) return true;
+    let ip = rawIp.trim();
+    if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
+    const zoneIdx = ip.indexOf('%');
+    if (zoneIdx !== -1) ip = ip.slice(0, zoneIdx);
+
+    const ipType = net.isIP(ip);
+    if (ipType === 4) {
+        return isPrivateOrReservedIpv4Int(ipv4ToInt(ip));
+    }
+    if (ipType !== 6) {
+        return true;
+    }
+
+    const g = parseIpv6Groups(ip);
+    if (!g) return true;
+
+    const allZero = g.every(v => v === 0);
+    if (allZero) return true;                                                       // ::/128 unspecified
+    if (g.slice(0, 7).every(v => v === 0) && g[7] === 1) return true;               // ::1/128 loopback
+    if ((g[0] & 0xfe00) === 0xfc00) return true;                                    // fc00::/7 ULA (fc00/fd00)
+    if ((g[0] & 0xffc0) === 0xfe80) return true;                                    // fe80::/10 link-local
+    if ((g[0] & 0xffc0) === 0xfec0) return true;                                    // fec0::/10 deprecated site-local
+    if ((g[0] & 0xff00) === 0xff00) return true;                                    // ff00::/8 multicast
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;     // 100::/64 discard
+    if (g[0] === 0x2001 && g[1] === 0) return true;                                 // 2001::/32 Teredo
+    if (g[0] === 0x2001 && g[1] === 0x0002 && g[2] === 0x0000) return true;         // 2001:2::/48 Benchmarking (RFC 5180)
+    if (g[0] === 0x2001 && (g[1] & 0xfff0) === 0x0010) return true;                 // 2001:10::/28 ORCHIDv1 (RFC 4843)
+    if (g[0] === 0x2001 && (g[1] & 0xfff0) === 0x0020) return true;                 // 2001:20::/28 ORCHIDv2 (RFC 7343)
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return true;                            // 2001:db8::/32 documentation
+    if (g[0] === 0x3fff && (g[1] & 0xf000) === 0x0000) return true;                 // 3fff::/20 documentation (RFC 9637)
+    if (g[0] === 0x5f00) return true;                                               // 5f00::/16 SRv6 SIDs (RFC 9602)
+
+    // ::ffff:0:0/96 (IPv4-mapped) e ::/96 (IPv4-compatible)
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && (g[5] === 0xffff || g[5] === 0)) {
+        const embeddedIpv4 = ((g[6] << 16) | g[7]) >>> 0;
+        return isPrivateOrReservedIpv4Int(embeddedIpv4);
+    }
+    // ::ffff:0:0:0/96 (IPv4-translated)
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0) {
+        const embeddedIpv4 = ((g[6] << 16) | g[7]) >>> 0;
+        return isPrivateOrReservedIpv4Int(embeddedIpv4);
+    }
+    // 2002::/16 (6to4)
+    if (g[0] === 0x2002) {
+        const embeddedIpv4 = ((g[1] << 16) | g[2]) >>> 0;
+        return isPrivateOrReservedIpv4Int(embeddedIpv4);
+    }
+    // 64:ff9b::/96 e 64:ff9b:1::/48 (NAT64)
+    if (g[0] === 0x0064 && g[1] === 0xff9b) return true;
+
+    return false;
+}
+
+function validateWebhookUrlSyntax(rawUrl) {
+    if (typeof rawUrl !== 'string') {
+        return { valid: false, error: 'URL do webhook deve ser uma string válida' };
+    }
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > 2048) {
+        return { valid: false, error: 'URL do webhook vazia ou muito longa (máximo 2048 caracteres)' };
+    }
+    if (/[\u0000-\u001F\u007F\s<>"'`\\]/.test(trimmed)) {
+        return { valid: false, error: 'URL do webhook contém caracteres não permitidos' };
+    }
+
+    let parsed;
+    try {
+        parsed = new URL(trimmed);
+    } catch (_) {
+        return { valid: false, error: 'URL do webhook inválida' };
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { valid: false, error: 'Protocolo não permitido. Utilize apenas HTTP ou HTTPS' };
+    }
+    if (parsed.username || parsed.password) {
+        return { valid: false, error: 'Credenciais embutidas na URL não são permitidas' };
+    }
+    if (parsed.port) {
+        const portNum = Number(parsed.port);
+        if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535 || BLOCKED_WEBHOOK_PORTS.has(portNum)) {
+            return { valid: false, error: 'Porta de destino não permitida para webhooks' };
+        }
+    }
+
+    let hostname = String(parsed.hostname || '').toLowerCase();
+    if (hostname.startsWith('[') && hostname.endsWith(']')) {
+        hostname = hostname.slice(1, -1);
+    }
+    hostname = hostname.replace(/\.+$/, '');
+
+    if (!hostname) {
+        return { valid: false, error: 'Hostname de destino ausente na URL' };
+    }
+    if (
+        BLOCKED_WEBHOOK_HOSTNAMES.has(hostname) ||
+        hostname.endsWith('.localhost') ||
+        hostname.endsWith('.local') ||
+        hostname.endsWith('.internal') ||
+        hostname.endsWith('.localdomain') ||
+        hostname.endsWith('.arpa')
+    ) {
+        return { valid: false, error: 'Destino interno ou reservado não permitido (localhost/metadados)' };
+    }
+
+    const ipFamily = net.isIP(hostname);
+    if (ipFamily !== 0) {
+        if (isPrivateOrReservedIp(hostname)) {
+            return { valid: false, error: 'Endereços IP privados, loopback ou reservados não são permitidos' };
+        }
+        return {
+            valid: true,
+            normalizedUrl: parsed.href,
+            parsedUrl: parsed,
+            hostname,
+            isIpLiteral: true,
+            ipFamily
+        };
+    }
+
+    return {
+        valid: true,
+        normalizedUrl: parsed.href,
+        parsedUrl: parsed,
+        hostname,
+        isIpLiteral: false,
+        ipFamily: 0
+    };
+}
+
+function defaultDnsLookupAll(hostname, options) {
+    return new Promise((resolve, reject) => {
+        dns.lookup(hostname, options, (err, addresses) => {
+            if (err) return reject(err);
+            resolve(addresses);
+        });
+    });
+}
+
+async function resolveAndVerifyPublicWebhookTarget(rawUrl, options = {}) {
+    const syntax = validateWebhookUrlSyntax(rawUrl);
+    if (!syntax.valid) {
+        return { valid: false, blocked: true, error: syntax.error };
+    }
+
+    if (syntax.isIpLiteral) {
+        return {
+            valid: true,
+            normalizedUrl: syntax.normalizedUrl,
+            parsedUrl: syntax.parsedUrl,
+            hostname: syntax.hostname,
+            pinnedAddress: syntax.hostname,
+            pinnedFamily: syntax.ipFamily,
+            allAddresses: [{ address: syntax.hostname, family: syntax.ipFamily }]
+        };
+    }
+
+    const dnsLookupFn = typeof options.dnsLookup === 'function' ? options.dnsLookup : defaultDnsLookupAll;
+    let addresses;
+    try {
+        addresses = await dnsLookupFn(syntax.hostname, { all: true, verbatim: true });
+    } catch (dnsErr) {
+        if (options.allowUnresolvedHost === true) {
+            return {
+                valid: true,
+                normalizedUrl: syntax.normalizedUrl,
+                parsedUrl: syntax.parsedUrl,
+                hostname: syntax.hostname,
+                pinnedAddress: null,
+                pinnedFamily: 0,
+                allAddresses: [],
+                dnsUnresolvedAtRegistration: true
+            };
+        }
+        return {
+            valid: false,
+            blocked: true,
+            error: `Falha ao resolver DNS do destino (${dnsErr && dnsErr.code ? dnsErr.code : 'DNS_ERROR'})`
+        };
+    }
+
+    const list = Array.isArray(addresses) ? addresses : (addresses ? [addresses] : []);
+    if (list.length === 0) {
+        if (options.allowUnresolvedHost === true) {
+            return {
+                valid: true,
+                normalizedUrl: syntax.normalizedUrl,
+                parsedUrl: syntax.parsedUrl,
+                hostname: syntax.hostname,
+                pinnedAddress: null,
+                pinnedFamily: 0,
+                allAddresses: [],
+                dnsUnresolvedAtRegistration: true
+            };
+        }
+        return { valid: false, blocked: true, error: 'Resolução DNS não retornou endereços válidos' };
+    }
+
+    for (const entry of list) {
+        const addr = entry && typeof entry === 'object' ? entry.address : entry;
+        if (typeof addr !== 'string' || net.isIP(addr) === 0 || isPrivateOrReservedIp(addr)) {
+            return {
+                valid: false,
+                blocked: true,
+                error: 'Destino resolve para endereço IP interno, loopback ou reservado não permitido'
+            };
+        }
+    }
+
+    const first = list[0];
+    const pinnedAddress = typeof first === 'object' ? first.address : first;
+    const pinnedFamily = (typeof first === 'object' && first.family) ? first.family : (net.isIPv6(pinnedAddress) ? 6 : 4);
+
+    return {
+        valid: true,
+        normalizedUrl: syntax.normalizedUrl,
+        parsedUrl: syntax.parsedUrl,
+        hostname: syntax.hostname,
+        pinnedAddress,
+        pinnedFamily,
+        allAddresses: list
+    };
+}
+
+function sanitizeWebhookHeaders(rawHeaders) {
+    if (rawHeaders === undefined || rawHeaders === null) {
+        return { valid: true, headers: {} };
+    }
+    if (typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
+        return { valid: false, error: 'Cabeçalhos do webhook devem ser um objeto JSON' };
+    }
+    const entries = Object.entries(rawHeaders);
+    if (entries.length > 20) {
+        return { valid: false, error: 'Quantidade máxima de cabeçalhos customizados excedida (máximo 20)' };
+    }
+    const cleanHeaders = {};
+    for (const [key, val] of entries) {
+        if (typeof key !== 'string' || !/^[a-zA-Z0-9\-]{1,64}$/.test(key)) {
+            return { valid: false, error: 'Nome de cabeçalho HTTP inválido no webhook' };
+        }
+        if (FORBIDDEN_WEBHOOK_HEADER_NAMES.has(key.toLowerCase())) {
+            continue;
+        }
+        if (val === null || val === undefined || typeof val === 'object') {
+            return { valid: false, error: `Valor inválido para cabeçalho ${key}` };
+        }
+        const strVal = String(val);
+        if (/[\r\n\u0000-\u0008\u000B-\u001F\u007F]/.test(strVal) || strVal.length > 1024) {
+            return { valid: false, error: `Valor de cabeçalho HTTP não permitido para ${key}` };
+        }
+        cleanHeaders[key] = strVal;
+    }
+    return { valid: true, headers: cleanHeaders };
+}
+
+function installWebhookSsrfGuard(manager) {
+    if (!manager || manager._lmSsrfGuarded) return;
+    manager._lmSsrfGuarded = true;
+
+    const origRegisterWebhook = manager.registerWebhook.bind(manager);
+    manager.registerWebhook = function guardedRegisterWebhook(chatbotId, eventType, url, config = {}) {
+        if (!ALLOWED_WEBHOOK_EVENTS.has(eventType)) {
+            throw new Error('Tipo de evento de webhook não permitido');
+        }
+        const urlCheck = validateWebhookUrlSyntax(url);
+        if (!urlCheck.valid) {
+            throw new Error(urlCheck.error);
+        }
+        const hdrCheck = sanitizeWebhookHeaders(config && config.headers);
+        if (!hdrCheck.valid) {
+            throw new Error(hdrCheck.error);
+        }
+        return origRegisterWebhook(chatbotId, eventType, urlCheck.normalizedUrl, {
+            ...config,
+            headers: hdrCheck.headers
+        });
+    };
+
+    manager.sendWebhook = async function guardedSendWebhook(item) {
+        const { webhook, eventType, data, attempts = 0 } = item || {};
+        try {
+            if (!webhook || typeof webhook.url !== 'string') {
+                return { success: false, blocked: true, error: 'Configuração de webhook inválida', attempts: attempts + 1 };
+            }
+
+            const targetCheck = await resolveAndVerifyPublicWebhookTarget(webhook.url, {
+                allowUnresolvedHost: false,
+                dnsLookup: manager._dnsLookupFn
+            });
+            if (!targetCheck.valid) {
+                console.warn(`🚫 [WEBHOOK-SSRF] Envio bloqueado no ponto de conexão (${webhook.id || 'sem-id'}): ${targetCheck.error}`);
+                return {
+                    success: false,
+                    blocked: true,
+                    error: targetCheck.error,
+                    attempts: attempts + 1
+                };
+            }
+
+            const hdrCheck = sanitizeWebhookHeaders(webhook.headers);
+            const safeCustomHeaders = hdrCheck.valid ? hdrCheck.headers : {};
+            const payloadObj = {
+                event: eventType,
+                chatbotId: webhook.chatbotId,
+                timestamp: new Date().toISOString(),
+                data: data
+            };
+            const payloadBody = JSON.stringify(payloadObj);
+            const signature = manager.generateSignature(payloadObj, webhook.secret || '');
+
+            const headers = {
+                ...safeCustomHeaders,
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(payloadBody, 'utf8'),
+                'X-Webhook-Signature': signature,
+                'X-Webhook-Event': String(eventType || ''),
+                'X-Webhook-Id': String(webhook.id || '')
+            };
+
+            const parsedUrl = targetCheck.parsedUrl;
+            const transport = parsedUrl.protocol === 'https:' ? https : http;
+            const expectedHost = targetCheck.hostname;
+            const pinnedAddress = targetCheck.pinnedAddress;
+            const pinnedFamily = targetCheck.pinnedFamily;
+
+            const pinnedLookup = (reqHost, opts, cb) => {
+                if (typeof opts === 'function') {
+                    cb = opts;
+                    opts = {};
+                }
+                let normalizedReqHost = String(reqHost || '').toLowerCase();
+                if (normalizedReqHost.startsWith('[') && normalizedReqHost.endsWith(']')) {
+                    normalizedReqHost = normalizedReqHost.slice(1, -1);
+                }
+                normalizedReqHost = normalizedReqHost.replace(/\.+$/, '');
+                if (normalizedReqHost !== expectedHost || !pinnedAddress || isPrivateOrReservedIp(pinnedAddress)) {
+                    return cb(new Error('SSRF_PINNED_IP_REJECTED'));
+                }
+                if (opts && opts.all) {
+                    return cb(null, [{ address: pinnedAddress, family: pinnedFamily }]);
+                }
+                return cb(null, pinnedAddress, pinnedFamily);
+            };
+
+            const httpResult = await new Promise((resolve, reject) => {
+                const reqOpts = {
+                    protocol: parsedUrl.protocol,
+                    hostname: expectedHost,
+                    port: parsedUrl.port ? Number(parsedUrl.port) : (parsedUrl.protocol === 'https:' ? 443 : 80),
+                    path: `${parsedUrl.pathname}${parsedUrl.search}`,
+                    method: 'POST',
+                    headers,
+                    agent: false,
+                    lookup: pinnedLookup,
+                    timeout: 10000
+                };
+                if (parsedUrl.protocol === 'https:') {
+                    reqOpts.rejectUnauthorized = true;
+                }
+
+                const req = transport.request(reqOpts, (res) => {
+                    const statusCode = res.statusCode || 0;
+                    // Nunca seguir redirecionamentos HTTP (3xx) para prevenir bypass SSRF via Location
+                    if (statusCode >= 300 && statusCode < 400) {
+                        res.destroy();
+                        return resolve({
+                            blocked: true,
+                            status: statusCode,
+                            error: `Redirecionamento HTTP (${statusCode}) bloqueado para prevenção de SSRF`
+                        });
+                    }
+                    res.resume();
+                    res.on('end', () => {
+                        resolve({ blocked: false, status: statusCode });
+                    });
+                });
+
+                req.on('socket', (socket) => {
+                    socket.on('connect', () => {
+                        if (socket.remoteAddress && isPrivateOrReservedIp(socket.remoteAddress)) {
+                            req.destroy(new Error('SSRF_SOCKET_PRIVATE_IP_BLOCKED'));
+                        }
+                    });
+                });
+
+                req.on('timeout', () => {
+                    req.destroy(new Error('Webhook request timeout (10000ms)'));
+                });
+
+                req.on('error', reject);
+                req.write(payloadBody);
+                req.end();
+            });
+
+            if (httpResult.blocked) {
+                console.warn(`🚫 [WEBHOOK-SSRF] ${httpResult.error} (${webhook.id || 'sem-id'})`);
+                return {
+                    success: false,
+                    blocked: true,
+                    status: httpResult.status,
+                    statusCode: httpResult.status,
+                    error: httpResult.error,
+                    attempts: attempts + 1
+                };
+            }
+
+            if (httpResult.status >= 200 && httpResult.status < 300) {
+                const maskedUrl = `${targetCheck.parsedUrl.origin}${targetCheck.parsedUrl.pathname}${targetCheck.parsedUrl.search ? '?[REDACTED]' : ''}`;
+                console.log(`✅ Webhook enviado com sucesso: ${eventType} -> ${maskedUrl}`);
+                return {
+                    success: true,
+                    status: httpResult.status,
+                    statusCode: httpResult.status,
+                    attempts: attempts + 1
+                };
+            }
+
+            throw new Error(`Request failed with status code ${httpResult.status}`);
+        } catch (error) {
+            console.error(`❌ Erro ao enviar webhook (tentativa ${attempts + 1}):`, error.message);
+
+            if (error && (error.message === 'SSRF_PINNED_IP_REJECTED' || error.message === 'SSRF_SOCKET_PRIVATE_IP_BLOCKED')) {
+                return {
+                    success: false,
+                    blocked: true,
+                    error: 'Conexão bloqueada para prevenção de SSRF',
+                    attempts: attempts + 1
+                };
+            }
+
+            if (attempts < manager.retryAttempts) {
+                console.log('🔄 Reagendando webhook para retry...');
+                setTimeout(() => {
+                    item.attempts = attempts + 1;
+                    manager.queue.push(item);
+                    if (!manager.processing) {
+                        manager.processQueue();
+                    }
+                }, manager.retryDelay * (attempts + 1));
+            } else {
+                console.error(`❌ Webhook falhou após ${manager.retryAttempts} tentativas`);
+            }
+
+            return {
+                success: false,
+                error: error.message,
+                attempts: attempts + 1
+            };
+        }
+    };
+}
+
+installWebhookSsrfGuard(webhookManager);
 
 /**
  * Configurar todas as novas rotas
  */
 function setupRoutes(app) {
+    installWebhookSsrfGuard(webhookManager);
+
+    async function validateWebhookChatbotOwnership(req, res, chatbotId) {
+        if (!chatbotId || typeof chatbotId !== 'string' || !chatbotId.trim() || chatbotId !== chatbotId.trim() || chatbotId.length > 128) {
+            res.status(400).json({ success: false, error: 'Identificador de chatbot inválido' });
+            return false;
+        }
+
+        const authenticatedApiKey = (typeof req.cliente?.apiKey === 'string' && req.cliente.apiKey.trim())
+            ? req.cliente.apiKey.trim()
+            : ((typeof req.session?.validatedApiKey === 'string' && req.session.validatedApiKey.trim())
+                ? req.session.validatedApiKey.trim()
+                : null);
+        const authenticatedTenantId = (req.cliente?.id !== undefined && req.cliente?.id !== null && String(req.cliente.id).trim())
+            ? String(req.cliente.id).trim()
+            : ((req.session?.tenantId !== undefined && req.session?.tenantId !== null && String(req.session.tenantId).trim())
+                ? String(req.session.tenantId).trim()
+                : null);
+
+        if (!authenticatedApiKey && !authenticatedTenantId) {
+            res.status(401).json({ success: false, error: 'Autenticação obrigatória para gerenciar webhooks' });
+            return false;
+        }
+
+        if ((authenticatedApiKey && chatbotId === authenticatedApiKey) ||
+            (authenticatedTenantId && chatbotId === authenticatedTenantId)) {
+            return true;
+        }
+
+        if (/^(?:LMV7-|lm_)/i.test(chatbotId)) {
+            res.status(403).json({ success: false, error: 'Acesso negado a webhooks de outro tenant' });
+            return false;
+        }
+
+        const hasGetShortUrl = DatabaseHelpers && typeof DatabaseHelpers.getShortUrl === 'function';
+        const hasDbGet = DatabaseHelpers && typeof DatabaseHelpers.get === 'function';
+        const hasGetAssistantById = DatabaseHelpers && typeof DatabaseHelpers.getAssistantById === 'function';
+
+        if (!hasGetShortUrl && !hasDbGet) {
+            console.error('❌ [WEBHOOK-OWNERSHIP] DatabaseHelpers indisponível para validar posse do chatbot');
+            res.status(503).json({ success: false, error: 'Serviço de validação indisponível' });
+            return false;
+        }
+
+        const recordBelongsToTenant = (record) => {
+            if (!record) return false;
+            const recordTenantId = (record.tenant_uuid !== undefined && record.tenant_uuid !== null && String(record.tenant_uuid).trim())
+                ? String(record.tenant_uuid).trim()
+                : null;
+            const recordApiKey = (typeof record.api_key === 'string' && record.api_key.length > 0)
+                ? record.api_key
+                : null;
+
+            // Se o registro possui tenant_uuid canônico, exigir authenticatedTenantId e validar estritamente por UUID
+            if (recordTenantId) {
+                if (!authenticatedTenantId) {
+                    return false;
+                }
+                return recordTenantId === authenticatedTenantId;
+            }
+
+            // Sem tenant_uuid no registro (legado): exigir correspondência exata de API Key
+            return Boolean(authenticatedApiKey && recordApiKey && recordApiKey === authenticatedApiKey);
+        };
+
+        try {
+            if (hasGetShortUrl) {
+                const shortRecord = await DatabaseHelpers.getShortUrl(chatbotId);
+                if (shortRecord) {
+                    if (!recordBelongsToTenant(shortRecord)) {
+                        res.status(403).json({ success: false, error: 'Acesso negado a webhooks de outro tenant' });
+                        return false;
+                    }
+                    if (shortRecord.status && shortRecord.status !== 'active') {
+                        res.status(404).json({ success: false, error: 'Chatbot não encontrado ou inativo' });
+                        return false;
+                    }
+                    return true;
+                }
+            }
+
+            if (hasDbGet) {
+                const chatbotRecord = await DatabaseHelpers.get(
+                    'SELECT * FROM chatbots WHERE id = ? LIMIT 1',
+                    [chatbotId]
+                );
+                if (chatbotRecord) {
+                    if (!recordBelongsToTenant(chatbotRecord)) {
+                        res.status(403).json({ success: false, error: 'Acesso negado a webhooks de outro tenant' });
+                        return false;
+                    }
+                    if (chatbotRecord.status && chatbotRecord.status !== 'active') {
+                        res.status(404).json({ success: false, error: 'Chatbot não encontrado ou inativo' });
+                        return false;
+                    }
+                    return true;
+                }
+
+                const assistantRecord = await DatabaseHelpers.get(
+                    'SELECT * FROM tenant_assistants WHERE id = ? LIMIT 1',
+                    [chatbotId]
+                );
+                if (assistantRecord) {
+                    if (!recordBelongsToTenant(assistantRecord)) {
+                        res.status(403).json({ success: false, error: 'Acesso negado a webhooks de outro tenant' });
+                        return false;
+                    }
+                    if (assistantRecord.status && assistantRecord.status !== 'active') {
+                        res.status(404).json({ success: false, error: 'Chatbot não encontrado ou inativo' });
+                        return false;
+                    }
+                    return true;
+                }
+            } else if (hasGetAssistantById && authenticatedApiKey) {
+                const assistantRecord = await DatabaseHelpers.getAssistantById(authenticatedApiKey, chatbotId);
+                if (assistantRecord && (!assistantRecord.status || assistantRecord.status === 'active')) {
+                    return true;
+                }
+            }
+
+            res.status(404).json({ success: false, error: 'Chatbot não encontrado ou acesso não autorizado' });
+            return false;
+        } catch (dbErr) {
+            console.error('❌ [WEBHOOK-OWNERSHIP] Falha ao consultar propriedade do chatbot:', dbErr?.message || dbErr);
+            res.status(503).json({ success: false, error: 'Erro ao validar propriedade do chatbot. Tente novamente.' });
+            return false;
+        }
+    }
 
     // ===== ROTAS DE ANALYTICS =====
 
@@ -454,12 +1158,14 @@ function setupRoutes(app) {
 
     /**
      * POST /api/webhooks/:chatbotId
-     * Registrar novo webhook
+     * Registrar novo webhook com validação estrita e prevenção a SSRF
      */
     app.post('/api/webhooks/:chatbotId', async (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const { eventType, url, secret, headers } = req.body;
+            if (!(await validateWebhookChatbotOwnership(req, res, chatbotId))) return;
+
+            const { eventType, url, secret, headers } = req.body || {};
 
             if (!eventType || !url) {
                 return res.status(400).json({
@@ -468,9 +1174,44 @@ function setupRoutes(app) {
                 });
             }
 
-            const webhook = webhookManager.registerWebhook(chatbotId, eventType, url, {
+            if (typeof eventType !== 'string' || !ALLOWED_WEBHOOK_EVENTS.has(eventType)) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Tipo de evento inválido para webhook'
+                });
+            }
+
+            const urlCheck = await resolveAndVerifyPublicWebhookTarget(url, {
+                allowUnresolvedHost: true,
+                dnsLookup: webhookManager._dnsLookupFn
+            });
+            if (!urlCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    error: urlCheck.error || 'URL do webhook inválida ou não permitida'
+                });
+            }
+
+            if (secret !== undefined && secret !== null) {
+                if (typeof secret !== 'string' || secret.length > 256 || /[\u0000-\u001F\u007F]/.test(secret)) {
+                    return res.status(400).json({
+                        success: false,
+                        error: 'Secret do webhook inválido (máximo 256 caracteres)'
+                    });
+                }
+            }
+
+            const hdrCheck = sanitizeWebhookHeaders(headers);
+            if (!hdrCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    error: hdrCheck.error
+                });
+            }
+
+            const webhook = webhookManager.registerWebhook(chatbotId, eventType, urlCheck.normalizedUrl, {
                 secret,
-                headers
+                headers: hdrCheck.headers
             });
 
             res.json({
@@ -490,9 +1231,11 @@ function setupRoutes(app) {
      * GET /api/webhooks/:chatbotId
      * Listar webhooks de um chatbot
      */
-    app.get('/api/webhooks/:chatbotId', (req, res) => {
+    app.get('/api/webhooks/:chatbotId', async (req, res) => {
         try {
             const { chatbotId } = req.params;
+            if (!(await validateWebhookChatbotOwnership(req, res, chatbotId))) return;
+
             const webhooks = webhookManager.listWebhooks(chatbotId);
 
             res.json({
@@ -512,9 +1255,11 @@ function setupRoutes(app) {
      * DELETE /api/webhooks/:chatbotId/:webhookId
      * Remover webhook
      */
-    app.delete('/api/webhooks/:chatbotId/:webhookId', (req, res) => {
+    app.delete('/api/webhooks/:chatbotId/:webhookId', async (req, res) => {
         try {
             const { chatbotId, webhookId } = req.params;
+            if (!(await validateWebhookChatbotOwnership(req, res, chatbotId))) return;
+
             const removed = webhookManager.removeWebhook(chatbotId, webhookId);
 
             if (removed) {
@@ -539,11 +1284,13 @@ function setupRoutes(app) {
 
     /**
      * POST /api/webhooks/:chatbotId/:webhookId/test
-     * Testar webhook
+     * Testar webhook com verificação SSRF no ponto de conexão
      */
     app.post('/api/webhooks/:chatbotId/:webhookId/test', async (req, res) => {
         try {
             const { chatbotId, webhookId } = req.params;
+            if (!(await validateWebhookChatbotOwnership(req, res, chatbotId))) return;
+
             const webhooks = webhookManager.listWebhooks(chatbotId);
             const webhook = webhooks.find(w => w.id === webhookId);
 
@@ -555,9 +1302,17 @@ function setupRoutes(app) {
             }
 
             const result = await webhookManager.testWebhook(webhook);
+            if (result && result.blocked) {
+                return res.status(400).json({
+                    success: false,
+                    blocked: true,
+                    error: result.error,
+                    result
+                });
+            }
 
             res.json({
-                success: result.success,
+                success: Boolean(result && result.success),
                 result
             });
         } catch (error) {
@@ -1392,4 +2147,10 @@ function setupRoutes(app) {
     console.log('✅ Novas rotas de API configuradas');
 }
 
-module.exports = { setupRoutes };
+module.exports = {
+    setupRoutes,
+    isPrivateOrReservedIp,
+    validateWebhookUrlSyntax,
+    resolveAndVerifyPublicWebhookTarget,
+    sanitizeWebhookHeaders
+};

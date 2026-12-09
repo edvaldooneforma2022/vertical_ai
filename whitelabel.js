@@ -83,6 +83,43 @@ class WhitelabelManager {
             };
         }
 
+        if (!chatbotId || typeof chatbotId !== 'string' || !chatbotId.trim() || chatbotId.length > 128) {
+            return {
+                success: false,
+                error: 'Identificador do chatbot inválido',
+                errors: ['Identificador do chatbot inválido'],
+                validationError: true
+            };
+        }
+
+        const raw = (settings && typeof settings === 'object' && !Array.isArray(settings)) ? settings : {};
+        const normalizeOptText = (val) => (typeof val === 'string' && val.trim() ? val.trim() : (val === null || val === undefined || val === '' ? null : val));
+        const normalizeOptRawStr = (val) => (typeof val === 'string' ? (val.trim() ? val : null) : (val === null || val === undefined ? null : val));
+
+        const normalizedSettings = {
+            ...raw,
+            companyName: normalizeOptRawStr(raw.companyName),
+            logoUrl: normalizeOptText(raw.logoUrl),
+            primaryColor: normalizeOptText(raw.primaryColor) || '#3b82f6',
+            secondaryColor: normalizeOptText(raw.secondaryColor) || '#8b5cf6',
+            poweredByText: normalizeOptRawStr(raw.poweredByText),
+            customDomain: normalizeOptText(raw.customDomain),
+            faviconUrl: normalizeOptText(raw.faviconUrl),
+            customCss: normalizeOptRawStr(raw.customCss),
+            welcomeMessage: normalizeOptRawStr(raw.welcomeMessage)
+        };
+
+        const validation = this.validateSettings(normalizedSettings);
+        if (!validation.valid) {
+            console.warn(`🚫 [Whitelabel] Configurações inválidas rejeitadas para ${chatbotId}:`, validation.errors);
+            return {
+                success: false,
+                error: validation.errors.join('; '),
+                errors: validation.errors,
+                validationError: true
+            };
+        }
+
         // Garantir que a tabela existe
         await this.ensureInitialized();
 
@@ -129,20 +166,22 @@ class WhitelabelManager {
                 `;
             }
 
+            const showPoweredByBool = raw.showPoweredBy !== false && raw.showPoweredBy !== 0 && raw.showPoweredBy !== 'false';
+
             await DatabaseHelpers.run(query, [
                 id,
                 chatbotId,
                 planType,
-                settings.companyName || null,
-                settings.logoUrl || null,
-                settings.primaryColor || '#3b82f6',
-                settings.secondaryColor || '#8b5cf6',
-                settings.poweredByText || null,
-                settings.showPoweredBy !== undefined ? settings.showPoweredBy : true,
-                settings.customDomain || null,
-                settings.faviconUrl || null,
-                settings.customCss || null,
-                settings.welcomeMessage || null
+                normalizedSettings.companyName || null,
+                normalizedSettings.logoUrl || null,
+                normalizedSettings.primaryColor || '#3b82f6',
+                normalizedSettings.secondaryColor || '#8b5cf6',
+                normalizedSettings.poweredByText || null,
+                USE_POSTGRES ? showPoweredByBool : (showPoweredByBool ? 1 : 0),
+                normalizedSettings.customDomain || null,
+                normalizedSettings.faviconUrl || null,
+                normalizedSettings.customCss || null,
+                normalizedSettings.welcomeMessage || null
             ]);
 
             console.log(`✅ Whitelabel configurado para chatbot ${chatbotId}`);
@@ -220,12 +259,16 @@ class WhitelabelManager {
     }
 
     // Gerar CSS customizado baseado nas configurações
-    generateCustomCSS(settings) {
+    generateCustomCSS(settings = {}) {
+        const safePrimaryColor = this.isValidColor(settings.primaryColor) ? settings.primaryColor.trim() : '#3b82f6';
+        const safeSecondaryColor = this.isValidColor(settings.secondaryColor) ? settings.secondaryColor.trim() : '#8b5cf6';
+        const safeCustomCss = this.isValidCustomCss(settings.customCss) ? settings.customCss : '';
+
         const css = `
             /* Whitelabel Custom CSS */
             :root {
-                --primary-color: ${settings.primaryColor || '#3b82f6'};
-                --secondary-color: ${settings.secondaryColor || '#8b5cf6'};
+                --primary-color: ${safePrimaryColor};
+                --secondary-color: ${safeSecondaryColor};
             }
 
             .chatbot-container {
@@ -253,18 +296,19 @@ class WhitelabelManager {
                 background: #f3f4f6;
             }
 
-            ${settings.customCss || ''}
+            ${safeCustomCss}
         `;
 
         return css;
     }
 
     // Gerar HTML do widget com whitelabel aplicado
-    generateWidgetHTML(chatbotId, settings) {
+    generateWidgetHTML(chatbotId, settings = {}) {
         const showPoweredBy = settings.showPoweredBy !== false;
-        const poweredByText = settings.poweredByText || 'Powered by Link Mágico';
-        const companyName = settings.companyName || 'Assistente Virtual';
-        const logoUrl = settings.logoUrl;
+        const poweredByText = this.escapeHtml(settings.poweredByText || 'Powered by Link Mágico');
+        const companyName = this.escapeHtml(settings.companyName || 'Assistente Virtual');
+        const safeChatbotId = this.escapeHtml(chatbotId || '');
+        const safeLogoUrl = this.isValidLogoUrl(settings.logoUrl) ? this.escapeHtml(String(settings.logoUrl).trim()) : '';
 
         const poweredByHTML = showPoweredBy ? `
             <div class="chatbot-powered-by" style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 10px;">
@@ -272,17 +316,17 @@ class WhitelabelManager {
             </div>
         ` : '';
 
-        const logoHTML = logoUrl ? `
-            <img src="${logoUrl}" alt="${companyName}" class="chatbot-logo" style="height: 30px; margin-right: 10px;">
+        const logoHTML = safeLogoUrl ? `
+            <img src="${safeLogoUrl}" alt="${companyName}" class="chatbot-logo" style="height: 30px; margin-right: 10px;">
         ` : '';
 
         return `
-            <div id="linkmagico-chatbot-${chatbotId}" class="chatbot-container">
+            <div id="linkmagico-chatbot-${safeChatbotId}" class="chatbot-container">
                 <div class="chatbot-header">
                     ${logoHTML}
                     <span class="chatbot-title">${companyName}</span>
                 </div>
-                <div class="chatbot-messages" id="chatbot-messages-${chatbotId}"></div>
+                <div class="chatbot-messages" id="chatbot-messages-${safeChatbotId}"></div>
                 <div class="chatbot-input-container">
                     <input type="text" class="chatbot-input" placeholder="Digite sua mensagem..." />
                     <button class="chatbot-send-button">Enviar</button>
@@ -342,40 +386,144 @@ class WhitelabelManager {
         }
     }
 
-    // Validar URL de logo
-    isValidLogoUrl(url) {
-        if (!url) return false;
-
-        const validExtensions = ['.png', '.jpg', '.jpeg', '.svg', '.webp'];
-        const lowerUrl = url.toLowerCase();
-
-        return validExtensions.some(ext => lowerUrl.includes(ext));
+    // Escape HTML contextual para renderização segura
+    escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
-    // Validar cor hexadecimal
+    // Validar URL segura de ativo visual (HTTP/HTTPS ou asset local estático sem traversal)
+    _isValidAssetUrl(url, allowIco = false) {
+        if (typeof url !== 'string') return false;
+        const trimmed = url.trim();
+        if (!trimmed || trimmed.length > 2048) return false;
+        if (/[\u0000-\u001F\u007F\s<>"'`\\]/.test(trimmed)) return false;
+        if (trimmed.startsWith('//')) return false;
+
+        const extRegex = allowIco
+            ? /\.(?:png|jpe?g|svg|webp|gif|ico)$/i
+            : /\.(?:png|jpe?g|svg|webp|gif)$/i;
+
+        if (trimmed.startsWith('/')) {
+            if (trimmed.includes('..')) return false;
+            return /^\/(?:public\/)?[a-zA-Z0-9_\-\/]+\.(?:png|jpe?g|svg|webp|gif|ico)$/i.test(trimmed) && extRegex.test(trimmed);
+        }
+
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+            if (parsed.username || parsed.password || !parsed.hostname) return false;
+            return extRegex.test(parsed.pathname || '');
+        } catch (_) {
+            return false;
+        }
+    }
+
+    // Validar URL de logo
+    isValidLogoUrl(url) {
+        return this._isValidAssetUrl(url, false);
+    }
+
+    // Validar URL de favicon
+    isValidFaviconUrl(url) {
+        return this._isValidAssetUrl(url, true);
+    }
+
+    // Validar cor hexadecimal (#RGB ou #RRGGBB)
     isValidColor(color) {
-        if (!color) return false;
-        return /^#[0-9A-F]{6}$/i.test(color);
+        if (typeof color !== 'string') return false;
+        return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color.trim());
+    }
+
+    // Validar domínio personalizado
+    isValidCustomDomain(domain) {
+        if (typeof domain !== 'string') return false;
+        const trimmed = domain.trim().toLowerCase();
+        if (!trimmed || trimmed.length > 253) return false;
+        if (trimmed === 'localhost' || trimmed.endsWith('.localhost') || trimmed.endsWith('.local') || trimmed.endsWith('.internal')) {
+            return false;
+        }
+        return /^(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(trimmed);
+    }
+
+    // Validar CSS customizado contra escape de tag e diretivas perigosas
+    isValidCustomCss(css) {
+        if (typeof css !== 'string') return false;
+        if (css.length > 10000) return false;
+        if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(css)) return false;
+        if (/[<>]/.test(css)) return false;
+        if (/@import|expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:|data\s*:\s*(?:text\/|application\/|image\/svg)/i.test(css)) {
+            return false;
+        }
+        return true;
     }
 
     // Validar configurações antes de salvar
     validateSettings(settings) {
         const errors = [];
-
-        if (settings.logoUrl && !this.isValidLogoUrl(settings.logoUrl)) {
-            errors.push('URL do logo inválida. Use PNG, JPG, SVG ou WebP');
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+            return { valid: false, errors: ['Configurações inválidas'] };
         }
 
-        if (settings.primaryColor && !this.isValidColor(settings.primaryColor)) {
-            errors.push('Cor primária inválida. Use formato hexadecimal (#RRGGBB)');
+        if (settings.logoUrl !== null && settings.logoUrl !== undefined && settings.logoUrl !== '') {
+            if (!this.isValidLogoUrl(settings.logoUrl)) {
+                errors.push('URL do logo inválida. Use URL HTTP/HTTPS válida para PNG, JPG, SVG, GIF ou WebP');
+            }
         }
 
-        if (settings.secondaryColor && !this.isValidColor(settings.secondaryColor)) {
-            errors.push('Cor secundária inválida. Use formato hexadecimal (#RRGGBB)');
+        if (settings.faviconUrl !== null && settings.faviconUrl !== undefined && settings.faviconUrl !== '') {
+            if (!this.isValidFaviconUrl(settings.faviconUrl)) {
+                errors.push('URL do favicon inválida. Use URL HTTP/HTTPS válida para PNG, JPG, SVG, WebP ou ICO');
+            }
         }
 
-        if (settings.companyName && settings.companyName.length > 50) {
-            errors.push('Nome da empresa muito longo (máximo 50 caracteres)');
+        if (settings.primaryColor !== null && settings.primaryColor !== undefined && settings.primaryColor !== '') {
+            if (!this.isValidColor(settings.primaryColor)) {
+                errors.push('Cor primária inválida. Use formato hexadecimal (#RGB ou #RRGGBB)');
+            }
+        }
+
+        if (settings.secondaryColor !== null && settings.secondaryColor !== undefined && settings.secondaryColor !== '') {
+            if (!this.isValidColor(settings.secondaryColor)) {
+                errors.push('Cor secundária inválida. Use formato hexadecimal (#RGB ou #RRGGBB)');
+            }
+        }
+
+        if (settings.customDomain !== null && settings.customDomain !== undefined && settings.customDomain !== '') {
+            if (!this.isValidCustomDomain(settings.customDomain)) {
+                errors.push('Domínio personalizado inválido');
+            }
+        }
+
+        if (settings.customCss !== null && settings.customCss !== undefined && settings.customCss !== '') {
+            if (!this.isValidCustomCss(settings.customCss)) {
+                errors.push('CSS customizado contém construções não permitidas');
+            }
+        }
+
+        if (settings.companyName !== null && settings.companyName !== undefined && settings.companyName !== '') {
+            if (typeof settings.companyName !== 'string' || /[\u0000-\u001F\u007F]/.test(settings.companyName)) {
+                errors.push('Nome da empresa inválido');
+            } else if (settings.companyName.length > 50) {
+                errors.push('Nome da empresa muito longo (máximo 50 caracteres)');
+            }
+        }
+
+        if (settings.poweredByText !== null && settings.poweredByText !== undefined && settings.poweredByText !== '') {
+            if (typeof settings.poweredByText !== 'string' || /[\u0000-\u001F\u007F]/.test(settings.poweredByText) || settings.poweredByText.length > 100) {
+                errors.push('Texto de atribuição inválido (máximo 100 caracteres)');
+            }
+        }
+
+        if (settings.welcomeMessage !== null && settings.welcomeMessage !== undefined && settings.welcomeMessage !== '') {
+            if (typeof settings.welcomeMessage !== 'string' || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(settings.welcomeMessage) || settings.welcomeMessage.length > 1000) {
+                errors.push('Mensagem de boas-vindas inválida (máximo 1000 caracteres)');
+            }
         }
 
         return {
@@ -418,7 +566,14 @@ class WhitelabelManager {
     // server.js chama saveConfig/getConfig mas os métodos reais são saveSettings/getSettings
     async saveConfig(chatbotId, config, planType) {
         // FIX-WL-003: Repassar planType real quando disponível; fallback 'pro' para manter compat
-        return await this.saveSettings(chatbotId, config, planType || 'pro');
+        const result = await this.saveSettings(chatbotId, config, planType || 'pro');
+        if (!result || !result.success) {
+            const err = new Error(result?.error || 'Configuração de WhiteLabel inválida');
+            err.statusCode = 400;
+            if (result?.errors) err.validationErrors = result.errors;
+            throw err;
+        }
+        return result;
     }
 
     async getConfig(chatbotId) {

@@ -2479,6 +2479,23 @@
 
     <script>
 
+        // ===== HELPER DE ESCAPE CONTEXTUAL (Grupo 2 XSS) =====
+        function escapeDashboardHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function sanitizeDashboardHexColor(rawColor, fallback) {
+            if (typeof rawColor !== 'string') return fallback;
+            const trimmed = rawColor.trim();
+            return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed) ? trimmed : fallback;
+        }
+
         // ─── SALES-MODE-UI: Funções de controle ───────────────────────
         var _currentSalesMode = 'auto';
         var _currentSalesPreset = null;
@@ -2584,9 +2601,19 @@
 
         function showToast(message, type = 'info') {
             const toastContainer = document.getElementById('toastContainer');
+            if (!toastContainer) return;
+            const safeType = ['success', 'error', 'warning', 'info'].includes(String(type)) ? String(type) : 'info';
             const toast = document.createElement('div');
-            toast.className = `toast ${type}`;
-            toast.innerHTML = `<i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-times-circle' : 'fa-info-circle'}"></i><span>${message}</span>`;
+            toast.className = `toast ${safeType}`;
+
+            const icon = document.createElement('i');
+            icon.className = `fas ${safeType === 'success' ? 'fa-check-circle' : safeType === 'error' ? 'fa-times-circle' : 'fa-info-circle'}`;
+
+            const textEl = document.createElement('span');
+            textEl.textContent = message === null || message === undefined ? '' : String(message);
+
+            toast.appendChild(icon);
+            toast.appendChild(textEl);
             toastContainer.appendChild(toast);
             setTimeout(() => toast.classList.add('show'), 10);
             setTimeout(() => {
@@ -5123,15 +5150,28 @@
 
         function renderBlockedDates(blockedDates) {
             const container = document.getElementById('sched-blocked-list');
+            if (!container) return;
+            if (!container.dataset.lmBlockedBound) {
+                container.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-blocked-action="remove"][data-blocked-id]');
+                    if (!btn || !container.contains(btn)) return;
+                    const blockedId = btn.getAttribute('data-blocked-id') || '';
+                    if (blockedId) removeBlockedDate(blockedId);
+                });
+                container.dataset.lmBlockedBound = '1';
+            }
             if (!blockedDates || blockedDates.length === 0) {
                 container.innerHTML = '<span style="color:#64748b;">Nenhuma data bloqueada</span>';
                 return;
             }
             container.innerHTML = blockedDates.map(bd => {
                 const dateStr = new Date(bd.date + 'T12:00:00').toLocaleDateString('pt-BR');
+                const safeDateStr = escapeDashboardHtml(dateStr);
+                const safeReason = bd.reason ? ' — ' + escapeDashboardHtml(bd.reason) : '';
+                const safeBlockedId = escapeDashboardHtml(bd.id);
                 return `<div style="background:#fffbeb; color:#92400e; border:1px solid #fcd34d; padding:0.45rem 0.85rem; border-radius:10px; display:flex; align-items:center; gap:0.5rem; font-size:0.9rem; font-weight:600;">
-                    🚫 ${dateStr}${bd.reason ? ' — ' + bd.reason : ''}
-                    <button onclick="removeBlockedDate('${bd.id}')" style="background:none; border:none; color:#dc2626; cursor:pointer; font-size:1rem; padding:0;">✕</button>
+                    🚫 ${safeDateStr}${safeReason}
+                    <button type="button" data-blocked-action="remove" data-blocked-id="${safeBlockedId}" style="background:none; border:none; color:#dc2626; cursor:pointer; font-size:1rem; padding:0;">✕</button>
                 </div>`;
             }).join('');
         }
@@ -5208,7 +5248,7 @@
         async function removeBlockedDate(id) {
             try {
                 const apiKey = document.getElementById('apiKeyInput')?.value?.trim() || localStorage.getItem('linkmagico_api_key') || '';
-                await fetch('/api/availability/blocked/' + id + '?apiKey=' + encodeURIComponent(apiKey), { method: 'DELETE' });
+                await fetch('/api/availability/blocked/' + encodeURIComponent(id) + '?apiKey=' + encodeURIComponent(apiKey), { method: 'DELETE' });
                 loadScheduling();
             } catch (error) {
                 console.error('❌ Erro ao remover data bloqueada:', error);
@@ -5218,6 +5258,24 @@
         // ===== 🤖 MEUS ASSISTENTES - Funções JavaScript (REDESIGN — short_urls) =====
 
         async function loadAssistants() {
+            const listEl = document.getElementById('assistants-list');
+            if (listEl && !listEl.dataset.lmAssistantsBound) {
+                listEl.addEventListener('click', (e) => {
+                    const trigger = e.target.closest('[data-assistant-action][data-assistant-id]');
+                    if (!trigger || !listEl.contains(trigger)) return;
+                    const action = trigger.getAttribute('data-assistant-action');
+                    const id = trigger.getAttribute('data-assistant-id') || '';
+                    const assistant = window._assistantsData && window._assistantsData[id];
+                    if (action === 'edit') {
+                        editAssistantFromCard(id);
+                    } else if (action === 'copy') {
+                        copyAssistantLink(assistant ? (assistant.shortUrl || '') : '');
+                    } else if (action === 'delete') {
+                        deleteAssistant(id, assistant ? (assistant.name || '') : '');
+                    }
+                });
+                listEl.dataset.lmAssistantsBound = '1';
+            }
             try {
                 const apiKeyInput = document.getElementById('apiKeyInput');
                 const apiKey = apiKeyInput?.value?.trim() || localStorage.getItem('linkmagico_api_key') || '';
@@ -5225,8 +5283,10 @@
                 const data = await response.json();
 
                 if (!data.success) {
-                    document.getElementById('assistants-list').innerHTML =
-                        '<div style="text-align:center; color:#ef4444; padding:2rem;">Erro: ' + (data.error || 'Falha ao carregar') + '</div>';
+                    if (listEl) {
+                        listEl.innerHTML =
+                            '<div style="text-align:center; color:#ef4444; padding:2rem;">Erro: ' + escapeDashboardHtml(data.error || 'Falha ao carregar') + '</div>';
+                    }
                     return;
                 }
 
@@ -5234,9 +5294,9 @@
                 const assistants = data.assistants || [];
                 // SAFE PATCH - BUG-EDIT-001: Armazenar dados completos para edição
                 window._assistantsData = {};
-                assistants.forEach(a => { window._assistantsData[a.id] = a; });
-                const listEl = document.getElementById('assistants-list');
+                assistants.forEach(a => { window._assistantsData[String(a.id)] = a; });
 
+                if (!listEl) return;
                 if (assistants.length === 0) {
                     listEl.innerHTML = '<div style="text-align:center; color:#64748b; padding:3rem; grid-column:1/-1;">Nenhum assistente criado ainda. Use o formulário principal "Criar Assistente" para criar o primeiro!</div>';
                     return;
@@ -5245,7 +5305,12 @@
                 listEl.innerHTML = assistants.map(a => {
                     const createdDate = a.createdAt ? new Date(a.createdAt).toLocaleDateString('pt-BR') : '—';
                     const shortUrlDisplay = a.shortUrl || '';
-                    const safeName = (a.name || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                    const safeId = escapeDashboardHtml(a.id);
+                    const safeDisplayName = escapeDashboardHtml(a.name || '');
+                    const safeShortUrl = escapeDashboardHtml(shortUrlDisplay);
+                    const safeCreatedDate = escapeDashboardHtml(createdDate);
+                    const safeAccessCount = escapeDashboardHtml(a.accessCount || 0);
+                    const safeTotalLeads = escapeDashboardHtml(totalLeads);
                     return `
                     <div style="background:#334155; border-radius:14px; padding:1.3rem; display:flex; flex-direction:column; gap:0.8rem; border:1px solid #475569;">
                         <!-- Header: Icon + Name + Badge -->
@@ -5254,40 +5319,40 @@
                                 <i class="fas fa-robot" style="color:#60a5fa; font-size:1.1rem;"></i>
                             </div>
                             <div style="flex:1; min-width:0;">
-                                <div style="font-weight:700; color:#e2e8f0; font-size:1.05rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${a.name}</div>
-                                <div style="color:#94a3b8; font-size:0.78rem;">Criado em ${createdDate}</div>
+                                <div style="font-weight:700; color:#e2e8f0; font-size:1.05rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeDisplayName}</div>
+                                <div style="color:#94a3b8; font-size:0.78rem;">Criado em ${safeCreatedDate}</div>
                             </div>
                             <span style="background:#065f46; color:#6ee7b7; padding:0.2rem 0.6rem; border-radius:6px; font-size:0.7rem; font-weight:700; flex-shrink:0;">ATIVO</span>
                         </div>
 
                         <!-- Short URL -->
-                        <div style="background:#1e293b; border:1px solid #475569; border-radius:8px; padding:0.5rem 0.7rem; font-size:0.78rem; color:#60a5fa; word-break:break-all; cursor:pointer;" onclick="copyAssistantLink('${shortUrlDisplay}')" title="Clique para copiar">
-                            ${shortUrlDisplay}
+                        <div data-assistant-action="copy" data-assistant-id="${safeId}" style="background:#1e293b; border:1px solid #475569; border-radius:8px; padding:0.5rem 0.7rem; font-size:0.78rem; color:#60a5fa; word-break:break-all; cursor:pointer;" title="Clique para copiar">
+                            ${safeShortUrl}
                         </div>
 
                         <!-- Stats -->
                         <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
                             <div style="background:#1e293b; padding:0.6rem; border-radius:8px; text-align:center;">
                                 <div style="color:#94a3b8; font-size:0.72rem;">Acessos</div>
-                                <div style="color:#e2e8f0; font-weight:700; font-size:1.1rem;">${a.accessCount || 0}</div>
+                                <div style="color:#e2e8f0; font-weight:700; font-size:1.1rem;">${safeAccessCount}</div>
                             </div>
                             <div style="background:#1e293b; padding:0.6rem; border-radius:8px; text-align:center;">
                                 <div style="color:#94a3b8; font-size:0.72rem;">Leads</div>
-                                <div style="color:#e2e8f0; font-weight:700; font-size:1.1rem;">${totalLeads}</div>
+                                <div style="color:#e2e8f0; font-weight:700; font-size:1.1rem;">${safeTotalLeads}</div>
                             </div>
                         </div>
 
                         <!-- Action Buttons -->
                         <div style="display:flex; gap:0.5rem; margin-top:0.2rem;">
-                            <button onclick="editAssistantFromCard('${a.id}')"
+                            <button type="button" data-assistant-action="edit" data-assistant-id="${safeId}"
                                 style="flex:1; background:#3b82f6; color:white; border:none; padding:0.55rem; border-radius:8px; cursor:pointer; font-size:0.82rem; font-weight:600;">
                                 ✏️ Editar
                             </button>
-                            <button onclick="copyAssistantLink('${shortUrlDisplay}')"
+                            <button type="button" data-assistant-action="copy" data-assistant-id="${safeId}"
                                 style="flex:1; background:#334155; color:#e2e8f0; border:1px solid #475569; padding:0.55rem; border-radius:8px; cursor:pointer; font-size:0.82rem; font-weight:600;">
                                 🔗 Link
                             </button>
-                            <button onclick="deleteAssistant('${a.id}', '${safeName}')"
+                            <button type="button" data-assistant-action="delete" data-assistant-id="${safeId}"
                                 style="width:38px; background:#ef4444; color:white; border:none; padding:0.55rem; border-radius:8px; cursor:pointer; font-size:0.9rem; flex-shrink:0;">
                                 🗑️
                             </button>
@@ -5296,8 +5361,10 @@
                 }).join('');
             } catch (error) {
                 console.error('🤖 Erro ao carregar assistentes:', error);
-                document.getElementById('assistants-list').innerHTML =
-                    '<div style="text-align:center; color:#ef4444; padding:2rem;">Erro de conexão ao carregar assistentes</div>';
+                if (listEl) {
+                    listEl.innerHTML =
+                        '<div style="text-align:center; color:#ef4444; padding:2rem;">Erro de conexão ao carregar assistentes</div>';
+                }
             }
         }
 
@@ -5385,7 +5452,7 @@
 
             try {
                 const apiKey = document.getElementById('apiKeyInput')?.value?.trim();
-                const response = await fetch('/api/assistants/' + id + (apiKey ? '?apiKey=' + encodeURIComponent(apiKey) : ''), {
+                const response = await fetch('/api/assistants/' + encodeURIComponent(id) + (apiKey ? '?apiKey=' + encodeURIComponent(apiKey) : ''), {
                     method: 'DELETE'
                 });
                 const data = await response.json();
@@ -5784,15 +5851,31 @@
         };
 
         async function loadWebhooks() {
+            const container = document.getElementById('webhooks-list');
+            if (container && !container.dataset.lmWebhooksBound) {
+                container.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-webhook-action][data-webhook-id]');
+                    if (!btn || !container.contains(btn)) return;
+                    const action = btn.getAttribute('data-webhook-action');
+                    const webhookId = btn.getAttribute('data-webhook-id') || '';
+                    if (!webhookId) return;
+                    if (action === 'test') {
+                        testWebhook(webhookId);
+                    } else if (action === 'delete') {
+                        deleteWebhook(webhookId);
+                    }
+                });
+                container.dataset.lmWebhooksBound = '1';
+            }
             try {
                 const chatbotId = await getWebhookChatbotId();
                 const response = await fetch(`/api/webhooks/${encodeURIComponent(chatbotId)}`);
                 const data = await response.json();
 
-                const container = document.getElementById('webhooks-list');
                 const totalEl = document.getElementById('webhooks-total-count');
                 const eventsEl = document.getElementById('webhooks-events-count');
 
+                if (!container) return;
                 if (data.success && data.webhooks && data.webhooks.length > 0) {
                     const webhooks = data.webhooks;
 
@@ -5802,31 +5885,42 @@
                     if (eventsEl) eventsEl.textContent = uniqueEvents.size;
 
                     container.innerHTML = webhooks.map(w => {
-                        const info = webhookEventLabels[w.eventType] || { icon: '⚙️', label: w.eventType, color: '#94a3b8' };
-                        const urlShort = w.url.length > 55 ? w.url.substring(0, 55) + '...' : w.url;
+                        const rawEvent = String(w.eventType || '');
+                        const info = Object.prototype.hasOwnProperty.call(webhookEventLabels, rawEvent)
+                            ? webhookEventLabels[rawEvent]
+                            : { icon: '⚙️', label: rawEvent, color: '#94a3b8' };
+                        const rawUrl = String(w.url || '');
+                        const urlShort = rawUrl.length > 55 ? rawUrl.substring(0, 55) + '...' : rawUrl;
                         const createdAt = w.createdAt ? new Date(w.createdAt).toLocaleDateString('pt-BR') : '';
+                        const safeColor = sanitizeDashboardHexColor(info.color, '#94a3b8');
+                        const safeIcon = escapeDashboardHtml(info.icon || '⚙️');
+                        const safeLabel = escapeDashboardHtml(info.label || rawEvent);
+                        const safeRawUrl = escapeDashboardHtml(rawUrl);
+                        const safeUrlShort = escapeDashboardHtml(urlShort);
+                        const safeCreatedAt = escapeDashboardHtml(createdAt);
+                        const safeWebhookId = escapeDashboardHtml(w.id);
 
                         return `
-                        <div style="background:#334155; padding:1.25rem; border-radius:12px; margin-bottom:0.75rem; border-left:4px solid ${info.color};">
+                        <div style="background:#334155; padding:1.25rem; border-radius:12px; margin-bottom:0.75rem; border-left:4px solid ${safeColor};">
                             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.5rem;">
                                 <div style="flex:1; min-width:200px;">
                                     <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.4rem;">
-                                        <span style="background:${info.color}22; color:${info.color}; padding:3px 10px; border-radius:20px; font-size:0.8rem; font-weight:600;">
-                                            ${info.icon} ${info.label}
+                                        <span style="background:${safeColor}22; color:${safeColor}; padding:3px 10px; border-radius:20px; font-size:0.8rem; font-weight:600;">
+                                            ${safeIcon} ${safeLabel}
                                         </span>
                                         <span style="color:#22c55e; font-size:0.75rem; font-weight:600;">● Ativo</span>
                                     </div>
-                                    <div style="color:#cbd5e1; font-size:0.88rem; word-break:break-all; margin-top:0.3rem;" title="${w.url}">
-                                        🔗 ${urlShort}
+                                    <div style="color:#cbd5e1; font-size:0.88rem; word-break:break-all; margin-top:0.3rem;" title="${safeRawUrl}">
+                                        🔗 ${safeUrlShort}
                                     </div>
-                                    ${createdAt ? `<div style="color:#64748b; font-size:0.75rem; margin-top:0.3rem;">Criado em ${createdAt}</div>` : ''}
+                                    ${safeCreatedAt ? `<div style="color:#64748b; font-size:0.75rem; margin-top:0.3rem;">Criado em ${safeCreatedAt}</div>` : ''}
                                 </div>
                                 <div style="display:flex; gap:0.5rem; flex-shrink:0;">
-                                    <button onclick="testWebhook('${w.id}')" title="Testar webhook"
+                                    <button type="button" data-webhook-action="test" data-webhook-id="${safeWebhookId}" title="Testar webhook"
                                         style="background:#3b82f6; color:white; border:none; padding:0.5rem 0.85rem; border-radius:8px; cursor:pointer; font-weight:600; font-size:0.82rem;">
                                         ▶️ Testar
                                     </button>
-                                    <button onclick="deleteWebhook('${w.id}')" title="Remover webhook"
+                                    <button type="button" data-webhook-action="delete" data-webhook-id="${safeWebhookId}" title="Remover webhook"
                                         style="background:transparent; color:#ef4444; border:1px solid #ef4444; padding:0.5rem 0.85rem; border-radius:8px; cursor:pointer; font-weight:600; font-size:0.82rem;">
                                         🗑️
                                     </button>
@@ -5846,7 +5940,6 @@
                 }
             } catch (error) {
                 console.error('❌ Erro ao carregar webhooks:', error);
-                const container = document.getElementById('webhooks-list');
                 if (container) {
                     container.innerHTML = '<p style="color:#ef4444;">Erro ao carregar webhooks. Tente novamente.</p>';
                 }
@@ -6007,6 +6100,16 @@
         }
 
         async function loadFAQs() {
+            const container = document.getElementById('faqs-container');
+            if (container && !container.dataset.lmFaqsBound) {
+                container.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-faq-action="delete"][data-faq-id]');
+                    if (!btn || !container.contains(btn)) return;
+                    const faqId = btn.getAttribute('data-faq-id') || '';
+                    if (faqId) deleteFAQ(faqId);
+                });
+                container.dataset.lmFaqsBound = '1';
+            }
             try {
                 // Obter apiKey da sessão
                 const sessionRes = await fetch('/api/session/me');
@@ -6015,16 +6118,16 @@
                 const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
                 if (!sessionData.success || !chatbotId) return;
 
-                const response = await fetch(`/api/knowledge/${chatbotId}`);
+                const response = await fetch(`/api/knowledge/${encodeURIComponent(chatbotId)}`);
                 const data = await response.json();
 
-                const container = document.getElementById('faqs-container');
+                if (!container) return;
                 if (data.success && data.knowledgeBase && data.knowledgeBase.faqs && data.knowledgeBase.faqs.length > 0) {
                     container.innerHTML = data.knowledgeBase.faqs.map(faq => `
                         <div style="background:#334155; padding:1rem; border-radius:12px; margin-bottom:1rem; position:relative;">
-                            <div style="color:#cbd5e1; font-weight:600; margin-bottom:0.5rem;">❓ ${faq.question}</div>
-                            <div style="color:#94a3b8; font-size:0.9rem;">💬 ${faq.answer}</div>
-                            <button onclick="deleteFAQ('${faq.id}')" style="position:absolute; top:10px; right:10px; background:none; border:none; color:#ef4444; cursor:pointer;" title="Remover">🗑️</button>
+                            <div style="color:#cbd5e1; font-weight:600; margin-bottom:0.5rem; white-space:pre-wrap; word-break:break-word; padding-right:1.5rem;">❓ ${escapeDashboardHtml(faq.question)}</div>
+                            <div style="color:#94a3b8; font-size:0.9rem; white-space:pre-wrap; word-break:break-word;">💬 ${escapeDashboardHtml(faq.answer)}</div>
+                            <button type="button" data-faq-action="delete" data-faq-id="${escapeDashboardHtml(faq.id)}" style="position:absolute; top:10px; right:10px; background:none; border:none; color:#ef4444; cursor:pointer;" title="Remover">🗑️</button>
                         </div>
                     `).join('');
                 } else {
@@ -6045,7 +6148,7 @@
 
                 if (!chatbotId) return;
 
-                const response = await fetch(`/api/knowledge/${chatbotId}/faq/${faqId}`, {
+                const response = await fetch(`/api/knowledge/${encodeURIComponent(chatbotId)}/faq/${encodeURIComponent(faqId)}`, {
                     method: 'DELETE'
                 });
 
@@ -6797,6 +6900,15 @@
 
                     // Carregar lista de TODOS os leads (ordenados do mais recente para o mais antigo)
                     const listEl = document.getElementById('leads-list');
+                    if (listEl && !listEl.dataset.lmLeadsBound) {
+                        listEl.addEventListener('click', (e) => {
+                            const card = e.target.closest('.lm-lead-card[data-lead-id]');
+                            if (!card || !listEl.contains(card)) return;
+                            const targetLeadId = card.getAttribute('data-lead-id') || '';
+                            if (targetLeadId) showLeadDetails(targetLeadId);
+                        });
+                        listEl.dataset.lmLeadsBound = '1';
+                    }
                     const sortedLeads = leads.slice().sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
                     if (sortedLeads.length > 0) {
@@ -6822,18 +6934,25 @@
                             const dateStr = date.toLocaleDateString('pt-BR');
                             const timeStr = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
+                            const safeLeadId = escapeDashboardHtml(lead.id);
+                            const safeNome = escapeDashboardHtml(nome || 'Visitante');
+                            const safeEmail = lead.email ? `📧 ${escapeDashboardHtml(lead.email)}` : '';
+                            const safeTelefone = telefone ? `📱 ${escapeDashboardHtml(telefone)}` : '';
+                            const safeDateStr = escapeDashboardHtml(dateStr);
+                            const safeTimeStr = escapeDashboardHtml(timeStr);
+
                             return `
-                                <div style="background:#1e293b; padding:1rem; border-radius:8px; margin-bottom:0.5rem; cursor:pointer;" onclick="showLeadDetails('${lead.id}')">
+                                <div class="lm-lead-card" data-lead-id="${safeLeadId}" style="background:#1e293b; padding:1rem; border-radius:8px; margin-bottom:0.5rem; cursor:pointer;">
                                     <div style="display:flex; justify-content:space-between; align-items:center;">
                                         <div style="flex:1;">
-                                            <div style="color:#cbd5e1; font-weight:600; margin-bottom:0.25rem;">${nome || 'Visitante'}</div>
+                                            <div style="color:#cbd5e1; font-weight:600; margin-bottom:0.25rem;">${safeNome}</div>
                                             <div style="color:#94a3b8; font-size:0.85rem;">
-                                                ${lead.email ? `📧 ${lead.email}` : ''}
+                                                ${safeEmail}
                                                 ${lead.email && telefone ? ' | ' : ''}
-                                                ${telefone ? `📱 ${telefone}` : ''}
+                                                ${safeTelefone}
                                             </div>
                                             <div style="color:#64748b; font-size:0.75rem; margin-top:0.25rem;">
-                                                🕒 ${dateStr} às ${timeStr}
+                                                🕒 ${safeDateStr} às ${safeTimeStr}
                                             </div>
                                         </div>
                                         <div style="background:${bgColor}; color:white; padding:0.4rem 0.8rem; border-radius:6px; font-size:0.8rem; font-weight:600;">
@@ -6967,7 +7086,7 @@
                 // 📅 Buscar agendamentos do lead
                 let appointmentsHtml = '';
                 try {
-                    const appointmentsResponse = await fetch(`/api/appointments/${leadId}`);
+                    const appointmentsResponse = await fetch(`/api/appointments/${encodeURIComponent(leadId)}`);
                     const appointmentsData = await appointmentsResponse.json();
 
                     if (appointmentsData.success && appointmentsData.appointments && appointmentsData.appointments.length > 0) {
@@ -6979,19 +7098,24 @@
                         };
 
                         const appointmentsList = appointmentsData.appointments.map(apt => {
-                            const statusInfo = statusLabels[apt.status] || statusLabels['pendente'];
-                            const aptDate = apt.datetime || 'Data não informada';
-                            const notes = apt.notes || '';
+                            const statusKey = String(apt.status || '');
+                            const statusInfo = Object.prototype.hasOwnProperty.call(statusLabels, statusKey)
+                                ? statusLabels[statusKey]
+                                : statusLabels['pendente'];
+                            const safeColor = sanitizeDashboardHexColor(statusInfo.color, '#f59e0b');
+                            const safeStatusLabel = escapeDashboardHtml(statusInfo.label);
+                            const safeAptDate = escapeDashboardHtml(apt.datetime || 'Data não informada');
+                            const safeNotes = apt.notes ? escapeDashboardHtml(apt.notes) : '';
 
                             return `
-                                <div style="background:#ffffff; border:1px solid rgba(124,58,237,0.16); padding:1rem; border-radius:10px; margin-top:0.75rem; border-left:4px solid ${statusInfo.color};">
+                                <div style="background:#ffffff; border:1px solid rgba(124,58,237,0.16); padding:1rem; border-radius:10px; margin-top:0.75rem; border-left:4px solid ${safeColor};">
                                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                                        <div style="color:#0f172a; font-weight:700;">📅 ${aptDate}</div>
-                                        <div style="background:${statusInfo.color}; color:white; padding:0.25rem 0.75rem; border-radius:9999px; font-size:0.8rem; font-weight:700;">
-                                            ${statusInfo.label}
+                                        <div style="color:#0f172a; font-weight:700;">📅 ${safeAptDate}</div>
+                                        <div style="background:${safeColor}; color:white; padding:0.25rem 0.75rem; border-radius:9999px; font-size:0.8rem; font-weight:700;">
+                                            ${safeStatusLabel}
                                         </div>
                                     </div>
-                                    ${notes ? `<div style="color:#475569; font-size:0.85rem; margin-top:0.5rem;">📝 ${notes}</div>` : ''}
+                                    ${safeNotes ? `<div style="color:#475569; font-size:0.85rem; margin-top:0.5rem;">📝 ${safeNotes}</div>` : ''}
                                 </div>
                             `;
                         }).join('');
@@ -7018,16 +7142,18 @@
                             const convTime = convDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
                             const convDateStr = convDate.toLocaleDateString('pt-BR');
                             const isUser = Boolean(conv.isUser);
-                            const message = conv.message || '[mensagem vazia]';
+                            const safeMessage = escapeDashboardHtml(conv.message || '[mensagem vazia]');
+                            const safeConvDate = escapeDashboardHtml(convDateStr);
+                            const safeConvTime = escapeDashboardHtml(convTime);
 
                             return `
                                 <div style="display:flex; flex-direction:${isUser ? 'row-reverse' : 'row'}; margin-bottom:0.75rem;">
                                     <div style="max-width:80%; padding:0.75rem 1rem; border-radius:12px; ${isUser
                                     ? 'background:linear-gradient(135deg, #7c3aed, #6d28d9); color:#ffffff; border-bottom-right-radius:4px;'
                                     : 'background:#ffffff; color:#0f172a; border:1px solid rgba(124,58,237,0.2); border-bottom-left-radius:4px;'}">
-                                        <div style="font-size:0.85rem; line-height:1.4;">${message}</div>
+                                        <div style="font-size:0.85rem; line-height:1.4; white-space:pre-wrap; word-break:break-word;">${safeMessage}</div>
                                         <div style="font-size:0.7rem; ${isUser ? 'color:rgba(255,255,255,0.8);' : 'color:#64748b;'} margin-top:0.25rem; text-align:${isUser ? 'right' : 'left'};">
-                                            ${convDateStr} ${convTime}
+                                            ${safeConvDate} ${safeConvTime}
                                         </div>
                                     </div>
                                 </div>
@@ -7038,7 +7164,7 @@
                             <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.16); padding:1.5rem; border-radius:14px; margin-bottom:1rem;">
                                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
                                     <div style="color:#475569; font-weight:600; font-size:0.9rem;">💬 Histórico de Conversas</div>
-                                    <div style="color:#6d28d9; font-size:0.8rem; font-weight:700;">${lead.conversations.length} mensagens</div>
+                                    <div style="color:#6d28d9; font-size:0.8rem; font-weight:700;">${Number(lead.conversations.length) || 0} mensagens</div>
                                 </div>
                                 <div style="max-height:300px; overflow-y:auto; padding-right:0.5rem;">
                                     ${conversationsList}
@@ -7069,41 +7195,51 @@
                     minute: '2-digit'
                 });
 
-                // Usar campos corretos do lead
+                // Usar campos corretos do lead com escape contextual na renderização
                 const nome = lead.nome || lead.name || 'Não informado';
                 const telefone = lead.telefone || lead.phone || 'Não informado';
                 const url = lead.url_origem || lead.url || 'Não disponível';
+                const lastMessageRaw = (lead.conversations && lead.conversations.length > 0)
+                    ? (lead.conversations[lead.conversations.length - 1].message ?? 'Nenhuma mensagem')
+                    : (lead.message || 'Nenhuma mensagem');
 
+                const safeNome = escapeDashboardHtml(nome);
+                const safeEmail = escapeDashboardHtml(lead.email || 'Não informado');
+                const safeTelefone = escapeDashboardHtml(telefone);
+                const safeLastMessage = escapeDashboardHtml(lastMessageRaw);
+                const safeDateStr = escapeDashboardHtml(dateStr);
+                const safeUrl = escapeDashboardHtml(url);
+                const safeLeadId = escapeDashboardHtml(leadId);
 
                 const modalContent = `
-                <div style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.55); backdrop-filter:blur(4px); z-index:10000; display:flex; align-items:center; justify-content:center;" onclick="this.remove()">
-                    <div style="background:#ffffff; border:1px solid rgba(124,58,237,0.18); box-shadow:0 24px 60px rgba(15,23,42,0.22); color:#0f172a; padding:2rem; border-radius:20px; max-width:600px; width:90%; max-height:80vh; overflow-y:auto;" onclick="event.stopPropagation()">
+                <div class="lm-lead-modal-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.55); backdrop-filter:blur(4px); z-index:10000; display:flex; align-items:center; justify-content:center;">
+                    <div class="lm-lead-modal-dialog" style="background:#ffffff; border:1px solid rgba(124,58,237,0.18); box-shadow:0 24px 60px rgba(15,23,42,0.22); color:#0f172a; padding:2rem; border-radius:20px; max-width:600px; width:90%; max-height:80vh; overflow-y:auto;">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
                             <h2 style="color:#5b21b6; margin:0;">📋 Detalhes do Lead</h2>
-                            <button onclick="this.closest('[style*=fixed]').remove()" style="background:#ef4444; color:white; border:none; padding:0.5rem 1rem; border-radius:9999px; cursor:pointer; font-weight:700;">
+                            <button type="button" class="lm-lead-modal-close" style="background:#ef4444; color:white; border:none; padding:0.5rem 1rem; border-radius:9999px; cursor:pointer; font-weight:700;">
                                 ✕ Fechar
                             </button>
                         </div>
 
                         <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px; margin-bottom:1rem;">
                             <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">Nome</div>
-                            <div style="color:#0f172a; font-size:1.1rem; font-weight:700;">${nome}</div>
+                            <div style="color:#0f172a; font-size:1.1rem; font-weight:700;">${safeNome}</div>
                         </div>
 
                         <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem;">
                             <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px;">
                                 <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">📧 Email</div>
-                                <div style="color:#0f172a; font-weight:600;">${lead.email || 'Não informado'}</div>
+                                <div style="color:#0f172a; font-weight:600;">${safeEmail}</div>
                             </div>
                             <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px;">
                                 <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">📱 Telefone</div>
-                                <div style="color:#0f172a; font-weight:600;">${telefone}</div>
+                                <div style="color:#0f172a; font-weight:600;">${safeTelefone}</div>
                             </div>
                         </div>
 
                         <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px; margin-bottom:1rem;">
                             <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">💬 Última Mensagem</div>
-                            <div style="color:#334155; line-height:1.6;">${(lead.conversations && lead.conversations.length > 0) ? lead.conversations[lead.conversations.length - 1].message : (lead.message || 'Nenhuma mensagem')}</div>
+                            <div style="color:#334155; line-height:1.6;">${safeLastMessage}</div>
                         </div>
 
                         ${appointmentsHtml}
@@ -7112,17 +7248,17 @@
 
                         <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px; margin-bottom:1rem;">
                             <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">🕒 Data de Captura</div>
-                            <div style="color:#0f172a; font-weight:600;">${dateStr}</div>
+                            <div style="color:#0f172a; font-weight:600;">${safeDateStr}</div>
                         </div>
 
 
                         <div style="background:#f8f5ff; border:1px solid rgba(124,58,237,0.14); padding:1.25rem; border-radius:14px;">
                             <div style="color:#64748b; font-size:0.82rem; font-weight:700; text-transform:uppercase; margin-bottom:0.35rem;">🔗 URL de Origem</div>
-                            <div style="color:#6d28d9; font-weight:600; word-break:break-all;">${url}</div>
+                            <div style="color:#6d28d9; font-weight:600; word-break:break-all;">${safeUrl}</div>
                         </div>
 
                         <!-- 🎯 BUG-FIX-004: Botão Excluir Lead -->
-                        <button onclick="deleteLead('${leadId}', this)"
+                        <button type="button" class="lm-lead-modal-delete" data-lead-id="${safeLeadId}"
                             style="background:transparent; color:#ef4444; border:1px solid #ef4444; padding:0.75rem; border-radius:12px; cursor:pointer; font-weight:600; width:100%; margin-top:1.5rem; transition:all 0.3s;">
                             🗑️ Excluir este Lead
                         </button>
@@ -7130,7 +7266,26 @@
                 </div>
             `;
 
-                document.body.insertAdjacentHTML('beforeend', modalContent);
+                const modalWrapper = document.createElement('div');
+                modalWrapper.innerHTML = modalContent;
+                const modalEl = modalWrapper.firstElementChild;
+                if (modalEl) {
+                    modalEl.addEventListener('click', (e) => {
+                        if (e.target === modalEl) modalEl.remove();
+                    });
+                    const closeBtn = modalEl.querySelector('.lm-lead-modal-close');
+                    if (closeBtn) {
+                        closeBtn.addEventListener('click', () => modalEl.remove());
+                    }
+                    const deleteBtn = modalEl.querySelector('.lm-lead-modal-delete');
+                    if (deleteBtn) {
+                        deleteBtn.addEventListener('click', () => {
+                            const targetId = deleteBtn.getAttribute('data-lead-id') || String(leadId);
+                            deleteLead(targetId, deleteBtn);
+                        });
+                    }
+                    document.body.appendChild(modalEl);
+                }
             } catch (error) {
                 console.error('Erro ao carregar detalhes do lead:', error);
                 alert('Erro ao carregar detalhes do lead');
@@ -7142,7 +7297,7 @@
             if (!confirm('Tem certeza que deseja excluir este lead? Esta ação não pode ser desfeita.')) return;
 
             try {
-                const response = await fetch('/admin/leads/' + leadId, {
+                const response = await fetch('/admin/leads/' + encodeURIComponent(leadId), {
                     method: 'DELETE',
                     headers: {
                         'X-API-Key': (localStorage.getItem('linkmagico_api_key') || '')

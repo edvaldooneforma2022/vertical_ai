@@ -3374,8 +3374,60 @@ class SuperInteligenciaEmocional {
 // Inicializar SuperInteligência
 const superInteligencia = new SuperInteligenciaEmocional();
 
+// ===== HELPER DE ESCAPE CONTEXTUAL (Grupo 1 XSS) =====
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function serializeJsonForScript(data) {
+    return JSON.stringify(data || {})
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/&/g, '\\u0026')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+}
+
+function sanitizeSafeHttpUrl(rawUrl, options = {}) {
+    if (typeof rawUrl !== 'string') return '';
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return '';
+    // Rejeitar caracteres de controle, whitespace, aspas, colchetes angulares, crase e barra invertida
+    if (/[\u0000-\u001F\u007F\s<>"'`\\]/.test(trimmed)) return '';
+    // Rejeitar protocol-relative (//dominio.com)
+    if (trimmed.startsWith('//')) return '';
+    // Caminho relativo local estrito para assets de imagem estáticos (quando habilitado)
+    if (options.allowRelativeStatic && trimmed.startsWith('/')) {
+        if (trimmed.includes('..')) return '';
+        return /^\/(?:public\/)?[a-zA-Z0-9_\-\/]+\.(?:png|jpe?g|webp|gif|svg|ico)$/i.test(trimmed)
+            ? trimmed
+            : '';
+    }
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+        if (!parsed.hostname) return '';
+        return parsed.href;
+    } catch (_) {
+        return '';
+    }
+}
+
+function sanitizeHexColor(rawColor, fallback) {
+    if (typeof rawColor !== 'string') return fallback;
+    const trimmed = rawColor.trim();
+    return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed) ? trimmed : fallback;
+}
+
 // ===== SISTEMA DE BOTÕES FIXOS NO TOPO =====
 function gerarBotoesFixos(contatos, robotName) {
+    const safeHtmlRobotName = escapeHtml(robotName || 'Assistente IA');
     let botoesHTML = `
     <div class="lm-botoes-fixos" style="
         position: sticky;
@@ -3391,7 +3443,7 @@ function gerarBotoesFixos(contatos, robotName) {
         box-shadow: 0 2px 10px rgba(0,0,0,0.1);
     ">
         <div style="font-weight: bold; color: #1e40af; width: 100%; text-align: center; margin-bottom: 10px;">
-            📞 Fale com ${robotName}
+            📞 Fale com ${safeHtmlRobotName}
         </div>
     `;
 
@@ -3461,8 +3513,11 @@ function gerarBotoesFixos(contatos, robotName) {
 
     // Botão de Site
     if (contatos.site && contatos.site.length > 0) {
-        botoesHTML += `
-        <a href="${contatos.site[0]}" target="_blank" style="
+        const rawSiteUrl = String(contatos.site[0] || '').trim();
+        const safeSiteUrl = rawSiteUrl ? sanitizeSafeHttpUrl(rawSiteUrl) : '';
+        if (!rawSiteUrl || safeSiteUrl) {
+            botoesHTML += `
+        <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" style="
             background: #10B981;
             color: white;
             padding: 12px 20px;
@@ -3478,6 +3533,7 @@ function gerarBotoesFixos(contatos, robotName) {
            onmouseout="this.style.transform='translateY(0)';this.style.boxShadow='0 2px 8px rgba(16, 185, 129, 0.3)';">
             <i class="fas fa-globe"></i> Site
         </a>`;
+        }
     }
 
     botoesHTML += `</div>`;
@@ -11721,47 +11777,91 @@ function escapeForJS(str) {
         .replace(/\r/g, '\\r')    // Escape retorno de carro
         .replace(/\t/g, '\\t')    // Escape tabs
         .replace(/</g, '\\u003c') // Escape < para evitar </script>
-        .replace(/>/g, '\\u003e'); // Escape >
+        .replace(/>/g, '\\u003e') // Escape >
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
 }
 
-// 🎯 BUG-FIX-007: Bloco processMessageContent gerado como string pura para evitar
-// problemas de escape em template literals (causa raiz do chat não abrir)
+// 🎯 BUG-FIX-007 / P3.1.2-D01: Construção segura de DOM (DocumentFragment + createTextNode)
+// sem interpretar texto não confiável como HTML em innerHTML
 const PROCESS_MESSAGE_CONTENT_JS = [
     'function processMessageContent(text) {',
-    '    if (!text) return text;',
+    '    var frag = document.createDocumentFragment();',
+    '    if (text === null || text === undefined) return frag;',
+    '    var str = String(text);',
     '    var urlRegex = /(https?:\\/\\/[^\\s<>"\x27]+)/gi;',
-    '    return text.replace(urlRegex, function(rawUrl) {',
+    '    var lastIndex = 0;',
+    '    var match;',
+    '    while ((match = urlRegex.exec(str)) !== null) {',
+    '        if (match.index > lastIndex) {',
+    '            frag.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));',
+    '        }',
+    '        var rawUrl = match[0];',
     '        var url = rawUrl.replace(/[.,;:!?)\\]]+$/, \'\');',
-    '        var displayText = url.replace(/^https?:\\/\\/(www\\.)?/, \'\').split(\'/\')[0];',
-    '        if (displayText.length > 30) displayText = displayText.substring(0, 30) + \'...\';',
-    '        var trailing = rawUrl.substring(url.length); return \'<a href="\' + url + \'" target="_blank" rel="noopener noreferrer" class="cta-link">🔗 \' + displayText + \'</a>\' + trailing;',
-    '    });',
+    '        var trailing = rawUrl.substring(url.length);',
+    '        var safeHref = null;',
+    '        try {',
+    '            var parsed = new URL(url);',
+    '            if (parsed.protocol === \'http:\' || parsed.protocol === \'https:\') {',
+    '                safeHref = parsed.href;',
+    '            }',
+    '        } catch (e) {}',
+    '        if (safeHref) {',
+    '            var displayText = url.replace(/^https?:\\/\\/(www\\.)?/, \'\').split(\'/\')[0];',
+    '            if (displayText.length > 30) displayText = displayText.substring(0, 30) + \'...\';',
+    '            var a = document.createElement(\'a\');',
+    '            a.href = safeHref;',
+    '            a.target = \'_blank\';',
+    '            a.rel = \'noopener noreferrer\';',
+    '            a.className = \'cta-link\';',
+    '            a.textContent = \'\\uD83D\\uDD17 \' + displayText;',
+    '            frag.appendChild(a);',
+    '            if (trailing) {',
+    '                frag.appendChild(document.createTextNode(trailing));',
+    '            }',
+    '        } else {',
+    '            frag.appendChild(document.createTextNode(rawUrl));',
+    '        }',
+    '        lastIndex = match.index + rawUrl.length;',
+    '    }',
+    '    if (lastIndex < str.length) {',
+    '        frag.appendChild(document.createTextNode(str.slice(lastIndex)));',
+    '    }',
+    '    return frag;',
     '}'
 ].join('\n');
 
 function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', customInstructions = '', apiKey = '', whitelabel = {}, publicContext = {}) {
-    const escapedPageData = JSON.stringify(pageData || {});
-    const safeRobotName = escapeForJS(robotName || 'Assistente IA');
+    const rawRobotName = String(robotName || 'Assistente IA');
+    const escapedPageData = serializeJsonForScript(pageData || {});
+    const safeRobotName = escapeForJS(rawRobotName);
     const safeInstructions = escapeForJS(customInstructions || '');
     const safeShortCode = escapeForJS(publicContext?.shortCode || '');
     const safePublicChatToken = escapeForJS(publicContext?.publicChatToken || '');
     const safeServerCalHash = escapeForJS(publicContext?.calHash || '');
 
-    // 🎨 Cores do whitelabel (com fallback para cores padrão)
-    const primaryColor = whitelabel.primaryColor || '#3b82f6';
-    const secondaryColor = whitelabel.secondaryColor || '#1e40af';
-    const bgPrimary = whitelabel.primaryColor || '#667eea';
-    const bgSecondary = whitelabel.secondaryColor || '#764ba2';
+    // 🎨 Cores do whitelabel validadas estritamente por allowlist hexadecimal
+    const primaryColor = sanitizeHexColor(whitelabel.primaryColor, '#3b82f6');
+    const secondaryColor = sanitizeHexColor(whitelabel.secondaryColor, '#1e40af');
+    const bgPrimary = sanitizeHexColor(whitelabel.primaryColor, '#667eea');
+    const bgSecondary = sanitizeHexColor(whitelabel.secondaryColor, '#764ba2');
 
-    // 🎨 BUG-FIX-001: Logo e nome da empresa do whitelabel
-    const logoUrl = whitelabel.logoUrl || '';
-    const companyBrand = whitelabel.companyName || 'LinkMágico';
+    // 🎨 BUG-FIX-001: Logo e nome da empresa do whitelabel com sanitização/escape contextual
+    const logoUrl = sanitizeSafeHttpUrl(whitelabel.logoUrl, { allowRelativeStatic: true });
+    const companyBrand = String(whitelabel.companyName || 'LinkMágico');
     // BUG-FIX-001: Usar companyName como nome exibido no header quando configurado
-    const headerTitle = whitelabel.companyName || safeRobotName;
-    const pageTitle = `${companyBrand} - ${safeRobotName}`;
+    const headerTitle = String(whitelabel.companyName || rawRobotName);
+    const pageTitle = `${companyBrand} - ${rawRobotName}`;
 
     // 🎯 BUG-FIX-005: Mensagem de saudação configurável
-    const welcomeMessage = whitelabel.welcomeMessage || `Olá! Sou ${safeRobotName}, estou aqui para tirar todas as suas dúvidas. Como posso ajudar você hoje?`;
+    const welcomeMessage = String(whitelabel.welcomeMessage || `Olá! Sou ${rawRobotName}, estou aqui para tirar todas as suas dúvidas. Como posso ajudar você hoje?`);
+
+    const safeHtmlRobotName = escapeHtml(rawRobotName);
+    const safeHtmlCompanyBrand = escapeHtml(companyBrand);
+    const safeHtmlHeaderTitle = escapeHtml(headerTitle);
+    const safeHtmlPageTitle = escapeHtml(pageTitle);
+    const safeHtmlWelcomeMessage = escapeHtml(welcomeMessage);
+    const safeAttrLogoUrl = escapeHtml(logoUrl);
 
     // ⚡ Widget Viral: Powered by badge
     const showPoweredBy = whitelabel.showPoweredBy !== false;
@@ -11775,15 +11875,15 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         endereco: []
     };
 
-    const botoesFixos = gerarBotoesFixos(contatos, safeRobotName);
+    const botoesFixos = gerarBotoesFixos(contatos, rawRobotName);
 
     return `<!doctype html>
 <html lang="pt-BR">
 <head>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width,initial-scale=1"/>
-    <title>${pageTitle}</title>
-    <meta name="description" content="Chatbot IA - ${safeRobotName}"/>
+    <title>${safeHtmlPageTitle}</title>
+    <meta name="description" content="Chatbot IA - ${safeHtmlRobotName}"/>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -11878,16 +11978,16 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
 <body>
     <div class="chat-container">
         <div class="chat-header">
-            ${logoUrl ? `<img class="wl-logo" src="${logoUrl}" alt="${escapeForJS(companyBrand)}" onerror="this.style.display='none'">` : ''}
-            <h1>${headerTitle}</h1>
+            ${logoUrl ? `<img class="wl-logo" src="${safeAttrLogoUrl}" alt="${safeHtmlCompanyBrand}" onerror="this.style.display='none'">` : ''}
+            <h1>${safeHtmlHeaderTitle}</h1>
             <div class="subtitle">Estou aqui para tirar todas as suas dúvidas</div>
         </div>
         ${botoesFixos}
         <!-- 🔥 WARMING SCREEN — Tela de aquecimento pré-formulário (FEATURE_WARMING_SCREEN) -->
         <div class="warming-screen" id="warmingScreen">
             <div class="warming-emoji">🤖</div>
-            <div class="warming-headline">Assistente Virtual ${escapeForJS(companyBrand !== 'LinkMágico' ? companyBrand : '')}</div>
-            <div class="warming-subtitle">Olá! Sou o assistente virtual ${escapeForJS(companyBrand !== 'LinkMágico' ? 'da ' + companyBrand : '')}. Estou aqui para te ajudar de forma rápida e personalizada.</div>
+            <div class="warming-headline">Assistente Virtual ${companyBrand !== 'LinkMágico' ? safeHtmlCompanyBrand : ''}</div>
+            <div class="warming-subtitle">Olá! Sou o assistente virtual ${companyBrand !== 'LinkMágico' ? 'da ' + safeHtmlCompanyBrand : ''}. Estou aqui para te ajudar de forma rápida e personalizada.</div>
             <div class="warming-benefits">
                 <div class="warming-benefit"><span class="warming-benefit-icon">💬</span><span class="warming-benefit-text">Tire suas dúvidas instantaneamente</span></div>
                 <div class="warming-benefit"><span class="warming-benefit-icon">🎯</span><span class="warming-benefit-text">Receba orientações personalizadas</span></div>
@@ -11905,7 +12005,7 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
             <button id="startChat"><i class="fas fa-comments" style="margin-right:8px"></i> Iniciar Conversa</button>
         </div>
         <div class="chat-messages" id="chatMessages" style="display:none">
-            <div class="chat-message bot">${welcomeMessage}</div>
+            <div class="chat-message bot">${safeHtmlWelcomeMessage}</div>
         </div>
         <div class="chat-input-container" id="chatInputContainer" style="display:none">
             <input type="text" class="chat-input" id="messageInput" placeholder="Digite sua mensagem..." autocomplete="off">
@@ -12372,13 +12472,13 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                 // SAFE PATCH - SCHED-011: Detectar marcador de calendário
                 if (text && text.indexOf('[CALENDAR_WIDGET]') !== -1) {
                     var textPart = text.replace('[CALENDAR_WIDGET]', '');
-                    messageDiv.innerHTML = processMessageContent(textPart);
+                    messageDiv.appendChild(processMessageContent(textPart));
                     chatMessages.appendChild(messageDiv);
                     chatMessages.scrollTop = chatMessages.scrollHeight;
                     addCalendarWidget();
                     return;
                 }
-                messageDiv.innerHTML = processMessageContent(text);
+                messageDiv.appendChild(processMessageContent(text));
             }
             chatMessages.appendChild(messageDiv);
             chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -12463,7 +12563,9 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
 }
 
 function generateChatbotHTML({ robotName, url, instructions, shortCode = '', publicChatToken = '', calHash = '' }) {
-    const escapedRobotName = escapeForJS(String(robotName || 'Assistente IA'));
+    const rawRobotName = String(robotName || 'Assistente IA');
+    const escapedRobotName = escapeForJS(rawRobotName);
+    const safeHtmlRobotName = escapeHtml(rawRobotName);
     const escapedUrl = escapeForJS(String(url || ''));
     const escapedInstructions = escapeForJS(String(instructions || ''));
     const safeShortCode = escapeForJS(String(shortCode || ''));
@@ -12476,8 +12578,8 @@ function generateChatbotHTML({ robotName, url, instructions, shortCode = '', pub
 <head>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width,initial-scale=1"/>
-    <title>LinkMágico Chatbot - ${escapedRobotName}</title>
-    <meta name="description" content="Chatbot IA - ${escapedRobotName}"/>
+    <title>LinkMágico Chatbot - ${safeHtmlRobotName}</title>
+    <meta name="description" content="Chatbot IA - ${safeHtmlRobotName}"/>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -12532,14 +12634,14 @@ function generateChatbotHTML({ robotName, url, instructions, shortCode = '', pub
 <body>
     <div class="chat-container">
         <div class="chat-header">
-            <h1>${escapedRobotName}</h1>
+            <h1>${safeHtmlRobotName}</h1>
             <div class="subtitle">Estou aqui para tirar todas as suas dúvidas</div>
             <div class="status-online">Online</div>
         </div>
         <!-- 🔥 WARMING SCREEN INLINE -->
         <div class="warming-screen" id="warmingScreen">
             <div class="warming-emoji">🤖</div>
-            <div class="warming-headline">Assistente ${escapedRobotName}</div>
+            <div class="warming-headline">Assistente ${safeHtmlRobotName}</div>
             <div class="warming-subtitle">Olá! Estou aqui para te ajudar de forma rápida e personalizada.</div>
             <div class="warming-benefits">
                 <div class="warming-benefit">💬 Tire dúvidas instantaneamente</div>
@@ -12560,7 +12662,7 @@ function generateChatbotHTML({ robotName, url, instructions, shortCode = '', pub
         </div>
         <div class="chat-messages" id="chatMessages" style="display:none">
             <div class="chat-message bot">
-                ${process.env.FEATURE_CLEAN_CHAT_V2 === 'true' ? `Oi! Sou ${escapedRobotName}. Como posso ajudar?` : `Olá! Sou ${escapedRobotName}, estou aqui para tirar todas as suas dúvidas. Como posso ajudar você hoje?`}
+                ${process.env.FEATURE_CLEAN_CHAT_V2 === 'true' ? `Oi! Sou ${safeHtmlRobotName}. Como posso ajudar?` : `Olá! Sou ${safeHtmlRobotName}, estou aqui para tirar todas as suas dúvidas. Como posso ajudar você hoje?`}
             </div>
         </div>
         <div class="typing-indicator" id="typingIndicator">
@@ -12673,7 +12775,7 @@ function generateChatbotHTML({ robotName, url, instructions, shortCode = '', pub
             if (isUser) {
                 messageDiv.textContent = content;
             } else {
-                messageDiv.innerHTML = processMessageContent(content);
+                messageDiv.appendChild(processMessageContent(content));
             }
             chatMessages.appendChild(messageDiv);
             chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -13254,7 +13356,16 @@ try {
             res.json({ success: true, config });
         } catch (error) {
             logger.error('Erro ao salvar config whitelabel:', error);
-            res.status(500).json({ success: false, error: error.message });
+            const ALLOWED_WL_ERROR_STATUSES = new Set([400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 502, 503, 504]);
+            const candidateStatus = error && error.statusCode !== undefined ? error.statusCode : error?.status;
+            const statusCode = Number.isInteger(candidateStatus) && ALLOWED_WL_ERROR_STATUSES.has(candidateStatus)
+                ? candidateStatus
+                : 500;
+            res.status(statusCode).json({
+                success: false,
+                error: error?.message || 'Erro ao salvar configuração WhiteLabel',
+                ...(Array.isArray(error?.validationErrors) ? { errors: error.validationErrors } : {})
+            });
         }
     });
 

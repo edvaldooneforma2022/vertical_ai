@@ -229,15 +229,24 @@
         },
 
 
-        // Deep merge configuration objects
+        // Deep merge configuration objects (bloqueando poluição de protótipo)
         mergeConfig: function (defaultConfig, userConfig) {
             var merged = {};
             for (var key in defaultConfig) {
-                merged[key] = defaultConfig[key];
+                if (Object.prototype.hasOwnProperty.call(defaultConfig, key)) {
+                    merged[key] = defaultConfig[key];
+                }
             }
-            for (var key in userConfig) {
-                if (userConfig.hasOwnProperty(key)) {
-                    merged[key] = userConfig[key];
+            if (userConfig && typeof userConfig === 'object' && !Array.isArray(userConfig)) {
+                for (var key in userConfig) {
+                    if (
+                        Object.prototype.hasOwnProperty.call(userConfig, key) &&
+                        key !== '__proto__' &&
+                        key !== 'constructor' &&
+                        key !== 'prototype'
+                    ) {
+                        merged[key] = userConfig[key];
+                    }
                 }
             }
             return merged;
@@ -300,6 +309,29 @@
                 // Create widget HTML
                 container.innerHTML = this.getWidgetHTML();
 
+                // Reforçar conteúdos dinâmicos via propriedades DOM seguras (sem onerror inline)
+                var titleEl = container.querySelector('.lm-chat-title');
+                if (titleEl) {
+                    titleEl.textContent = this.sanitizeDisplayText(this.config.robotName || 'Assistente IA', 120);
+                }
+                var welcomeEl = container.querySelector('.lm-welcome-message .lm-message-content');
+                if (welcomeEl) {
+                    welcomeEl.textContent = this.sanitizeDisplayText(this.config.welcomeMessage || 'Olá! 👋 Como posso te ajudar hoje?', 1000);
+                }
+                var msgInputEl = container.querySelector('#lm-message-input');
+                if (msgInputEl) {
+                    msgInputEl.placeholder = this.sanitizeDisplayText(this.config.placeholder || 'Digite sua pergunta...', 200);
+                }
+                var logoImg = container.querySelector('img.lm-logo-img');
+                if (logoImg) {
+                    logoImg.addEventListener('error', function () {
+                        this.style.display = 'none';
+                        if (this.nextElementSibling) {
+                            this.nextElementSibling.style.display = 'flex';
+                        }
+                    });
+                }
+
                 // Add widget styles
                 this.injectStyles();
 
@@ -326,12 +358,16 @@
 
         // Generate widget HTML with enhanced security
         getWidgetHTML: function () {
-            var position = this.config.position;
-            var positionClass = 'lm-position-' + position;
+            var positionClass = 'lm-position-' + this.sanitizePosition(this.config.position);
+            var safeButtonIcon = this.sanitizeIconClass(this.config.buttonIcon, 'fas fa-comments');
+            var safeLogoUrl = this.sanitizeAssetUrl(this.config.logoUrl);
+            var safeRobotName = this.escapeHtml(this.sanitizeDisplayText(this.config.robotName || 'Assistente IA', 120));
+            var safeWelcomeMessage = this.escapeHtml(this.sanitizeDisplayText(this.config.welcomeMessage || 'Olá! 👋 Como posso te ajudar hoje?', 1000));
+            var safePlaceholder = this.escapeHtml(this.sanitizeDisplayText(this.config.placeholder || 'Digite sua pergunta...', 200));
 
             return `
                 <div class="lm-widget-button ${positionClass}" id="lm-widget-button">
-                    <i class="${this.config.buttonIcon}"></i>
+                    <i class="${safeButtonIcon}"></i>
                     ${this.config.showBadge ? '<span class="lm-widget-badge" id="lm-widget-badge">1</span>' : ''}
                 </div>
 
@@ -339,10 +375,10 @@
                     <div class="lm-chat-header">
                         <div class="lm-chat-info">
                             <div class="lm-chat-avatar">
-                                ${this.config.logoUrl ? `<img src="${this.escapeHtml(this.config.logoUrl)}" alt="${this.escapeHtml(this.config.robotName)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><i class="fas fa-robot" style="display:none;width:40px;height:40px;align-items:center;justify-content:center"></i>` : `<i class="fas fa-robot"></i>`}
+                                ${safeLogoUrl ? `<img class="lm-logo-img" src="${this.escapeHtml(safeLogoUrl)}" alt="${safeRobotName}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;"><i class="fas fa-robot" style="display:none;width:40px;height:40px;align-items:center;justify-content:center"></i>` : `<i class="fas fa-robot"></i>`}
                             </div>
                             <div class="lm-chat-details">
-                                <div class="lm-chat-title">${this.escapeHtml(this.config.robotName)}</div>
+                                <div class="lm-chat-title">${safeRobotName}</div>
                                 <div class="lm-chat-status">
                                     <span class="lm-status-dot"></span>
                                     <span class="lm-status-text">Online</span>
@@ -365,7 +401,7 @@
                                 <i class="fas fa-robot"></i>
                             </div>
                             <div class="lm-message-content">
-                                ${this.escapeHtml(this.config.welcomeMessage)}
+                                ${safeWelcomeMessage}
                             </div>
                         </div>
 
@@ -398,7 +434,7 @@
                             <textarea 
                                 id="lm-message-input" 
                                 class="lm-message-input"
-                                placeholder="${this.escapeHtml(this.config.placeholder)}"
+                                placeholder="${safePlaceholder}"
                                 maxlength="${this.security.maxMessageLength}"
                                 rows="1"></textarea>
                             <button id="lm-send-button" class="lm-send-button" title="Enviar">
@@ -428,12 +464,28 @@
 
         // Enhanced CSS with commercial styling
         getWidgetCSS: function () {
-            var config = this.config;
-            var primaryColor = config.primaryColor;
-            var secondaryColor = config.secondaryColor;
-            var successColor = config.successColor;
-            var errorColor = config.errorColor;
-            var isDark = config.theme === 'dark';
+            var rawConfig = this.config || {};
+            var primaryColor = this.sanitizeCssColor(rawConfig.primaryColor, '#3b82f6');
+            var secondaryColor = this.sanitizeCssColor(rawConfig.secondaryColor, '#1e40af');
+            var successColor = this.sanitizeCssColor(rawConfig.successColor, '#10b981');
+            var errorColor = this.sanitizeCssColor(rawConfig.errorColor, '#ef4444');
+            var safeZIndex = this.sanitizeIntRange(rawConfig.zIndex, 1, 2147483000, 999999);
+            var safeAnimSpeed = this.sanitizeIntRange(rawConfig.animationSpeed, 0, 5000, 300);
+            var safeMobileBp = this.sanitizeIntRange(rawConfig.mobileBreakpoint, 240, 1920, 768);
+            var safeFontFamily = this.sanitizeCssValue(rawConfig.fontFamily, '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif');
+            var safeBorderRadius = this.sanitizeCssValue(rawConfig.borderRadius, '24px');
+            var safeBoxShadow = this.sanitizeCssValue(rawConfig.boxShadow, '0 8px 32px rgba(0,0,0,0.12)');
+            // CSS personalizado arbitrário desabilitado (P3.1.6): sempre ignorar customCSS
+            var config = {
+                zIndex: safeZIndex,
+                fontFamily: safeFontFamily,
+                borderRadius: safeBorderRadius,
+                boxShadow: safeBoxShadow,
+                animationSpeed: safeAnimSpeed,
+                mobileBreakpoint: safeMobileBp,
+                customCSS: ''
+            };
+            var isDark = rawConfig.theme === 'dark';
             var isMobile = window.innerWidth <= config.mobileBreakpoint;
 
             return `
@@ -1284,8 +1336,7 @@
                     font-weight: 600;
                 }
 
-                /* Custom CSS injection */
-                ${config.customCSS || ''}
+                /* Custom CSS injection disabled (P3.1.6) */
             `;
         },
 
@@ -1512,9 +1563,15 @@
                 if (chatInput) { chatInput.style.display = ''; }
 
                 // Add welcome message with name — usa welcomeMessage configurada (whitelabel/config)
-                var baseGreeting = this.config.welcomeMessage || 'Olá! Como posso ajudar?';
-                var greeting = name ? ('Olá ' + this.escapeHtml(name) + '! ' + baseGreeting) : baseGreeting;
-                this.addMessage(greeting, false);
+                var baseGreeting = this.sanitizeDisplayText(this.config.welcomeMessage || 'Olá! Como posso ajudar?', 1000, true);
+                var cleanName = name ? this.sanitizeDisplayText(name, 100) : '';
+                if (cleanName && this.containsURL(baseGreeting)) {
+                    this.addMessage('Olá ' + cleanName + '!', false, { allowLinks: false });
+                    this.addMessage(baseGreeting, false);
+                } else {
+                    var greeting = cleanName ? ('Olá ' + cleanName + '! ' + baseGreeting) : baseGreeting;
+                    this.addMessage(greeting, false, { allowLinks: !(cleanName && this.containsURL(cleanName)) });
+                }
 
                 // Focus input
                 var input = document.getElementById('lm-message-input');
@@ -1888,7 +1945,7 @@
         },
 
         // Enhanced message display
-        addMessage: function (content, isUser) {
+        addMessage: function (content, isUser, options) {
             try {
                 var messagesContainer = document.getElementById('lm-chat-messages');
                 if (!messagesContainer) return;
@@ -1896,12 +1953,17 @@
                 // Limit message history for performance
                 this.limitMessages();
 
+                var safeContent = this.sanitizeDisplayText(content, 10000, true);
+                var allowLinks = !(options && options.allowLinks === false);
+
                 var messageDiv = document.createElement('div');
                 messageDiv.className = 'lm-message ' + (isUser ? 'lm-user-message' : 'lm-bot-message');
 
                 var avatar = document.createElement('div');
                 avatar.className = 'lm-message-avatar';
-                avatar.innerHTML = isUser ? '<i class="fas fa-user"></i>' : '<i class="fas fa-robot"></i>';
+                var avatarIcon = document.createElement('i');
+                avatarIcon.className = isUser ? 'fas fa-user' : 'fas fa-robot';
+                avatar.appendChild(avatarIcon);
 
                 var contentDiv = document.createElement('div');
                 contentDiv.className = 'lm-message-content';
@@ -1910,21 +1972,21 @@
                 // Normalizar marcador — tratar variações com espaços, colchetes HTML entities, etc.
                 var calendarMarker = '[CALENDAR_WIDGET]';
                 var hasCalMarker = false;
-                if (!isUser && content && typeof content === 'string') {
-                    hasCalMarker = content.indexOf(calendarMarker) !== -1;
+                if (!isUser && safeContent && typeof safeContent === 'string') {
+                    hasCalMarker = safeContent.indexOf(calendarMarker) !== -1;
                     // Fallback: verificar variações comuns
                     if (!hasCalMarker) {
-                        hasCalMarker = content.indexOf('CALENDAR_WIDGET') !== -1;
+                        hasCalMarker = safeContent.indexOf('CALENDAR_WIDGET') !== -1;
                     }
                 }
 
                 if (hasCalMarker) {
                     console.log('📅 [CALENDAR-V3-001] Marcador detectado, renderizando calendário...');
                     try {
-                        var textBefore = content.split(calendarMarker)[0];
+                        var textBefore = safeContent.split(calendarMarker)[0];
                         // Se split não separou (variação sem colchetes), tentar outra forma
-                        if (textBefore === content) {
-                            textBefore = content.split('CALENDAR_WIDGET')[0];
+                        if (textBefore === safeContent) {
+                            textBefore = safeContent.split('CALENDAR_WIDGET')[0];
                         }
                         textBefore = textBefore.replace(/\*\*/g, '').replace(/\n+/g, ' ').trim();
                         if (textBefore) {
@@ -1942,13 +2004,13 @@
                         contentDiv.style.maxWidth = '100%';
                     } catch (calErr) {
                         console.error('⚠️ [CALENDAR-V3-001] Erro ao renderizar calendário:', calErr);
-                        contentDiv.textContent = content.replace(calendarMarker, '').replace('CALENDAR_WIDGET', '').trim() || '📅 Para agendar, entre em contato diretamente.';
+                        contentDiv.textContent = safeContent.replace(calendarMarker, '').replace('CALENDAR_WIDGET', '').trim() || '📅 Para agendar, entre em contato diretamente.';
                     }
                 // Process content for URLs and CTAs
-                } else if (!isUser && this.containsURL(content)) {
-                    contentDiv.appendChild(this.processMessageContent(content));
+                } else if (!isUser && allowLinks && this.containsURL(safeContent)) {
+                    contentDiv.appendChild(this.processMessageContent(safeContent));
                 } else {
-                    contentDiv.textContent = content;
+                    contentDiv.textContent = safeContent;
                 }
 
                 messageDiv.appendChild(avatar);
@@ -1959,7 +2021,7 @@
                 this.scrollToBottom();
 
                 this.messageCount++;
-                this.dispatchEvent('messageAdded', { content: content, isUser: isUser });
+                this.dispatchEvent('messageAdded', { content: safeContent, isUser: isUser });
 
             } catch (error) {
                 console.error('Failed to add message:', error);
@@ -1971,40 +2033,58 @@
         // V15.6: Smart Social Links — labels e ícones contextuais
         processMessageContent: function (content) {
             var container = document.createElement('div');
-            var urlRegex = /(https?:\/\/[^\s]+)/g;
-            var parts = content.split(urlRegex);
+            var rawText = String(content === null || content === undefined ? '' : content);
+            var urlRegex = /(^|[\s])(https?:\/\/[^\s<>"']+)/gi;
+            var lastIdx = 0;
+            var match;
 
-            for (var i = 0; i < parts.length; i++) {
-                var part = parts[i];
+            while ((match = urlRegex.exec(rawText)) !== null) {
+                var prefixStart = match.index;
+                var prefixText = match[1] || '';
+                var candidateUrl = match[2];
 
-                // FIX: Usar regex literal sem flag /g para evitar bug de lastIndex
-                if (/^https?:\/\//.test(part)) {
+                if (prefixStart > lastIdx) {
+                    var beforeText = rawText.slice(lastIdx, prefixStart);
+                    if (beforeText) {
+                        container.appendChild(document.createTextNode(beforeText));
+                    }
+                }
+                if (prefixText) {
+                    container.appendChild(document.createTextNode(prefixText));
+                }
+
+                var safeHref = this.sanitizeHttpUrl(candidateUrl);
+                if (safeHref) {
                     // V15.6: Detectar tipo de link e usar label/ícone contextual
-                    var smartInfo = this.getSmartLinkLabel(part);
+                    var smartInfo = this.getSmartLinkLabel(safeHref);
 
                     // Create enhanced CTA button for URL
                     var ctaLink = document.createElement('a');
-                    ctaLink.href = part;
+                    ctaLink.href = safeHref;
                     ctaLink.target = '_blank';
                     ctaLink.rel = 'noopener noreferrer';
                     ctaLink.className = 'lm-cta-button';
-                    
-                    // Usar ícone brand (fab) ou solid (fas) conforme o tipo
+
+                    // Construção pura em DOM sem innerHTML
+                    ctaLink.appendChild(document.createTextNode(smartInfo.label + ' '));
+                    var iconEl = document.createElement('i');
                     var iconPrefix = smartInfo.brand ? 'fab' : 'fas';
-                    ctaLink.innerHTML = smartInfo.label + ' <i class="' + iconPrefix + ' ' + smartInfo.icon + '"></i>';
+                    iconEl.className = iconPrefix + ' ' + smartInfo.icon;
+                    ctaLink.appendChild(iconEl);
 
                     // Track CTA clicks
-                    ctaLink.addEventListener('click', this.trackEvent.bind(this, 'cta_clicked', { url: part, type: smartInfo.type || 'link' }));
+                    ctaLink.addEventListener('click', this.trackEvent.bind(this, 'cta_clicked', { url: safeHref, type: smartInfo.type || 'link' }));
 
                     container.appendChild(ctaLink);
-                } else if (part.trim()) {
-                    // Add text content
-                    var textNode = document.createTextNode(part);
-                    container.appendChild(textNode);
-                    if (i < parts.length - 1) {
-                        container.appendChild(document.createElement('br'));
-                    }
+                } else {
+                    container.appendChild(document.createTextNode(candidateUrl));
                 }
+
+                lastIdx = match.index + match[0].length;
+            }
+
+            if (lastIdx < rawText.length) {
+                container.appendChild(document.createTextNode(rawText.slice(lastIdx)));
             }
 
             return container;
@@ -2148,11 +2228,12 @@
         },
 
         containsURL: function (text) {
-            return /https?:\/\/[^\s]+/.test(text);
+            if (typeof text !== 'string') return false;
+            return /(?:^|[\s])https?:\/\/[^\s<>"']+/.test(text);
         },
 
         isMobile: function () {
-            return window.innerWidth <= this.config.mobileBreakpoint;
+            return window.innerWidth <= this.sanitizeIntRange(this.config.mobileBreakpoint, 240, 1920, 768);
         },
 
         handleResize: function () {
@@ -2165,9 +2246,110 @@
         },
 
         escapeHtml: function (text) {
-            var div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
+            if (text === null || text === undefined) return '';
+            return String(text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        },
+
+        sanitizeDisplayText: function (text, maxLen, preserveNewlines) {
+            if (text === null || text === undefined) return '';
+            var str = String(text);
+            if (preserveNewlines) {
+                str = str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+            } else {
+                str = str.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+            }
+            if (maxLen && str.length > maxLen) {
+                str = str.slice(0, maxLen);
+            }
+            return str;
+        },
+
+        sanitizeHttpUrl: function (rawUrl) {
+            if (typeof rawUrl !== 'string') return null;
+            var trimmed = rawUrl.trim();
+            if (!trimmed || trimmed.length > 2048 || /[\u0000-\u001F\u007F\s<>"'`\\]/.test(trimmed)) {
+                return null;
+            }
+            try {
+                var parsed = new URL(trimmed);
+                if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                    return parsed.href;
+                }
+            } catch (_) {}
+            return null;
+        },
+
+        sanitizeAssetUrl: function (rawUrl) {
+            if (typeof rawUrl !== 'string') return '';
+            var trimmed = rawUrl.trim();
+            if (!trimmed || trimmed.length > 2048 || /[\u0000-\u001F\u007F\s<>"'`\\]/.test(trimmed)) {
+                return '';
+            }
+            if (trimmed.indexOf('//') === 0) return '';
+            if (trimmed.charAt(0) === '/') {
+                if (trimmed.indexOf('..') !== -1) return '';
+                if (/^\/(?:public\/|assets\/)?[a-zA-Z0-9_\-\/]+\.(?:png|jpe?g|svg|webp|gif)$/i.test(trimmed)) {
+                    return trimmed;
+                }
+                return '';
+            }
+            var validHttp = this.sanitizeHttpUrl(trimmed);
+            return validHttp || '';
+        },
+
+        sanitizeCssColor: function (rawColor, fallback) {
+            if (typeof rawColor !== 'string') return fallback;
+            var trimmed = rawColor.trim();
+            if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+                return trimmed;
+            }
+            return fallback;
+        },
+
+        sanitizePosition: function (pos) {
+            var allowed = { 'bottom-right': true, 'bottom-left': true, 'top-right': true, 'top-left': true };
+            var val = typeof pos === 'string' ? pos.trim() : '';
+            return allowed[val] ? val : 'bottom-right';
+        },
+
+        sanitizeIconClass: function (iconClass, fallback) {
+            if (typeof iconClass !== 'string') return fallback;
+            var trimmed = iconClass.trim();
+            if (/^(?:fas|fab|far)\s+fa-[a-z0-9-]+(?:\s+fa-[a-z0-9-]+)*$/i.test(trimmed)) {
+                return trimmed;
+            }
+            return fallback;
+        },
+
+        sanitizeIntRange: function (val, min, max, fallback) {
+            var num = Number(val);
+            if (!isFinite(num) || Math.floor(num) !== num) return fallback;
+            if (num < min || num > max) return fallback;
+            return num;
+        },
+
+        sanitizeCssValue: function (val, fallback) {
+            if (typeof val !== 'string') return fallback;
+            var trimmed = val.trim();
+            if (!trimmed || trimmed.length > 200) return fallback;
+            if (/[\u0000-\u001F\u007F<>{};]|expression\s*\(|javascript\s*:|vbscript\s*:|@import|url\s*\(/i.test(trimmed)) {
+                return fallback;
+            }
+            return trimmed;
+        },
+
+        sanitizeCustomCss: function (css) {
+            if (typeof css !== 'string') return '';
+            if (!css.trim() || css.length > 10000) return '';
+            if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|[<>]|@import|expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:|data\s*:\s*(?:text\/|application\/|image\/svg)/i.test(css)) {
+                return '';
+            }
+            return css;
         },
 
         // Analytics and tracking
@@ -2380,36 +2562,57 @@
             return container;
         },
 
-        // Construir UI do calendário a partir dos slots retornados
+        // Construir UI do calendário a partir dos slots retornados (construção pura via DOM, sem innerHTML)
         _buildCalendarUI: function (container, slots, hash) {
             var self = this;
-            // Renderizar slots (máximo 5 dias para caber no widget)
-            var slotsToShow = slots.slice(0, 5);
-            var html = '';
+            var slotsToShow = Array.isArray(slots) ? slots.slice(0, 5) : [];
+            container.textContent = '';
 
             slotsToShow.forEach(function (day) {
-                html += '<div class="lm-cal-day">';
-                html += '<div class="lm-cal-day-header">📅 ' + self.escapeHtml(day.dayName) + ' — ' + self.formatCalDate(day.date) + '</div>';
-                html += '<div class="lm-cal-slots">';
+                var dayDiv = document.createElement('div');
+                dayDiv.className = 'lm-cal-day';
 
-                // Mostrar máximo 6 horários por dia
-                var timesToShow = day.times.slice(0, 6);
+                var dayHeader = document.createElement('div');
+                dayHeader.className = 'lm-cal-day-header';
+                var cleanDayName = self.sanitizeDisplayText(day && day.dayName, 60);
+                var cleanDateText = self.sanitizeDisplayText(self.formatCalDate(day && day.date), 40);
+                dayHeader.textContent = '📅 ' + cleanDayName + ' — ' + cleanDateText;
+                dayDiv.appendChild(dayHeader);
+
+                var slotsWrap = document.createElement('div');
+                slotsWrap.className = 'lm-cal-slots';
+
+                var rawTimes = (day && Array.isArray(day.times)) ? day.times : [];
+                var timesToShow = rawTimes.slice(0, 6);
                 timesToShow.forEach(function (time) {
-                    html += '<button class="lm-cal-slot" data-date="' + self.escapeHtml(day.date) + '" data-time="' + self.escapeHtml(time) + '" data-dayname="' + self.escapeHtml(day.dayName) + '">';
-                    html += time;
-                    html += '</button>';
+                    var cleanTime = self.sanitizeDisplayText(time, 40);
+                    var cleanRawDate = self.sanitizeDisplayText(day && day.date, 40);
+                    var btn = document.createElement('button');
+                    btn.className = 'lm-cal-slot';
+                    btn.setAttribute('data-date', cleanRawDate);
+                    btn.setAttribute('data-time', cleanTime);
+                    btn.setAttribute('data-dayname', cleanDayName);
+                    btn.textContent = cleanTime;
+                    slotsWrap.appendChild(btn);
                 });
 
-                if (day.times.length > 6) {
-                    html += '<span style="font-size:11px;color:#94a3b8;padding:4px;">+' + (day.times.length - 6) + ' mais</span>';
+                if (rawTimes.length > 6) {
+                    var moreSpan = document.createElement('span');
+                    moreSpan.style.cssText = 'font-size:11px;color:#94a3b8;padding:4px;';
+                    moreSpan.textContent = '+' + (rawTimes.length - 6) + ' mais';
+                    slotsWrap.appendChild(moreSpan);
                 }
 
-                html += '</div></div>';
+                dayDiv.appendChild(slotsWrap);
+                container.appendChild(dayDiv);
             });
 
-            html += '<button class="lm-cal-confirm" id="lm-cal-confirm-btn" disabled>Selecione um horário acima</button>';
-
-            container.innerHTML = html;
+            var confirmButton = document.createElement('button');
+            confirmButton.className = 'lm-cal-confirm';
+            confirmButton.id = 'lm-cal-confirm-btn';
+            confirmButton.disabled = true;
+            confirmButton.textContent = 'Selecione um horário acima';
+            container.appendChild(confirmButton);
 
             // Estado de seleção
             var selectedDate = null;
@@ -2501,7 +2704,19 @@
             })
             .then(function (data) {
                 if (data.success) {
-                    container.innerHTML = '<div class="lm-cal-success">✅ Agendamento confirmado!<br>📅 ' + self.escapeHtml(dayName) + ' às ' + self.escapeHtml(time) + '<br><br><span style="font-size:12px;color:#64748b;">Nossa equipe entrará em contato para confirmar.</span></div>';
+                    container.textContent = '';
+                    var successBox = document.createElement('div');
+                    successBox.className = 'lm-cal-success';
+                    successBox.appendChild(document.createTextNode('✅ Agendamento confirmado!'));
+                    successBox.appendChild(document.createElement('br'));
+                    successBox.appendChild(document.createTextNode('📅 ' + self.sanitizeDisplayText(dayName, 60) + ' às ' + self.sanitizeDisplayText(time, 40)));
+                    successBox.appendChild(document.createElement('br'));
+                    successBox.appendChild(document.createElement('br'));
+                    var noteSpan = document.createElement('span');
+                    noteSpan.style.cssText = 'font-size:12px;color:#64748b;';
+                    noteSpan.textContent = 'Nossa equipe entrará em contato para confirmar.';
+                    successBox.appendChild(noteSpan);
+                    container.appendChild(successBox);
                     self.trackEvent('calendar_booked', { date: date, time: time });
                     self.scrollToBottom();
                 } else {
