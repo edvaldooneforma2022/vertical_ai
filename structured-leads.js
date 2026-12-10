@@ -2,8 +2,7 @@
 // Módulo para captura estruturada de leads com validação e exportação
 
 const { db, DatabaseHelpers } = require('./database');
-const fs = require('fs').promises;
-const path = require('path');
+const { isSafeResourceIdentifier, sanitizeContentDispositionSegment } = require('./lib/chatbot-ownership');
 
 class StructuredLeadsManager {
     constructor() {
@@ -272,6 +271,7 @@ class StructuredLeadsManager {
     // Buscar leads por chatbot
     async getLeads(chatbotId, filters = {}) {
         try {
+            await this.ensureInitialized();
             let query = `SELECT * FROM structured_leads WHERE chatbot_id = ?`;
             const params = [chatbotId];
 
@@ -319,14 +319,31 @@ class StructuredLeadsManager {
         }
     }
 
-    // Exportar leads para CSV
+    // Exportar leads para CSV (em memória, sem escrita temporária ou exposição de filepath)
     async exportToCSV(chatbotId, filters = {}) {
+        if (!isSafeResourceIdentifier(String(chatbotId || ''))) {
+            return {
+                success: false,
+                invalidId: true,
+                error: 'Identificador de chatbot inválido para exportação CSV'
+            };
+        }
+
         try {
             const result = await this.getLeads(chatbotId, filters);
 
-            if (!result.success || result.leads.length === 0) {
+            if (!result || !result.success) {
                 return {
                     success: false,
+                    error: (result && result.error) || 'Erro ao consultar leads para exportar'
+                };
+            }
+
+            if (!Array.isArray(result.leads) || result.leads.length === 0) {
+                return {
+                    success: false,
+                    empty: true,
+                    count: 0,
                     error: 'Nenhum lead encontrado para exportar'
                 };
             }
@@ -339,6 +356,16 @@ class StructuredLeadsManager {
                 'Origem URL', 'UTM Source', 'UTM Medium', 'UTM Campaign',
                 'Data de Criação', 'Notas'
             ];
+
+            const escapeCsvCell = (cell) => {
+                let normalized = String(cell ?? '')
+                    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+                    .replace(/[\r\n]+/g, ' ');
+                if (/^[\s\t\uFEFF]*[=+\-@]/.test(normalized) || normalized.startsWith('\t')) {
+                    normalized = `'${normalized}`;
+                }
+                return `"${normalized.replace(/"/g, '""')}"`;
+            };
 
             // Linhas CSV
             const rows = result.leads.map(lead => [
@@ -364,24 +391,21 @@ class StructuredLeadsManager {
                 lead.notes || ''
             ]);
 
-            // Gerar CSV
+            // Gerar CSV em memória
             const csvContent = [
-                headers.join(','),
-                ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
+                headers.map(escapeCsvCell).join(','),
+                ...rows.map(row => row.map(escapeCsvCell).join(','))
             ].join('\n');
 
-            // Salvar arquivo
-            const filename = `leads_${chatbotId}_${Date.now()}.csv`;
-            const filepath = path.join('/tmp', filename);
+            const safeSegment = sanitizeContentDispositionSegment(chatbotId, 'leads');
+            const filename = `leads_${safeSegment}_${Date.now()}.csv`;
 
-            await fs.writeFile(filepath, csvContent, 'utf8');
-
-            console.log(`✅ CSV exportado: ${filename}`);
+            console.log(`✅ CSV exportado: ${filename} (${result.leads.length} leads)`);
 
             return {
                 success: true,
+                csv: csvContent,
                 filename: filename,
-                filepath: filepath,
                 count: result.leads.length
             };
         } catch (error) {
@@ -431,6 +455,7 @@ class StructuredLeadsManager {
     // Obter estatísticas de leads
     async getStats(chatbotId) {
         try {
+            await this.ensureInitialized();
             const query = `
                 SELECT 
                     COUNT(*) as total,

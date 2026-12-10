@@ -13,6 +13,18 @@ const {
 } = require('./cache');
 const { adminAuth } = require('./admin-routes');
 const { redactSensitiveErrorMessage } = require('./lib/cache-credential-crypto');
+const { verifyCredentialAndTenantInDb } = require('./api-key-manager');
+const {
+    resolveCanonicalChatbotOwnership,
+    createCanonicalChatbotOwnershipMiddleware,
+    resolveBillingApiKeyForOwner,
+    createStrictDbQueryAdapter,
+    mapCredentialFailure,
+    isSafeResourceIdentifier,
+    isRecordActive,
+    validateCheckoutReturnUrl,
+    UUID_RE
+} = require('./lib/chatbot-ownership');
 const { webhookManager, WebhookEvents } = require('./webhooks');
 const { billingManager, PLANS } = require('./billing');
 const { analyticsManager } = require('./analytics');
@@ -614,6 +626,21 @@ installWebhookSsrfGuard(webhookManager);
  */
 function setupRoutes(app) {
     installWebhookSsrfGuard(webhookManager);
+
+    // ✅ P3.2-A: Middleware canônico de posse multi-tenant para mutações de Knowledge Base
+    const requireKbWriteOwnership = createCanonicalChatbotOwnershipMiddleware({
+        getDatabaseHelpers: () => DatabaseHelpers,
+        paramName: 'chatbotId'
+    });
+
+    const ALLOWED_SUBSCRIPTION_PLAN_IDS = new Set([
+        'free',
+        'starter',
+        'pro',
+        'business',
+        'professional',
+        'enterprise'
+    ]);
 
     async function validateWebhookChatbotOwnership(req, res, chatbotId) {
         if (!chatbotId || typeof chatbotId !== 'string' || !chatbotId.trim() || chatbotId !== chatbotId.trim() || chatbotId.length > 128) {
@@ -1349,14 +1376,43 @@ function setupRoutes(app) {
 
     /**
      * GET /api/subscription/:userId
-     * Obter assinatura de um usuário
+     * Obter assinatura do usuário autenticado (propriedade canônica verificada)
      */
     app.get('/api/subscription/:userId', async (req, res) => {
         try {
             const { userId } = req.params;
-            const subscription = await billingManager.getSubscription(userId);
-            const usage = billingManager.getUsage(userId);
-            const limits = await billingManager.getRemainingLimits(userId);
+            const ownership = await resolveCanonicalChatbotOwnership({
+                req,
+                candidateId: userId,
+                DatabaseHelpers,
+                allowResourceIds: false
+            });
+            if (!ownership.authorized) {
+                return res.status(ownership.status).json({
+                    success: false,
+                    error: ownership.error
+                });
+            }
+
+            if (!billingManager || typeof billingManager.getSubscription !== 'function') {
+                return res.status(503).json({
+                    success: false,
+                    error: 'Serviço de billing indisponível'
+                });
+            }
+
+            const billingResolution = await resolveBillingApiKeyForOwner(ownership, DatabaseHelpers);
+            if (!billingResolution || !billingResolution.ok) {
+                return res.status(billingResolution?.status || 422).json({
+                    success: false,
+                    error: billingResolution?.error || 'Credencial de faturamento indisponível'
+                });
+            }
+
+            const billingKey = billingResolution.apiKey;
+            const subscription = await billingManager.getSubscription(billingKey);
+            const usage = await billingManager.getUsage(billingKey);
+            const limits = await billingManager.getRemainingLimits(billingKey);
 
             res.json({
                 success: true,
@@ -1375,21 +1431,100 @@ function setupRoutes(app) {
 
     /**
      * POST /api/subscription/:userId/upgrade
-     * Fazer upgrade de plano
+     * Fazer upgrade administrativo de plano (requer adminAuth / ADMIN_SECRET_KEY)
      */
-    app.post('/api/subscription/:userId/upgrade', async (req, res) => {
+    app.post('/api/subscription/:userId/upgrade', adminAuth, async (req, res) => {
         try {
             const { userId } = req.params;
-            const { planId } = req.body;
+            const { planId } = req.body || {};
 
-            if (!planId) {
+            if (!isSafeResourceIdentifier(userId)) {
                 return res.status(400).json({
                     success: false,
-                    error: 'planId é obrigatório'
+                    error: 'Identificador de usuário inválido'
                 });
             }
 
-            const subscription = await billingManager.upgradePlan(userId, planId);
+            if (!planId || typeof planId !== 'string' || !ALLOWED_SUBSCRIPTION_PLAN_IDS.has(planId.trim())) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'planId inválido ou não suportado'
+                });
+            }
+
+            if (!billingManager || typeof billingManager.upgradePlan !== 'function') {
+                return res.status(503).json({
+                    success: false,
+                    error: 'Serviço de billing indisponível'
+                });
+            }
+
+            const dbAdapter = createStrictDbQueryAdapter(DatabaseHelpers);
+            if (!dbAdapter) {
+                return res.status(503).json({
+                    success: false,
+                    error: 'Serviço de banco de dados indisponível para validar tenant alvo'
+                });
+            }
+
+            let targetScope = null;
+            try {
+                const credRes = await verifyCredentialAndTenantInDb(dbAdapter, userId, { updateLastUsed: false });
+                if (credRes.reasonCode !== 'KEY_NOT_FOUND') {
+                    if (!credRes.valid) {
+                        const mapped = mapCredentialFailure(credRes, false);
+                        return res.status(mapped.status).json({
+                            success: false,
+                            error: mapped.error
+                        });
+                    }
+                    targetScope = {
+                        ownerTenantId: String(credRes.tenantId).trim(),
+                        ownerApiKey: credRes.keyValue || userId
+                    };
+                } else if (UUID_RE.test(userId)) {
+                    const tenantRowRes = await dbAdapter.query(
+                        'SELECT id, status FROM tenants WHERE id = ? LIMIT 1',
+                        [userId]
+                    );
+                    const tenantRecord = tenantRowRes.rows[0] || null;
+                    if (tenantRecord) {
+                        if (!isRecordActive(tenantRecord, 'tenants')) {
+                            return res.status(403).json({
+                                success: false,
+                                error: 'Tenant alvo suspenso ou inativo'
+                            });
+                        }
+                        targetScope = {
+                            ownerTenantId: String(tenantRecord.id).trim(),
+                            ownerApiKey: null
+                        };
+                    }
+                }
+            } catch (dbErr) {
+                console.error('❌ [SUBSCRIPTION-UPGRADE] Erro ao validar tenant alvo no banco:', dbErr?.message || dbErr);
+                return res.status(503).json({
+                    success: false,
+                    error: 'Erro ao validar tenant alvo no banco de dados'
+                });
+            }
+
+            if (!targetScope) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'Tenant ou API Key alvo não encontrado'
+                });
+            }
+
+            const billingResolution = await resolveBillingApiKeyForOwner(targetScope, DatabaseHelpers);
+            if (!billingResolution || !billingResolution.ok) {
+                return res.status(billingResolution?.status || 422).json({
+                    success: false,
+                    error: billingResolution?.error || 'Nenhuma API Key ativa vinculada ao tenant para upgrade'
+                });
+            }
+
+            const subscription = await billingManager.upgradePlan(billingResolution.apiKey, planId.trim());
 
             res.json({
                 success: true,
@@ -1406,12 +1541,25 @@ function setupRoutes(app) {
 
     /**
      * POST /api/subscription/:userId/checkout
-     * Criar sessão de checkout
+     * Criar sessão de checkout (somente próprio tenant e origens de retorno permitidas)
      */
     app.post('/api/subscription/:userId/checkout', async (req, res) => {
         try {
             const { userId } = req.params;
-            const { planId, successUrl, cancelUrl } = req.body;
+            const { planId, successUrl, cancelUrl } = req.body || {};
+
+            const ownership = await resolveCanonicalChatbotOwnership({
+                req,
+                candidateId: userId,
+                DatabaseHelpers,
+                allowResourceIds: false
+            });
+            if (!ownership.authorized) {
+                return res.status(ownership.status).json({
+                    success: false,
+                    error: ownership.error
+                });
+            }
 
             if (!planId || !successUrl || !cancelUrl) {
                 return res.status(400).json({
@@ -1420,11 +1568,49 @@ function setupRoutes(app) {
                 });
             }
 
+            if (typeof planId !== 'string' || !ALLOWED_SUBSCRIPTION_PLAN_IDS.has(planId.trim()) || planId.trim() === 'free') {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Plano inválido para checkout'
+                });
+            }
+
+            const successCheck = validateCheckoutReturnUrl(successUrl);
+            if (!successCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    error: `successUrl inválida: ${successCheck.error}`
+                });
+            }
+
+            const cancelCheck = validateCheckoutReturnUrl(cancelUrl);
+            if (!cancelCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    error: `cancelUrl inválida: ${cancelCheck.error}`
+                });
+            }
+
+            if (!billingManager || typeof billingManager.createCheckoutSession !== 'function' || !billingManager.stripeEnabled) {
+                return res.status(503).json({
+                    success: false,
+                    error: 'Serviço de checkout indisponível'
+                });
+            }
+
+            const billingResolution = await resolveBillingApiKeyForOwner(ownership, DatabaseHelpers);
+            if (!billingResolution || !billingResolution.ok) {
+                return res.status(billingResolution?.status || 422).json({
+                    success: false,
+                    error: billingResolution?.error || 'Nenhuma API Key ativa vinculada ao tenant para checkout'
+                });
+            }
+
             const session = await billingManager.createCheckoutSession(
-                userId,
-                planId,
-                successUrl,
-                cancelUrl
+                billingResolution.apiKey,
+                planId.trim(),
+                successCheck.url,
+                cancelCheck.url
             );
 
             res.json({
@@ -1527,7 +1713,7 @@ function setupRoutes(app) {
      * POST /api/knowledge/:chatbotId/faq
      * Adicionar FAQ
      */
-    app.post('/api/knowledge/:chatbotId/faq', (req, res) => {
+    app.post('/api/knowledge/:chatbotId/faq', requireKbWriteOwnership, (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { question, answer, category } = req.body;
@@ -1558,7 +1744,7 @@ function setupRoutes(app) {
      * POST /api/knowledge/:chatbotId/faqs/bulk
      * Adicionar múltiplas FAQs
      */
-    app.post('/api/knowledge/:chatbotId/faqs/bulk', (req, res) => {
+    app.post('/api/knowledge/:chatbotId/faqs/bulk', requireKbWriteOwnership, (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { faqs } = req.body;
@@ -1590,7 +1776,7 @@ function setupRoutes(app) {
      * POST /api/knowledge/:chatbotId/document
      * Adicionar documento
      */
-    app.post('/api/knowledge/:chatbotId/document', (req, res) => {
+    app.post('/api/knowledge/:chatbotId/document', requireKbWriteOwnership, (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { title, content, metadata } = req.body;
@@ -1678,7 +1864,7 @@ function setupRoutes(app) {
      * DELETE /api/knowledge/:chatbotId/:entryType/:entryId
      * Remover entrada da base de conhecimento
      */
-    app.delete('/api/knowledge/:chatbotId/:entryType/:entryId', (req, res) => {
+    app.delete('/api/knowledge/:chatbotId/:entryType/:entryId', requireKbWriteOwnership, (req, res) => {
         try {
             const { chatbotId, entryType, entryId } = req.params;
             const removed = knowledgeBaseManager.removeEntry(chatbotId, entryId, entryType);

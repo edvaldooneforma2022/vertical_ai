@@ -17,6 +17,209 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
+function isV2ApiKey(rawKey) {
+    return typeof rawKey === 'string' && (rawKey.startsWith('lm_live_') || rawKey.startsWith('lm_test_'));
+}
+
+/**
+ * Verificar credencial V1 (api_keys) ou V2 (api_keys_v2) diretamente no banco.
+ * Lança exceção em falhas de banco para permitir tratamento fail-closed pelos chamadores.
+ */
+async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {}) {
+    if (!db || typeof db.query !== 'function') {
+        throw new Error('Adapter de banco de dados indisponível');
+    }
+    if (typeof rawKey !== 'string' || !rawKey) {
+        return { valid: false, reason: 'Key não fornecida', reasonCode: 'KEY_NOT_FOUND' };
+    }
+
+    const isV2 = isV2ApiKey(rawKey);
+    if (isV2) {
+        const prefix = rawKey.substring(0, 12);
+        const result = await db.query(
+            `SELECT * FROM api_keys_v2 WHERE key_prefix = $1`,
+            [prefix]
+        );
+        const rows = (result && result.rows) || [];
+
+        if (rows.length === 0) {
+            return { valid: false, reason: 'Key não encontrada', reasonCode: 'KEY_NOT_FOUND', isV2: true };
+        }
+
+        for (const row of rows) {
+            const matches = await bcrypt.compare(rawKey, row.key_hash);
+            if (matches) {
+                if (row.status !== 'active') {
+                    console.log(`🚫 [SECURITY] Key V2 BLOQUEADA (status=${row.status}): tenant=${row.tenant_id}`);
+                    return {
+                        valid: false,
+                        reason: 'Key revogada ou inativa',
+                        reasonCode: 'KEY_REVOKED',
+                        tenantId: row.tenant_id,
+                        keyId: row.id,
+                        isV2: true
+                    };
+                }
+                if (row.expires_at != null) {
+                    const expiresAtMs = new Date(row.expires_at).getTime();
+                    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
+                        return {
+                            valid: false,
+                            reason: 'Key expirada ou com expiração inválida',
+                            reasonCode: 'KEY_EXPIRED',
+                            tenantId: row.tenant_id,
+                            keyId: row.id,
+                            expiresAt: row.expires_at,
+                            isV2: true
+                        };
+                    }
+                }
+
+                if (updateLastUsed) {
+                    Promise.resolve()
+                        .then(() => db.query(
+                            `UPDATE api_keys_v2 SET last_used_at = CURRENT_TIMESTAMP, usage_count = usage_count + 1 WHERE id = $1`,
+                            [row.id]
+                        ))
+                        .catch(() => { });
+                }
+
+                return {
+                    valid: true,
+                    keyId: row.id,
+                    tenantId: row.tenant_id,
+                    expiresAt: row.expires_at || null,
+                    scopes: typeof row.scopes === 'string' ? JSON.parse(row.scopes) : row.scopes,
+                    allowedIps: typeof row.allowed_ips === 'string' ? JSON.parse(row.allowed_ips) : row.allowed_ips,
+                    allowedDomains: typeof row.allowed_domains === 'string' ? JSON.parse(row.allowed_domains) : row.allowed_domains,
+                    isV2: true
+                };
+            }
+        }
+        return { valid: false, reason: 'Key inválida', reasonCode: 'KEY_NOT_FOUND', isV2: true };
+    }
+
+    // --- LÓGICA LEGADO V1 (Sistema Antigo) ---
+    let result = await db.query(
+        `SELECT * FROM api_keys WHERE key_value = $1`,
+        [rawKey]
+    );
+
+    if (!result || !result.rows || result.rows.length === 0) {
+        const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+        result = await db.query(
+            `SELECT * FROM api_keys WHERE key_hash = $1`,
+            [keyHash]
+        );
+    }
+
+    const rows = (result && result.rows) || [];
+    if (rows.length === 0) {
+        return { valid: false, reason: 'Key legada não encontrada', reasonCode: 'KEY_NOT_FOUND', isLegacy: true };
+    }
+    const row = rows[0];
+
+    if (!row.active) {
+        console.log(`🚫 [SECURITY] Key LEGADA BLOQUEADA (active=false): tenant=${row.tenant_id}, key_id=${row.id}`);
+        return {
+            valid: false,
+            reason: 'Key legada revogada',
+            reasonCode: 'KEY_REVOKED',
+            tenantId: row.tenant_id,
+            keyId: `legacy_${row.id}`,
+            keyValue: row.key_value || rawKey,
+            isLegacy: true
+        };
+    }
+
+    return {
+        valid: true,
+        keyId: `legacy_${row.id}`,
+        tenantId: row.tenant_id,
+        keyValue: row.key_value || rawKey,
+        scopes: ['*'],
+        allowedIps: [],
+        allowedDomains: [],
+        isLegacy: true
+    };
+}
+
+/**
+ * Confirmar existência e status ativo do tenant na tabela tenants.
+ * Lança exceção em falhas de banco para tratamento fail-closed.
+ */
+async function verifyTenantStatus(db, tenantId) {
+    if (!db || typeof db.query !== 'function') {
+        throw new Error('Adapter de banco de dados indisponível');
+    }
+    if (!tenantId) {
+        return { valid: false, reason: 'Tenant não informado', reasonCode: 'TENANT_NOT_FOUND' };
+    }
+
+    const tenantCheck = await db.query(
+        `SELECT name, plan, status FROM tenants WHERE id = $1`,
+        [tenantId]
+    );
+    const rows = (tenantCheck && tenantCheck.rows) || [];
+
+    if (rows.length === 0) {
+        console.log(`🚫 [SECURITY] Tenant NÃO ENCONTRADO: ${tenantId}`);
+        return { valid: false, reason: 'Tenant não encontrado', reasonCode: 'TENANT_NOT_FOUND' };
+    }
+
+    const tenant = rows[0];
+    if (tenant.status !== 'active') {
+        console.log(`🚫 [SECURITY] Tenant SUSPENSO: ${tenantId}, status=${tenant.status}`);
+        return { valid: false, reason: 'Tenant suspenso ou inativo', reasonCode: 'TENANT_SUSPENDED', tenantStatus: tenant.status };
+    }
+
+    return {
+        valid: true,
+        tenantId,
+        tenantStatus: tenant.status,
+        tenantName: tenant.name,
+        tenantPlan: tenant.plan || 'basic'
+    };
+}
+
+/**
+ * Validação canônica completa (sem cache) de credencial V1/V2 + status ativo do tenant.
+ * Usada pela camada de autorização para provar autoidentidade e vínculo em banco.
+ */
+async function verifyCredentialAndTenantInDb(db, rawKey, { updateLastUsed = false } = {}) {
+    const keyResult = await verifyApiKeyCredential(db, rawKey, { updateLastUsed });
+    if (!keyResult.valid) {
+        return keyResult;
+    }
+
+    const tenantResult = await verifyTenantStatus(db, keyResult.tenantId);
+    if (!tenantResult.valid) {
+        return {
+            ...tenantResult,
+            keyId: keyResult.keyId,
+            keyValue: keyResult.keyValue,
+            isLegacy: keyResult.isLegacy || false,
+            isV2: keyResult.isV2 || false
+        };
+    }
+
+    return {
+        valid: true,
+        keyId: keyResult.keyId,
+        keyValue: keyResult.keyValue,
+        tenantId: keyResult.tenantId,
+        tenantStatus: tenantResult.tenantStatus,
+        tenantName: tenantResult.tenantName,
+        tenantPlan: tenantResult.tenantPlan,
+        expiresAt: keyResult.expiresAt || null,
+        scopes: keyResult.scopes,
+        allowedIps: keyResult.allowedIps || [],
+        allowedDomains: keyResult.allowedDomains || [],
+        isLegacy: keyResult.isLegacy || false,
+        isV2: keyResult.isV2 || false
+    };
+}
+
 class ApiKeyManager {
     constructor(db, usePostgres) {
         this.db = db;
@@ -112,7 +315,7 @@ class ApiKeyManager {
             return cached;
         }
 
-        const isV2 = rawKey.startsWith('lm_live_') || rawKey.startsWith('lm_test_');
+        const isV2 = isV2ApiKey(rawKey);
 
         let keyResult;
 
@@ -146,21 +349,13 @@ class ApiKeyManager {
 
         // [FASE 2C.1] SEMPRE verificar tenant em tempo real — não cacheado
         try {
-            const tenantCheck = await this.db.query(
-                `SELECT name, plan, status FROM tenants WHERE id = $1`,
-                [keyResult.tenantId]
-            );
-
-            if (tenantCheck.rows.length === 0) {
-                console.log(`🚫 [SECURITY] Tenant NÃO ENCONTRADO: ${keyResult.tenantId}`);
-                return { valid: false, reason: 'Tenant não encontrado', reasonCode: 'TENANT_NOT_FOUND' };
-            }
-
-            const tenant = tenantCheck.rows[0];
-
-            if (tenant.status !== 'active') {
-                console.log(`🚫 [SECURITY] Tenant SUSPENSO: ${keyResult.tenantId}, status=${tenant.status}`);
-                return { valid: false, reason: 'Tenant suspenso ou inativo', reasonCode: 'TENANT_SUSPENDED' };
+            const tenantRes = await verifyTenantStatus(this.db, keyResult.tenantId);
+            if (!tenantRes.valid) {
+                return {
+                    valid: false,
+                    reason: tenantRes.reason,
+                    reasonCode: tenantRes.reasonCode
+                };
             }
 
             // Retornar resultado completo com dados canônicos atuais do tenant
@@ -168,9 +363,9 @@ class ApiKeyManager {
                 valid: true,
                 keyId: keyResult.keyId,
                 tenantId: keyResult.tenantId,
-                tenantStatus: tenant.status,
-                tenantName: tenant.name,
-                tenantPlan: tenant.plan || 'basic',
+                tenantStatus: tenantRes.tenantStatus,
+                tenantName: tenantRes.tenantName,
+                tenantPlan: tenantRes.tenantPlan,
                 scopes: keyResult.scopes,
                 allowedIps: keyResult.allowedIps || [],
                 allowedDomains: keyResult.allowedDomains || [],
@@ -192,84 +387,7 @@ class ApiKeyManager {
      * @returns {object} Resultado da validação da credencial
      */
     async _validateCredential(rawKey, isV2) {
-        if (isV2) {
-            // --- LÓGICA V2 (Sistema Novo) ---
-            const prefix = rawKey.substring(0, 12);
-            const result = await this.db.query(
-                `SELECT * FROM api_keys_v2 WHERE key_prefix = $1`,
-                [prefix]
-            );
-
-            if (result.rows.length === 0) return { valid: false, reason: 'Key não encontrada', reasonCode: 'KEY_NOT_FOUND' };
-
-            for (const row of result.rows) {
-                const matches = await bcrypt.compare(rawKey, row.key_hash);
-                if (matches) {
-                    if (row.status !== 'active') {
-                        console.log(`🚫 [SECURITY] Key V2 BLOQUEADA (status=${row.status}): tenant=${row.tenant_id}`);
-                        return { valid: false, reason: 'Key revogada ou inativa', reasonCode: 'KEY_REVOKED' };
-                    }
-                    // Verificação fail-closed de expiração
-                    if (row.expires_at != null) {
-                        const expiresAtMs = new Date(row.expires_at).getTime();
-                        if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
-                            return { valid: false, reason: 'Key expirada ou com expiração inválida', reasonCode: 'KEY_EXPIRED' };
-                        }
-                    }
-
-                    // Atualizar uso (fire-and-forget)
-                    this.db.query(
-                        `UPDATE api_keys_v2 SET last_used_at = CURRENT_TIMESTAMP, usage_count = usage_count + 1 WHERE id = $1`,
-                        [row.id]
-                    ).catch(() => { });
-
-                    return {
-                        valid: true,
-                        keyId: row.id,
-                        tenantId: row.tenant_id,
-                        expiresAt: row.expires_at || null,
-                        scopes: typeof row.scopes === 'string' ? JSON.parse(row.scopes) : row.scopes,
-                        allowedIps: typeof row.allowed_ips === 'string' ? JSON.parse(row.allowed_ips) : row.allowed_ips,
-                        allowedDomains: typeof row.allowed_domains === 'string' ? JSON.parse(row.allowed_domains) : row.allowed_domains
-                    };
-                }
-            }
-            return { valid: false, reason: 'Key inválida', reasonCode: 'KEY_NOT_FOUND' };
-        } else {
-            // --- LÓGICA LEGADO V1 (Sistema Antigo) ---
-            // Busca 1: Por key_value (plaintext)
-            let result = await this.db.query(
-                `SELECT * FROM api_keys WHERE key_value = $1`,
-                [rawKey]
-            );
-
-            // Busca 2: Se não encontrou por plaintext, buscar por key_hash (SHA-256)
-            if (result.rows.length === 0) {
-                const keyHash = require('crypto').createHash('sha256').update(rawKey).digest('hex');
-                result = await this.db.query(
-                    `SELECT * FROM api_keys WHERE key_hash = $1`,
-                    [keyHash]
-                );
-            }
-
-            if (result.rows.length === 0) return { valid: false, reason: 'Key legada não encontrada', reasonCode: 'KEY_NOT_FOUND' };
-            const row = result.rows[0];
-
-            if (!row.active) {
-                console.log(`🚫 [SECURITY] Key LEGADA BLOQUEADA (active=false): tenant=${row.tenant_id}, key_id=${row.id}`);
-                return { valid: false, reason: 'Key legada revogada', reasonCode: 'KEY_REVOKED' };
-            }
-
-            return {
-                valid: true,
-                keyId: `legacy_${row.id}`,
-                tenantId: row.tenant_id,
-                scopes: ['*'],
-                allowedIps: [],
-                allowedDomains: [],
-                isLegacy: true
-            };
-        }
+        return verifyApiKeyCredential(this.db, rawKey, { updateLastUsed: true });
     }
 
     /**
@@ -460,4 +578,11 @@ function getApiKeyManager() {
     return _instance;
 }
 
-module.exports = { ApiKeyManager, getApiKeyManager };
+module.exports = {
+    ApiKeyManager,
+    getApiKeyManager,
+    isV2ApiKey,
+    verifyApiKeyCredential,
+    verifyTenantStatus,
+    verifyCredentialAndTenantInDb
+};

@@ -234,6 +234,11 @@ const {
     getCacheEncryptionKeyStatus,
     redactSensitiveErrorMessage
 } = require('./lib/cache-credential-crypto');
+const {
+    resolveCanonicalChatbotOwnership,
+    createCanonicalChatbotOwnershipMiddleware,
+    sanitizeContentDispositionSegment
+} = require('./lib/chatbot-ownership');
 // SAFE PATCH - SCHED-005: Módulo de agendamento com calendário real
 let schedulingManager = null;
 try {
@@ -4184,7 +4189,7 @@ async function requireApiKey(req, res, next) {
         canonicalPublicPath === '/index_app.html' ||
         canonicalPublicPath === '/crm.html';
 
-    if (publicPaths.includes(req.path) || (req.path.startsWith("/public/") && !isProtectedPrivateShell) || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats") {
+    if (publicPaths.includes(req.path) || (req.path.startsWith("/public/") && !isProtectedPrivateShell) || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats" || (req.method === 'POST' && /^\/api\/subscription\/[^/]+\/upgrade$/.test(normalizedPath))) {
         return next();
     }
 
@@ -13431,12 +13436,32 @@ try {
         }
     });
 
-    app.post('/api/leads/structured', requireApiKeyV3, ...[billingMiddleware].filter(Boolean), async (req, res) => {
-        try {
-            const { chatbotId, leadData, metadata } = req.body;
-            const lead = await structuredLeadsManager.saveLead(chatbotId, leadData, metadata);
+    // ✅ P3.2-A: Middleware canônico de posse multi-tenant para Leads Estruturados
+    const requireLeadsChatbotOwnership = createCanonicalChatbotOwnershipMiddleware({
+        getDatabaseHelpers: () => DatabaseHelpers,
+        paramName: 'chatbotId'
+    });
+    const requireLeadsBodyOwnership = createCanonicalChatbotOwnershipMiddleware({
+        getDatabaseHelpers: () => DatabaseHelpers,
+        paramName: 'chatbotId',
+        fromBody: true
+    });
 
-            // Enviar notificações
+    app.post('/api/leads/structured', requireApiKeyV3, requireLeadsBodyOwnership, ...[billingMiddleware].filter(Boolean), async (req, res) => {
+        try {
+            const { chatbotId, leadData, metadata } = req.body || {};
+
+            const lead = await structuredLeadsManager.saveLead(chatbotId, leadData, metadata);
+            if (!lead || !lead.success) {
+                const status = (lead && lead.errors) ? 400 : 500;
+                return res.status(status).json({
+                    success: false,
+                    error: (lead && lead.error) || 'Dados de lead inválidos',
+                    ...(lead && lead.errors ? { errors: lead.errors } : {})
+                });
+            }
+
+            // Enviar notificações apenas após validação de posse e persistência bem-sucedida
             if (process.env.GMAIL_USER) {
                 await gmailManager.sendLeadNotification(lead);
             }
@@ -13451,7 +13476,7 @@ try {
         }
     });
 
-    app.get('/api/leads/structured/:chatbotId', requireApiKeyV3, validateChatbotOwnership, async (req, res) => {
+    app.get('/api/leads/structured/:chatbotId', requireApiKeyV3, requireLeadsChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { status, limit, offset } = req.query;
@@ -13463,20 +13488,41 @@ try {
         }
     });
 
-    app.get('/api/leads/export/:chatbotId', requireApiKeyV3, validateChatbotOwnership, async (req, res) => {
+    app.get('/api/leads/export/:chatbotId', requireApiKeyV3, requireLeadsChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const csv = await structuredLeadsManager.exportToCSV(chatbotId);
-            res.setHeader('Content-Type', 'text/csv');
-            res.setHeader('Content-Disposition', 'attachment; filename="leads-' + chatbotId + '.csv"');
-            res.send(csv);
+            const exportResult = await structuredLeadsManager.exportToCSV(chatbotId);
+
+            if (!exportResult || !exportResult.success) {
+                if (exportResult && exportResult.invalidId) {
+                    return res.status(400).json({
+                        success: false,
+                        error: exportResult.error || 'Identificador de chatbot inválido'
+                    });
+                }
+                if (exportResult && exportResult.empty) {
+                    return res.status(404).json({
+                        success: false,
+                        error: exportResult.error || 'Nenhum lead encontrado para exportar'
+                    });
+                }
+                return res.status(500).json({
+                    success: false,
+                    error: (exportResult && exportResult.error) || 'Erro ao exportar leads'
+                });
+            }
+
+            const safeFilenameSegment = sanitizeContentDispositionSegment(chatbotId, 'leads');
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', 'attachment; filename="leads-' + safeFilenameSegment + '.csv"');
+            return res.status(200).send(exportResult.csv);
         } catch (error) {
             logger.error('Erro ao exportar leads:', error);
             res.status(500).json({ success: false, error: error.message });
         }
     });
 
-    app.get('/api/leads/stats/:chatbotId', requireApiKeyV3, validateChatbotOwnership, async (req, res) => {
+    app.get('/api/leads/stats/:chatbotId', requireApiKeyV3, requireLeadsChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
             const stats = await structuredLeadsManager.getStats(chatbotId);

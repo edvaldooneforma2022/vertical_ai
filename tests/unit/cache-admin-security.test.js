@@ -40,7 +40,8 @@ jest.mock('../../analytics', () => ({
 
 jest.mock('../../webhooks', () => ({
     webhookManager: {
-        getStats: jest.fn().mockReturnValue({})
+        getStats: jest.fn().mockReturnValue({}),
+        registerWebhook: jest.fn()
     },
     WebhookEvents: {}
 }));

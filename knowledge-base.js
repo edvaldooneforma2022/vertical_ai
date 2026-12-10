@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { assertSafeContainedPath } = require('./lib/chatbot-ownership');
 
 class KnowledgeBaseManager {
     constructor() {
@@ -139,9 +140,50 @@ class KnowledgeBaseManager {
     }
 
     /**
+     * Validar e conter caminho de arquivo JSON da base de conhecimento em this.dataPath
+     */
+    _resolveSafeKbFilePath(chatbotId) {
+        if (typeof chatbotId !== 'string' || !chatbotId.trim()) {
+            throw new Error('Identificador de chatbot inválido para base de conhecimento');
+        }
+        return assertSafeContainedPath(this.dataPath, `${chatbotId}.json`);
+    }
+
+    _readKbFileSafely(chatbotId) {
+        const filepath = this._resolveSafeKbFilePath(chatbotId);
+        const noFollow = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+        const fd = fs.openSync(filepath, fs.constants.O_RDONLY | noFollow);
+        try {
+            return fs.readFileSync(fd, 'utf8');
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    _writeKbFileSafely(chatbotId, serializedJson) {
+        this.ensureDataDirectory();
+        const filepath = this._resolveSafeKbFilePath(chatbotId);
+        const noFollow = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+        const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | noFollow;
+        const fd = fs.openSync(filepath, flags, 0o600);
+        try {
+            fs.writeFileSync(fd, serializedJson, 'utf8');
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /**
      * Recarregar base de conhecimento (PostgreSQL → filesystem → memória)
      */
     reloadKnowledgeBase(chatbotId) {
+        try {
+            this._resolveSafeKbFilePath(chatbotId);
+        } catch (err) {
+            console.warn('📚 [Knowledge] Caminho rejeitado no reloadKnowledgeBase:', err.message);
+            return null;
+        }
+
         // Prioridade 1: Tentar PostgreSQL (síncrono via cache — async no background)
         // Para manter compatibilidade com código síncrono existente, 
         // fazemos o load async em background e retornamos o cache
@@ -157,16 +199,16 @@ class KnowledgeBaseManager {
             return this.knowledgeBases.get(chatbotId);
         }
 
-        // Prioridade 3: Filesystem (fallback)
+        // Prioridade 3: Filesystem (fallback seguro contra symlinks/traversal)
         try {
-            const filepath = path.join(this.dataPath, `${chatbotId}.json`);
-            if (fs.existsSync(filepath)) {
-                const data = JSON.parse(fs.readFileSync(filepath, 'utf8'));
-                this.knowledgeBases.set(chatbotId, data);
-                return data;
-            }
+            const raw = this._readKbFileSafely(chatbotId);
+            const data = JSON.parse(raw);
+            this.knowledgeBases.set(chatbotId, data);
+            return data;
         } catch (error) {
-            console.error(`❌ Erro ao recarregar base de conhecimento ${chatbotId}:`, error);
+            if (!error || error.code !== 'ENOENT') {
+                console.error(`❌ Erro ao recarregar base de conhecimento ${chatbotId}:`, error);
+            }
         }
 
         return null;
@@ -176,8 +218,15 @@ class KnowledgeBaseManager {
      * Salvar base de conhecimento (PostgreSQL + filesystem dual-write)
      */
     saveKnowledgeBase(chatbotId) {
+        try {
+            this._resolveSafeKbFilePath(chatbotId);
+        } catch (err) {
+            console.error('❌ [Knowledge] Caminho inválido bloqueado em saveKnowledgeBase:', err.message);
+            return false;
+        }
+
         const kb = this.knowledgeBases.get(chatbotId);
-        if (!kb) return;
+        if (!kb) return false;
 
         // Salvar no PostgreSQL (async, não bloqueia)
         if (this.usePostgres) {
@@ -186,13 +235,13 @@ class KnowledgeBaseManager {
             });
         }
 
-        // Salvar no filesystem (fallback síncrono — garantia extra)
+        // Salvar no filesystem com revalidação de symlink e O_NOFOLLOW quando disponível
         try {
-            const filepath = path.join(this.dataPath, `${chatbotId}.json`);
-            fs.writeFileSync(filepath, JSON.stringify(kb, null, 2));
+            this._writeKbFileSafely(chatbotId, JSON.stringify(kb, null, 2));
+            return true;
         } catch (error) {
-            // Não é crítico se filesystem falhar (PostgreSQL é o principal)
             console.warn('📚 [Knowledge] Save filesystem falhou:', error.message);
+            return false;
         }
     }
 
@@ -200,6 +249,7 @@ class KnowledgeBaseManager {
      * Inicializar base de conhecimento para um chatbot
      */
     initializeKnowledgeBase(chatbotId, initialData = {}) {
+        this._resolveSafeKbFilePath(chatbotId);
         if (!this.knowledgeBases.has(chatbotId)) {
             // SAFE PATCH - BUG-FAQ-002: Adicionar FAQs de exemplo na inicialização
             const exampleFaqs = [
@@ -261,6 +311,7 @@ class KnowledgeBaseManager {
      * Adicionar fonte de URL
      */
     addUrlSource(chatbotId, url, extractedData) {
+        this._resolveSafeKbFilePath(chatbotId);
         const kb = this.knowledgeBases.get(chatbotId);
 
         if (!kb) {
@@ -295,6 +346,7 @@ class KnowledgeBaseManager {
      * Adicionar FAQ
      */
     addFAQ(chatbotId, question, answer, category = 'geral') {
+        this._resolveSafeKbFilePath(chatbotId);
         const kb = this.knowledgeBases.get(chatbotId);
 
         if (!kb) {
@@ -329,6 +381,7 @@ class KnowledgeBaseManager {
      * Adicionar múltiplas FAQs de uma vez
      */
     addMultipleFAQs(chatbotId, faqs) {
+        this._resolveSafeKbFilePath(chatbotId);
         const addedFaqs = [];
 
         for (const faq of faqs) {
@@ -350,6 +403,7 @@ class KnowledgeBaseManager {
      * Adicionar documento de texto
      */
     addDocument(chatbotId, title, content, metadata = {}) {
+        this._resolveSafeKbFilePath(chatbotId);
         const kb = this.knowledgeBases.get(chatbotId);
 
         if (!kb) {
@@ -384,6 +438,7 @@ class KnowledgeBaseManager {
      * Adicionar entrada manual
      */
     addManualEntry(chatbotId, title, content, tags = []) {
+        this._resolveSafeKbFilePath(chatbotId);
         const kb = this.knowledgeBases.get(chatbotId);
 
         if (!kb) {
@@ -814,7 +869,8 @@ class KnowledgeBaseManager {
      * Remover entrada
      */
     removeEntry(chatbotId, entryId, entryType) {
-        const kb = this.knowledgeBases.get(chatbotId);
+        this._resolveSafeKbFilePath(chatbotId);
+        const kb = this.knowledgeBases.get(chatbotId) || this.reloadKnowledgeBase(chatbotId);
 
         if (!kb) return false;
 
