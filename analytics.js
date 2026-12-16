@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isSafeResourceIdentifier, assertSafeContainedPath } = require('./lib/chatbot-ownership');
 
 class AnalyticsManager {
     constructor() {
@@ -33,6 +34,135 @@ class AnalyticsManager {
         if (!fs.existsSync(this.dataPath)) {
             fs.mkdirSync(this.dataPath, { recursive: true });
         }
+    }
+
+    _resolveSafeAnalyticsFilePath(chatbotId, dateKey, { verifyExistingParent = false } = {}) {
+        if (!isSafeResourceIdentifier(chatbotId)) {
+            const err = new Error('Identificador de chatbot inválido para analytics');
+            err.statusCode = 400;
+            throw err;
+        }
+        if (typeof dateKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+            const err = new Error('Data inválida para analytics');
+            err.statusCode = 400;
+            throw err;
+        }
+        return assertSafeContainedPath(this.dataPath, `${chatbotId}_${dateKey}.json`, { verifyExistingParent });
+    }
+
+    _assertOpenedFileMatchesSafeTarget(fd, filepath) {
+        const fdStat = fs.fstatSync(fd);
+        if (!fdStat || !fdStat.isFile()) {
+            throw new Error('Alvo inválido: esperado arquivo regular');
+        }
+        if (typeof fdStat.nlink === 'number' && fdStat.nlink > 1) {
+            throw new Error('Hard link não permitido em arquivo de analytics');
+        }
+
+        const resolvedBase = path.resolve(this.dataPath);
+        const baseLstat = fs.lstatSync(resolvedBase);
+        if (baseLstat.isSymbolicLink() || !baseLstat.isDirectory()) {
+            throw new Error('Diretório base de analytics inválido ou symlink não permitido');
+        }
+        const realBase = fs.realpathSync(resolvedBase);
+        const realBasePrefix = realBase.endsWith(path.sep) ? realBase : realBase + path.sep;
+
+        const postLstat = fs.lstatSync(filepath);
+        if (postLstat.isSymbolicLink() || !postLstat.isFile()) {
+            throw new Error('Symlink ou arquivo não regular detectado durante operação de analytics');
+        }
+        if (typeof postLstat.nlink === 'number' && postLstat.nlink > 1) {
+            throw new Error('Hard link não permitido em arquivo de analytics');
+        }
+        const realTarget = fs.realpathSync(filepath);
+        if (!realTarget.startsWith(realBasePrefix)) {
+            throw new Error('Destino real do arquivo escapa do diretório real de analytics');
+        }
+
+        if (
+            (typeof postLstat.dev === 'number' && postLstat.dev !== fdStat.dev) ||
+            (typeof postLstat.ino === 'number' && postLstat.ino !== fdStat.ino)
+        ) {
+            throw new Error('Inconsistência de descritor/symlink detectada durante abertura de analytics');
+        }
+    }
+
+    _readAnalyticsFileSafely(chatbotId, dateKey) {
+        const filepath = this._resolveSafeAnalyticsFilePath(chatbotId, dateKey, { verifyExistingParent: false });
+        const noFollow = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+        let fd;
+        try {
+            fd = fs.openSync(filepath, fs.constants.O_RDONLY | noFollow);
+        } catch (err) {
+            if (err && err.code === 'ENOENT') {
+                return null;
+            }
+            throw err;
+        }
+        try {
+            this._assertOpenedFileMatchesSafeTarget(fd, filepath);
+            const raw = fs.readFileSync(fd, 'utf8');
+            try {
+                return JSON.parse(raw);
+            } catch (parseErr) {
+                if (parseErr instanceof SyntaxError) {
+                    console.error(`❌ Erro ao ler analytics de ${dateKey}:`, parseErr);
+                    return null;
+                }
+                throw parseErr;
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    _writeAnalyticsFileSafely(chatbotId, dateKey, buildSerializedPayload) {
+        this.ensureDataDirectory();
+        const filepath = this._resolveSafeAnalyticsFilePath(chatbotId, dateKey, { verifyExistingParent: true });
+        const noFollow = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+        // Abrir sem O_TRUNC para nunca truncar destino de symlink eventual antes da validação pós-abertura em plataformas sem O_NOFOLLOW
+        const writeFlags = fs.constants.O_RDWR | fs.constants.O_CREAT | noFollow;
+        const fd = fs.openSync(filepath, writeFlags, 0o600);
+        try {
+            this._assertOpenedFileMatchesSafeTarget(fd, filepath);
+            const existingRaw = fs.readFileSync(fd, 'utf8');
+            const existing = existingRaw && existingRaw.trim() ? JSON.parse(existingRaw) : null;
+            const serialized = buildSerializedPayload(existing);
+            const preTruncStat = fs.fstatSync(fd);
+            if (preTruncStat && typeof preTruncStat.nlink === 'number' && preTruncStat.nlink > 1) {
+                throw new Error('Hard link detectado antes do truncamento de analytics');
+            }
+            fs.ftruncateSync(fd, 0);
+            const outBuf = Buffer.from(serialized, 'utf8');
+            let offset = 0;
+            while (offset < outBuf.length) {
+                offset += fs.writeSync(fd, outBuf, offset, outBuf.length - offset, offset);
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    _parseStrictIsoDateUtc(dateStr, label) {
+        if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+            const err = new Error(`Parâmetro ${label} inválido. Use o formato YYYY-MM-DD`);
+            err.statusCode = 400;
+            throw err;
+        }
+        const [year, month, day] = dateStr.trim().split('-').map(Number);
+        const utcMs = Date.UTC(year, month - 1, day);
+        const parsed = new Date(utcMs);
+        if (
+            Number.isNaN(parsed.getTime()) ||
+            parsed.getUTCFullYear() !== year ||
+            parsed.getUTCMonth() !== month - 1 ||
+            parsed.getUTCDate() !== day
+        ) {
+            const err = new Error(`Parâmetro ${label} inválido`);
+            err.statusCode = 400;
+            throw err;
+        }
+        return parsed;
     }
 
     /**
@@ -269,22 +399,16 @@ class AnalyticsManager {
                     }
                 };
 
-                const filename = `${buffer.chatbotId}_${buffer.date}.json`;
-                const filepath = path.join(this.dataPath, filename);
-
-                // Se arquivo já existe, mesclar dados
-                if (fs.existsSync(filepath)) {
-                    const existing = JSON.parse(fs.readFileSync(filepath, 'utf8'));
-                    metricsToSave.events = [...existing.events, ...metricsToSave.events];
-                    
-                    // Mesclar métricas
-                    metricsToSave.metrics = this.mergeMetrics(
-                        existing.metrics,
-                        metricsToSave.metrics
-                    );
-                }
-
-                fs.writeFileSync(filepath, JSON.stringify(metricsToSave, null, 2));
+                this._writeAnalyticsFileSafely(buffer.chatbotId, buffer.date, (existing) => {
+                    if (existing && Array.isArray(existing.events) && existing.metrics) {
+                        metricsToSave.events = [...existing.events, ...metricsToSave.events];
+                        metricsToSave.metrics = this.mergeMetrics(
+                            existing.metrics,
+                            metricsToSave.metrics
+                        );
+                    }
+                    return JSON.stringify(metricsToSave, null, 2);
+                });
                 
             } catch (error) {
                 console.error(`❌ Erro ao salvar métricas para ${key}:`, error);
@@ -376,23 +500,34 @@ class AnalyticsManager {
      * Obter analytics de um chatbot
      */
     async getAnalytics(chatbotId, startDate, endDate) {
-        const start = new Date(startDate);
-        const end = new Date(endDate);
+        if (!isSafeResourceIdentifier(chatbotId)) {
+            const err = new Error('Identificador de chatbot inválido para analytics');
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const start = this._parseStrictIsoDateUtc(startDate, 'startDate');
+        const end = this._parseStrictIsoDateUtc(endDate, 'endDate');
+        // Limite formal: máximo de 366 datas de calendário inclusivas (startDate..endDate),
+        // equivalente a 0 <= diffDays <= 365 dias transcorridos (compatível com ?days=365 e anos bissextos).
+        const MAX_ANALYTICS_INCLUDED_DAYS = 366;
+        const diffDays = Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+        const includedCalendarDays = diffDays + 1;
+        if (diffDays < 0 || includedCalendarDays > MAX_ANALYTICS_INCLUDED_DAYS) {
+            const err = new Error(`Intervalo de datas inválido (máximo permitido: ${MAX_ANALYTICS_INCLUDED_DAYS} datas incluídas)`);
+            err.statusCode = 400;
+            throw err;
+        }
+
         const analytics = [];
 
         // Iterar sobre os dias
-        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        for (let d = new Date(start.getTime()); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
             const dateKey = d.toISOString().split('T')[0];
-            const filename = `${chatbotId}_${dateKey}.json`;
-            const filepath = path.join(this.dataPath, filename);
 
-            if (fs.existsSync(filepath)) {
-                try {
-                    const data = JSON.parse(fs.readFileSync(filepath, 'utf8'));
-                    analytics.push(data);
-                } catch (error) {
-                    console.error(`❌ Erro ao ler analytics de ${dateKey}:`, error);
-                }
+            const data = this._readAnalyticsFileSafely(chatbotId, dateKey);
+            if (data) {
+                analytics.push(data);
             }
         }
 

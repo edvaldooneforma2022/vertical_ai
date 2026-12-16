@@ -19,7 +19,7 @@ jest.mock('../../../cache', () => ({
 }));
 
 jest.mock('../../../admin-routes', () => ({ adminAuth: jest.fn((req, res, next) => next()) }));
-jest.mock('../../../webhooks', () => ({ webhookManager: {}, WebhookEvents: {} }));
+jest.mock('../../../webhooks', () => ({ webhookManager: { registerWebhook: jest.fn() }, WebhookEvents: {} }));
 jest.mock('../../../billing', () => ({ billingManager: {}, PLANS: {} }));
 jest.mock('../../../analytics', () => ({ analyticsManager: {} }));
 jest.mock('../../../llm-optimizer', () => ({ llmOptimizer: {} }));

@@ -19,11 +19,20 @@ class WhitelabelManager {
     }
 
     // Garantir que a tabela foi inicializada (lazy initialization)
-    async ensureInitialized() {
+    async ensureInitialized({ failClosed = false } = {}) {
         if (!this._initialized) {
-            await this.initialize();
+            const initialized = await this.initialize();
+            if (!initialized) {
+                if (failClosed) {
+                    const dbErr = new Error('Serviço de banco de dados indisponível ao inicializar WhiteLabel');
+                    dbErr.statusCode = 503;
+                    throw dbErr;
+                }
+                return false;
+            }
             this._initialized = true;
         }
+        return true;
     }
 
 
@@ -201,11 +210,11 @@ class WhitelabelManager {
     }
 
     // Obter configurações de whitelabel
-    async getSettings(chatbotId) {
-        // Garantir que a tabela existe
-        await this.ensureInitialized();
-
+    async getSettings(chatbotId, { failClosed = false } = {}) {
         try {
+            // Garantir que a tabela existe dentro do fluxo protegido para falha controlada (fail-closed)
+            await this.ensureInitialized({ failClosed });
+
             // Detectar se estamos usando PostgreSQL (mesmo padrão do saveSettings)
             const USE_POSTGRES = process.env.DATABASE_URL || process.env.USE_POSTGRES === 'true';
 
@@ -250,6 +259,15 @@ class WhitelabelManager {
             };
         } catch (error) {
             console.error('❌ Erro ao buscar whitelabel:', error);
+            if (failClosed) {
+                if (error && error.statusCode === 503) {
+                    throw error;
+                }
+                const dbErr = new Error('Serviço de banco de dados indisponível ao consultar WhiteLabel');
+                dbErr.statusCode = 503;
+                dbErr.cause = error;
+                throw dbErr;
+            }
             return {
                 success: true,
                 settings: this.defaultBranding,
@@ -576,8 +594,8 @@ class WhitelabelManager {
         return result;
     }
 
-    async getConfig(chatbotId) {
-        return await this.getSettings(chatbotId);
+    async getConfig(chatbotId, options = {}) {
+        return await this.getSettings(chatbotId, options);
     }
 }
 

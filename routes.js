@@ -21,6 +21,7 @@ const {
     createStrictDbQueryAdapter,
     mapCredentialFailure,
     isSafeResourceIdentifier,
+    sanitizeContentDispositionSegment,
     isRecordActive,
     validateCheckoutReturnUrl,
     UUID_RE
@@ -633,6 +634,20 @@ function setupRoutes(app) {
         paramName: 'chatbotId'
     });
 
+    // ✅ P3.2-B: Middleware canônico compartilhado para leituras privadas parametrizadas por :chatbotId
+    const requireCanonicalChatbotOwnership = requireKbWriteOwnership;
+
+    function parseBoundedDaysParam(rawDays, defaultDays = 30) {
+        if (rawDays === undefined || rawDays === null || rawDays === '') {
+            return { valid: true, days: defaultDays };
+        }
+        const parsed = Number(rawDays);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
+            return { valid: false, error: 'Parâmetro days inválido. Deve ser um inteiro entre 1 e 365.' };
+        }
+        return { valid: true, days: parsed };
+    }
+
     const ALLOWED_SUBSCRIPTION_PLAN_IDS = new Set([
         'free',
         'starter',
@@ -965,24 +980,31 @@ function setupRoutes(app) {
      * GET /api/analytics/:chatbotId
      * Obter analytics de um chatbot
      */
-    app.get('/api/analytics/:chatbotId', async (req, res) => {
+    app.get('/api/analytics/:chatbotId', requireCanonicalChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const { days = 30 } = req.query;
+            const daysCheck = parseBoundedDaysParam(req.query?.days, 30);
+            if (!daysCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    error: daysCheck.error
+                });
+            }
 
-            const summary = await analyticsManager.getSummary(chatbotId, parseInt(days));
+            const summary = await analyticsManager.getSummary(chatbotId, daysCheck.days);
 
             res.json({
                 success: true,
                 chatbotId,
-                period: `${days} dias`,
+                period: `${daysCheck.days} dias`,
                 analytics: summary
             });
         } catch (error) {
+            const statusCode = error?.statusCode === 400 ? 400 : 500;
             console.error('❌ Erro ao obter analytics:', error);
-            res.status(500).json({
+            res.status(statusCode).json({
                 success: false,
-                error: 'Erro ao obter analytics'
+                error: statusCode === 400 ? error.message : 'Erro ao obter analytics'
             });
         }
     });
@@ -991,7 +1013,7 @@ function setupRoutes(app) {
      * GET /api/analytics/:chatbotId/export
      * Exportar analytics para CSV
      */
-    app.get('/api/analytics/:chatbotId/export', async (req, res) => {
+    app.get('/api/analytics/:chatbotId/export', requireCanonicalChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { startDate, endDate } = req.query;
@@ -1012,14 +1034,16 @@ function setupRoutes(app) {
                 });
             }
 
+            const safeFilenameId = sanitizeContentDispositionSegment(chatbotId, 'export');
             res.setHeader('Content-Type', 'text/csv');
-            res.setHeader('Content-Disposition', `attachment; filename=analytics-${chatbotId}.csv`);
+            res.setHeader('Content-Disposition', `attachment; filename="analytics-${safeFilenameId}.csv"`);
             res.send(csv);
         } catch (error) {
+            const statusCode = error?.statusCode === 400 ? 400 : 500;
             console.error('❌ Erro ao exportar analytics:', error);
-            res.status(500).json({
+            res.status(statusCode).json({
                 success: false,
-                error: 'Erro ao exportar analytics'
+                error: statusCode === 400 ? error.message : 'Erro ao exportar analytics'
             });
         }
     });
@@ -1807,7 +1831,7 @@ function setupRoutes(app) {
      * GET /api/knowledge/:chatbotId
      * Obter base de conhecimento completa
      */
-    app.get('/api/knowledge/:chatbotId', async (req, res) => {
+    app.get('/api/knowledge/:chatbotId', requireCanonicalChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
 
@@ -1842,7 +1866,7 @@ function setupRoutes(app) {
      * GET /api/knowledge/:chatbotId/stats
      * Obter estatísticas da base de conhecimento
      */
-    app.get('/api/knowledge/:chatbotId/stats', (req, res) => {
+    app.get('/api/knowledge/:chatbotId/stats', requireCanonicalChatbotOwnership, (req, res) => {
         try {
             const { chatbotId } = req.params;
             const stats = knowledgeBaseManager.getStats(chatbotId);
@@ -1895,14 +1919,20 @@ function setupRoutes(app) {
      * GET /api/llm/stats/:chatbotId
      * Obter estatísticas de uso de LLM
      */
-    app.get('/api/llm/stats/:chatbotId', (req, res) => {
+    app.get('/api/llm/stats/:chatbotId', requireCanonicalChatbotOwnership, (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const { days = 30 } = req.query;
+            const daysCheck = parseBoundedDaysParam(req.query?.days, 30);
+            if (!daysCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    error: daysCheck.error
+                });
+            }
 
-            const stats = llmOptimizer.getUsageStats(chatbotId, parseInt(days));
-            const savings = llmOptimizer.getSavingsSummary(chatbotId);
-            const cacheStats = llmOptimizer.getCacheStats();
+            const stats = llmOptimizer.getUsageStats(chatbotId, daysCheck.days);
+            const savings = llmOptimizer.getSavingsSummary(chatbotId, daysCheck.days);
+            const cacheStats = llmOptimizer.getScopedCacheStats(chatbotId);
 
             res.json({
                 success: true,

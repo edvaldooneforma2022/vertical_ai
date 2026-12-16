@@ -6189,7 +6189,14 @@
 
         async function loadLLMStats() {
             try {
-                const response = await fetch(`/api/llm/stats/${currentApiKey || 'default'}?days=30`);
+                const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+                const sessionData = await sessionRes.json();
+                const chatbotId = sessionData.apiKey || sessionData.clientData?.apiKey || sessionData.tenantId || sessionData.clientData?.id;
+                if (!sessionData.success || !chatbotId) {
+                    console.warn('Sessão não encontrada para carregar stats LLM');
+                    return;
+                }
+                const response = await fetch(`/api/llm/stats/${encodeURIComponent(chatbotId)}?days=30`, { credentials: 'include' });
                 const data = await response.json();
 
                 if (data.success && data.savings) {

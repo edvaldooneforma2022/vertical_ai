@@ -315,6 +315,35 @@ class ResponseCache {
     }
 
     /**
+     * Obter estatísticas do cache estritamente escopadas a um chatbotId
+     */
+    getScopedStats(chatbotId) {
+        const isValidScopeId = typeof chatbotId === 'string' && chatbotId.length > 0 && !chatbotId.includes(':') && !/[\s\x00-\x1f\x7f]/.test(chatbotId);
+        const prefix = isValidScopeId ? `${chatbotId}:` : null;
+        let scopedSize = 0;
+        let scopedHits = 0;
+        if (prefix) {
+            const now = Date.now();
+            for (const [key, value] of this.cache.entries()) {
+                if (typeof key !== 'string' || !key.startsWith(prefix)) continue;
+                const hashPart = key.slice(prefix.length);
+                if (!/^[0-9a-f]{32}$/.test(hashPart)) continue;
+                if (!value || typeof value !== 'object' || typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) continue;
+                if (now - value.timestamp > this.ttlMs) continue;
+                scopedSize++;
+                scopedHits += Number(value.hits || 0);
+            }
+        }
+        return {
+            version: 'v9',
+            scope: 'chatbot',
+            size: scopedSize,
+            ttlMs: this.ttlMs,
+            hits: scopedHits
+        };
+    }
+
+    /**
      * Limpar cache
      */
     clear() {
@@ -473,12 +502,18 @@ class LLMOptimizer {
      * Obter estatísticas de uso
      */
     getUsageStats(chatbotId, days = 30) {
+        if (typeof chatbotId !== 'string' || !chatbotId || chatbotId.includes(':') || /[\s\x00-\x1f\x7f]/.test(chatbotId)) {
+            return [];
+        }
+        const prefix = `${chatbotId}:`;
         const stats = [];
         
         for (const [key, value] of this.usageStats.entries()) {
-            if (key.startsWith(`${chatbotId}:`)) {
-                stats.push(value);
-            }
+            if (typeof key !== 'string' || !key.startsWith(prefix)) continue;
+            const datePart = key.slice(prefix.length);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) continue;
+            if (!value || typeof value !== 'object' || value.chatbotId !== chatbotId) continue;
+            stats.push(value);
         }
 
         // Ordenar por data
@@ -491,8 +526,8 @@ class LLMOptimizer {
     /**
      * Obter resumo de economia
      */
-    getSavingsSummary(chatbotId) {
-        const stats = this.getUsageStats(chatbotId);
+    getSavingsSummary(chatbotId, days = 30) {
+        const stats = this.getUsageStats(chatbotId, days);
         
         let totalCalls = 0;
         let cacheHits = 0;
@@ -537,6 +572,13 @@ class LLMOptimizer {
      */
     getCacheStats() {
         return this.responseCache.getStats();
+    }
+
+    /**
+     * Obter estatísticas do cache estritamente escopadas ao chatbotId
+     */
+    getScopedCacheStats(chatbotId) {
+        return this.responseCache.getScopedStats(chatbotId);
     }
 }
 

@@ -13374,14 +13374,22 @@ try {
         }
     });
 
-    app.get('/api/whitelabel/:chatbotId', requireApiKeyV3, validateChatbotOwnership, async (req, res) => {
+    // ✅ P3.2-B: Middleware canônico de posse multi-tenant apenas no GET privado de WhiteLabel
+    // POST /api/whitelabel/:chatbotId e /api/whitelabel-public/:chatbotId permanecem no escopo P3.2-C
+    const requireWhitelabelReadOwnership = createCanonicalChatbotOwnershipMiddleware({
+        getDatabaseHelpers: () => DatabaseHelpers,
+        paramName: 'chatbotId'
+    });
+
+    app.get('/api/whitelabel/:chatbotId', requireApiKeyV3, requireWhitelabelReadOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const config = await whitelabelManager.getConfig(chatbotId);
+            const config = await whitelabelManager.getConfig(chatbotId, { failClosed: true });
             res.json({ success: true, config });
         } catch (error) {
             logger.error('Erro ao buscar config whitelabel:', error);
-            res.status(500).json({ success: false, error: error.message });
+            const statusCode = error?.statusCode === 503 ? 503 : 500;
+            res.status(statusCode).json({ success: false, error: error.message });
         }
     });
 
