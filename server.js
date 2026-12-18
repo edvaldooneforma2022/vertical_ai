@@ -1792,37 +1792,95 @@ const superInteligenciaGlobal = new SuperInteligenciaConversacional();
 console.log("🧠 SUPERINTELIGÊNCIA CONVERSACIONAL - Sistema Avançado Carregado");
 
 // ===== SISTEMA DE ARMAZENAMENTO DE LEADS PERSISTENTE =====
-function getTenantLeadsFilePath(apiKey) {
-    const dataDir = path.join(__dirname, "data");
-    const tenantDir = path.join(dataDir, "tenants");
-    if (!fs.existsSync(tenantDir)) {
-        fs.mkdirSync(tenantDir, { recursive: true });
+
+const TENANTS_BASE_DIR = path.resolve(__dirname, 'data', 'tenants');
+
+function validateTenantUuid(tenantUuid) {
+    if (!tenantUuid || typeof tenantUuid !== 'string') {
+        throw new Error('tenantUuid é obrigatório e deve ser uma string não vazia');
     }
-    return path.join(tenantDir, `leads-${apiKey}.json`);
+    const trimmed = tenantUuid.trim();
+    if (trimmed.length === 0) {
+        throw new Error('tenantUuid é obrigatório e deve ser uma string não vazia');
+    }
+    if (trimmed.includes('..') || trimmed.includes('\0') || trimmed.includes(path.sep) || trimmed.includes('/') || trimmed.includes('\\')) {
+        throw new Error('tenantUuid contém caracteres não permitidos');
+    }
+    return trimmed;
+}
+
+function resolveTenantPath(tenantUuid, ...relativeParts) {
+    const safeUuid = validateTenantUuid(tenantUuid);
+    const baseResolved = path.resolve(TENANTS_BASE_DIR);
+    const resolved = path.resolve(baseResolved, safeUuid, ...relativeParts);
+    if (!resolved.startsWith(baseResolved + path.sep) && resolved !== baseResolved) {
+        throw new Error('Caminho resolvido fora do diretório autorizado de tenants');
+    }
+    // Proteção contra symlinks: verificar se o caminho real (após seguir symlinks)
+    // permanece dentro do diretório autorizado.
+    try {
+        const realPath = fs.realpathSync(resolved);
+        if (!realPath.startsWith(baseResolved + path.sep) && realPath !== baseResolved) {
+            throw new Error('Caminho real (após symlinks) fora do diretório autorizado de tenants');
+        }
+    } catch (realpathErr) {
+        // Se o caminho não existe ainda, verificar componentes intermediários com lstatSync
+        // para detectar symlinks que apontam para fora do diretório autorizado.
+        let checkPath = baseResolved;
+        const parts = [safeUuid, ...relativeParts];
+        for (const part of parts) {
+            checkPath = path.join(checkPath, part);
+            try {
+                const stat = fs.lstatSync(checkPath);
+                if (stat.isSymbolicLink()) {
+                    const realTarget = fs.realpathSync(checkPath);
+                    if (!realTarget.startsWith(baseResolved + path.sep) && realTarget !== baseResolved) {
+                        throw new Error('Symlink detectado apontando para fora do diretório autorizado de tenants');
+                    }
+                }
+            } catch (lstatErr) {
+                // Componente não existe ainda — seguir adiante
+            }
+        }
+    }
+    return resolved;
+}
+
+function getTenantLeadsFilePath(tenantUuid, apiKey = null) {
+    const dir = resolveTenantPath(tenantUuid);
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+    }
+    const filename = apiKey ? `leads-${apiKey}.json` : 'leads.json';
+    return path.join(dir, filename);
 }
 
 // 📅 Função para obter caminho do arquivo de agendamentos por tenant
-function getTenantAppointmentsFilePath(apiKey) {
-    const tenantDir = path.join(__dirname, 'data', 'tenants');
-    if (!fs.existsSync(tenantDir)) {
-        fs.mkdirSync(tenantDir, { recursive: true });
+function getTenantAppointmentsFilePath(tenantUuid, apiKey = null) {
+    const dir = resolveTenantPath(tenantUuid);
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
     }
-    return path.join(tenantDir, `appointments-${apiKey}.json`);
+    const filename = apiKey ? `appointments-${apiKey}.json` : 'appointments.json';
+    return path.join(dir, filename);
 }
 
 class LeadCaptureSystem {
-    constructor(apiKey, tenantUuid = null) {
+    constructor(apiKey, tenantUuid) {
+        if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length === 0) {
+            throw new Error('LeadCaptureSystem: apiKey é obrigatório e deve ser uma string não vazia');
+        }
+        this.tenantUuid = validateTenantUuid(tenantUuid);
         this.apiKey = apiKey;
-        this.tenantUuid = tenantUuid || null;
-        this.leadsFilePath = getTenantLeadsFilePath(this.apiKey);
+        this.leadsFilePath = getTenantLeadsFilePath(this.tenantUuid, this.apiKey);
         this.ensureDataDirectory();
-        this.leads = this.loadLeadsSync(); // Carrega JSON primeiro (síncrono)
+        this.leads = this.loadLeadsSync();
         this._postgresInitialized = false;
 
         // 🔴 Cache em memória (anti-reload constante do disco)
         this._cache = null;
         this._lastLoad = 0;
-        this._ttl = 5000; // 5 segundos
+        this._ttl = 5000;
 
         // Inicializar PostgreSQL assincronamente (se disponível)
         if (USE_POSTGRES) {
@@ -1895,9 +1953,7 @@ class LeadCaptureSystem {
             }
         } catch (error) {
             console.error("❌ Erro ao criar diretório:", error);
-            // Fallback para diretório atual se data/ não funcionar
-            this.leadsFilePath = path.join(__dirname, "leads.json");
-            console.log(`🔄 Usando fallback: ${this.leadsFilePath}`);
+            throw new Error(`Falha ao criar diretório de dados para tenant ${this.tenantUuid}: ${error.message}`);
         }
     }
 
@@ -1923,9 +1979,12 @@ class LeadCaptureSystem {
     }
 
     // Salvar leads em PostgreSQL (primário) e JSON (backup)
-    async saveLeads(tenantUuid = null) {
+    async saveLeads(tenantUuid) {
+        const effectiveTenantUuid = validateTenantUuid(tenantUuid || this.tenantUuid);
+        if (effectiveTenantUuid !== this.tenantUuid) {
+            throw new Error(`saveLeads: tenantUuid divergente da instância (esperado=${this.tenantUuid}, recebido=${effectiveTenantUuid})`);
+        }
         try {
-            const effectiveTenantUuid = tenantUuid || this.tenantUuid || null;
             // Salvar em PostgreSQL se disponível
             if (USE_POSTGRES) {
                 for (const lead of this.leads) {
@@ -1952,14 +2011,7 @@ class LeadCaptureSystem {
             return true;
         } catch (error) {
             console.error("❌ Erro ao salvar leads:", error);
-            // Fallback: salvar apenas em JSON
-            try {
-                fs.writeFileSync(this.leadsFilePath, JSON.stringify(this.leads, null, 2));
-                return true;
-            } catch (jsonError) {
-                console.error("❌ Erro ao salvar leads em JSON:", jsonError);
-                return false;
-            }
+            throw error;
         }
     }
 
@@ -1981,7 +2033,7 @@ class LeadCaptureSystem {
         };
 
         this.leads.push(lead);
-        this.saveLeads();
+        this.saveLeads(this.tenantUuid);
         console.log(`🎯 NOVO LEAD: ${lead.nome} (${lead.email})`);
         return lead;
     }
@@ -1998,7 +2050,7 @@ class LeadCaptureSystem {
                 isUser
             });
             lead.lastInteraction = new Date().toISOString();
-            this.saveLeads();
+            this.saveLeads(this.tenantUuid);
         }
     }
 
@@ -2017,7 +2069,7 @@ class LeadCaptureSystem {
         const lead = this.leads.find(l => l.id === leadId);
         if (lead && ["descoberta", "negociacao", "fidelizacao"].includes(stage)) {
             lead.journeyStage = stage;
-            this.saveLeads();
+            this.saveLeads(this.tenantUuid);
         }
     }
 
@@ -2047,7 +2099,7 @@ class LeadCaptureSystem {
             if (index === -1) return null;
 
             const removedLead = this.leads.splice(index, 1)[0];
-            this.saveLeads();
+            this.saveLeads(this.tenantUuid);
             console.log(`🗑️ Lead removido: ${removedLead.nome || removedLead.email} (ID: ${leadId})`);
 
             // Remover do PostgreSQL também (tabela tenant_leads) — fallback silencioso
@@ -2080,7 +2132,7 @@ class LeadCaptureSystem {
             const removed = before - this.leads.length;
 
             if (removed > 0) {
-                this.saveLeads();
+                this.saveLeads(this.tenantUuid);
                 console.log(`🗑️ ${removed} leads do assistente "${robotName}" removidos do JSON`);
 
                 // Remover leads do PostgreSQL (tabela tenant_leads) — fallback silencioso
@@ -2114,7 +2166,7 @@ class LeadCaptureSystem {
     // ===== 📅 SISTEMA DE AGENDAMENTOS =====
 
     initializeAppointments() {
-        this.appointmentsFilePath = getTenantAppointmentsFilePath(this.apiKey);
+        this.appointmentsFilePath = getTenantAppointmentsFilePath(this.tenantUuid, this.apiKey);
         this.appointments = this.loadAppointmentsSync();
         console.log(`📅 Sistema de Agendamentos: ${this.appointments.length} agendamentos carregados`);
 
@@ -2233,7 +2285,7 @@ class LeadCaptureSystem {
     loadAppointmentsSync() {
         try {
             if (!this.appointmentsFilePath) {
-                this.appointmentsFilePath = getTenantAppointmentsFilePath(this.apiKey);
+                this.appointmentsFilePath = getTenantAppointmentsFilePath(this.tenantUuid, this.apiKey);
             }
             if (fs.existsSync(this.appointmentsFilePath)) {
                 const data = fs.readFileSync(this.appointmentsFilePath, "utf8");
@@ -2277,7 +2329,7 @@ class LeadCaptureSystem {
 
             // Sempre salvar em JSON como backup
             if (!this.appointmentsFilePath) {
-                this.appointmentsFilePath = getTenantAppointmentsFilePath(this.apiKey);
+                this.appointmentsFilePath = getTenantAppointmentsFilePath(this.tenantUuid, this.apiKey);
             }
             fs.writeFileSync(this.appointmentsFilePath, JSON.stringify(this.appointments || [], null, 2));
             console.log(`💾 Agendamentos salvos no JSON: ${(this.appointments || []).length} registros`);
@@ -2357,84 +2409,32 @@ class LeadCaptureSystem {
     }
 }
 
-// Funções para obter instâncias de sistema de leads e backup por tenant
-// 🔴 SINGLETON MAP — Evita recriação do LeadCaptureSystem a cada request
-const _leadSystemCache = new Map();
+// ===== SISTEMA DE CACHE DE LEADS POR TENANT =====
+// Identidade canônica e isolamento de cache centralizados em
+// lib/leads/lead-system-registry.js (testável sem inicializar o servidor).
+const { getLeadSystem, reloadTenantAppointmentsCache } = require('./lib/leads/lead-system-registry');
 
-function getLeadSystem(apiKey, tenantUuid = null) {
-    if (_leadSystemCache.has(apiKey)) {
-        const sys = _leadSystemCache.get(apiKey);
-        if (tenantUuid && !sys.tenantUuid) {
-            sys.tenantUuid = tenantUuid;
-        }
-        return sys;
-    }
-    const system = new LeadCaptureSystem(apiKey, tenantUuid);
-    _leadSystemCache.set(apiKey, system);
-    console.log(`📦 [LEADS] Singleton criado para tenant: ${apiKey.substring(0, 20)}...`);
-    return system;
-}
-
-/**
- * Recarga interna de cache para todos os singletons ativos correspondentes ao tenant_uuid.
- * Apenas atualiza singletons que comprovadamente pertencem ao tenant.
- *
- * @param {string} tenantUuid - UUID do tenant
- * @returns {Promise<number>} Quantidade de singletons atualizados
- */
-async function reloadTenantAppointmentsCache(tenantUuid) {
-    if (!tenantUuid) return 0;
-    let updated = 0;
-    for (const [key, system] of _leadSystemCache.entries()) {
-        try {
-            if (system && (system.tenantUuid === tenantUuid || !system.tenantUuid)) {
-                let isMatch = system.tenantUuid === tenantUuid;
-                if (!isMatch && keyManager) {
-                    const val = await keyManager.validateKey(key);
-                    if (val?.valid && String(val.tenantId) === String(tenantUuid)) {
-                        isMatch = true;
-                    }
-                }
-                if (isMatch) {
-                    await system.reloadAppointmentsByTenant(tenantUuid);
-                    updated++;
-                }
-            }
-        } catch {}
-    }
-    return updated;
-}
-
-function getBackupSystem(leadSystem, apiKey) {
-    return new LeadBackupSystem(leadSystem, apiKey);
+function getBackupSystem(leadSystem, apiKey, tenantUuid) {
+    return new LeadBackupSystem(leadSystem, apiKey, tenantUuid);
 }
 
 // ===== SISTEMA DE BACKUP AUTOMÁTICO DE LEADS =====
 
-function getTenantBackupDirPath(apiKey) {
-    const dataDir = path.join(__dirname, "data");
-    const tenantDir = path.join(dataDir, "tenants");
-
-    // Garantir que o diretório existe
-    if (!fs.existsSync(tenantDir)) {
-        fs.mkdirSync(tenantDir, { recursive: true });
-    }
-
-    const backupDir = path.join(tenantDir, apiKey, "backups");
-
-    // Garantir que o diretório de backup existe
+function getTenantBackupDirPath(tenantUuid, apiKey = null) {
+    const dir = resolveTenantPath(tenantUuid);
+    const backupDir = path.join(dir, "backups");
     if (!fs.existsSync(backupDir)) {
         fs.mkdirSync(backupDir, { recursive: true });
     }
-
     return backupDir;
 }
 
 class LeadBackupSystem {
-    constructor(leadSystem, apiKey) {
+    constructor(leadSystem, apiKey, tenantUuid) {
         this.leadSystem = leadSystem;
         this.apiKey = apiKey;
-        this.backupDir = getTenantBackupDirPath(this.apiKey);
+        this.tenantUuid = validateTenantUuid(tenantUuid);
+        this.backupDir = getTenantBackupDirPath(this.tenantUuid, this.apiKey);
         this.ensureBackupDirectory();
         this.maxBackups = 7; // Manter últimos 7 dias
         this.backupInterval = 24 * 60 * 60 * 1000; // 24 horas
@@ -2550,7 +2550,7 @@ class LeadBackupSystem {
 
             // Restaurar leads
             this.leadSystem.leads = backupData.leads;
-            this.leadSystem.saveLeads();
+            this.leadSystem.saveLeads(this.leadSystem.tenantUuid);
 
             console.log(`✅ Backup restaurado: ${filename} (${backupData.leadsCount} leads)`);
 
@@ -4965,7 +4965,12 @@ app.delete("/admin/leads/:id", requireApiKey, (req, res) => {
             return res.status(401).json({ success: false, error: "API Key não fornecida" });
         }
 
-        const leadSystem = getLeadSystem(apiKey);
+        const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+        if (!authenticatedTenantId) {
+            return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+        }
+
+        const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
         const removed = leadSystem.deleteLeadById(req.params.id);
 
         if (removed) {
@@ -4988,8 +4993,13 @@ app.post("/admin/leads/backup/create", requireApiKey, ...[billingMiddleware].fil
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
-    const backupSystem = getBackupSystem(leadSystem, apiKey);
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+    const backupSystem = getBackupSystem(leadSystem, apiKey, authenticatedTenantId);
     const result = backupSystem.createBackup("manual");
     res.json(result);
 });
@@ -5001,8 +5011,13 @@ app.get("/admin/leads/backup/list", requireApiKey, (req, res) => {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
-    const backupSystem = getBackupSystem(leadSystem, apiKey);
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+    const backupSystem = getBackupSystem(leadSystem, apiKey, authenticatedTenantId);
     const backups = backupSystem.listBackups();
     res.json({
         success: true,
@@ -5027,8 +5042,13 @@ app.post("/admin/leads/backup/restore", requireApiKey, (req, res) => {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
-    const backupSystem = getBackupSystem(leadSystem, apiKey);
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+    const backupSystem = getBackupSystem(leadSystem, apiKey, authenticatedTenantId);
     const result = backupSystem.restoreBackup(filename);
     res.json(result);
 });
@@ -5043,7 +5063,12 @@ app.get("/admin/appointments", requireApiKey, (req, res) => {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
     const appointments = leadSystem.getAppointments();
 
     console.log(`📅 Retornando ${appointments.length} agendamentos para admin`);
@@ -5062,7 +5087,12 @@ app.get("/admin/appointments/:id", requireApiKey, (req, res) => {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
     const appointment = leadSystem.getAppointmentById(req.params.id);
 
     if (!appointment) {
@@ -5080,13 +5110,18 @@ app.post("/api/appointments", requireApiKey, ...[billingMiddleware].filter(Boole
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
     const { leadId, leadName, leadEmail, leadPhone, datetime, notes, robotName, urlOrigem } = req.body;
 
     if (!datetime) {
         return res.status(400).json({ success: false, error: "Data/hora é obrigatória" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
     const appointment = leadSystem.addAppointment({
         leadId,
         leadName,
@@ -5106,11 +5141,16 @@ app.post("/api/appointments", requireApiKey, ...[billingMiddleware].filter(Boole
 });
 
 // Atualizar status do agendamento
-app.put("/admin/appointments/:id/status", requireApiKey, (req, res) => {
+app.put("/admin/appointments/:id/status", requireApiKey, async (req, res) => {
     const apiKey = req.session.validatedApiKey || req.body.apiKey || req.query.apiKey || (req.session.user && req.session.user.apiKey ? req.session.user.apiKey : null);
 
     if (!apiKey) {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
+    }
+
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
     }
 
     const { status } = req.body;
@@ -5122,11 +5162,30 @@ app.put("/admin/appointments/:id/status", requireApiKey, (req, res) => {
         });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
-    const appointment = leadSystem.updateAppointmentStatus(req.params.id, status);
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+    const updated = await DatabaseHelpers.updateAppointmentStatus(apiKey, req.params.id, status, {
+        tenantUuid: authenticatedTenantId
+    });
 
-    if (!appointment) {
+    if (!updated) {
         return res.status(404).json({ success: false, error: "Agendamento não encontrado" });
+    }
+
+    const appointment = {
+        id: updated.id,
+        leadId: updated.lead_id,
+        datetime: updated.datetime,
+        status: updated.status,
+        notes: updated.notes,
+        createdAt: updated.created_at,
+        ...(updated.metadata && typeof updated.metadata === 'object' ? updated.metadata : {})
+    };
+
+    // Atualiza o cache em memória do singleton para consistência das demais rotas
+    const cached = leadSystem.getAppointmentById(req.params.id);
+    if (cached) {
+        cached.status = appointment.status;
+        cached.updatedAt = new Date().toISOString();
     }
 
     res.json({
@@ -5137,15 +5196,30 @@ app.put("/admin/appointments/:id/status", requireApiKey, (req, res) => {
 });
 
 // Obter agendamentos de um lead específico
-app.get("/admin/leads/:leadId/appointments", requireApiKey, (req, res) => {
+app.get("/admin/leads/:leadId/appointments", requireApiKey, async (req, res) => {
     const apiKey = req.session.validatedApiKey || req.query.apiKey || (req.session.user && req.session.user.apiKey ? req.session.user.apiKey : null);
 
     if (!apiKey) {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
-    const appointments = leadSystem.getAppointmentsByLeadId(req.params.leadId);
+    const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+    if (!authenticatedTenantId) {
+        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+    }
+
+    const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+    const appointments = (await DatabaseHelpers.getAppointmentsByLeadId(apiKey, req.params.leadId, {
+        tenantUuid: authenticatedTenantId
+    })).map(apt => ({
+        id: apt.id,
+        leadId: apt.lead_id,
+        datetime: apt.datetime,
+        status: apt.status,
+        notes: apt.notes,
+        createdAt: apt.created_at,
+        ...(apt.metadata && typeof apt.metadata === 'object' ? apt.metadata : {})
+    }));
 
     res.json({
         success: true,
@@ -5308,11 +5382,15 @@ app.get("/api/docs", (req, res) => {
 app.get("/admin/backup/status", requireApiKey, (req, res) => {
     try {
         const apiKey = req.session.validatedApiKey || req.body.apiKey || req.query.apiKey || (req.session.user && req.session.user.apiKey ? req.session.user.apiKey : null);
-        const leadSystem = getLeadSystem(apiKey);
-        const backupSystem = getBackupSystem(leadSystem, apiKey);
+        const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+        if (!authenticatedTenantId) {
+            return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+        }
+        const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+        const backupSystem = getBackupSystem(leadSystem, apiKey, authenticatedTenantId);
 
         const backups = backupSystem.listBackups();
-        const backupDir = getTenantBackupDirPath(apiKey);
+        const backupDir = getTenantBackupDirPath(authenticatedTenantId, apiKey);
 
         const status = {
             sistema: "Sistema de Backup de Leads",
@@ -5347,8 +5425,12 @@ app.get("/admin/backup/status", requireApiKey, (req, res) => {
 app.post("/admin/backup/test", requireApiKey, (req, res) => {
     try {
         const apiKey = req.session.validatedApiKey || req.body.apiKey || req.query.apiKey || (req.session.user && req.session.user.apiKey ? req.session.user.apiKey : null);
-        const leadSystem = getLeadSystem(apiKey);
-        const backupSystem = getBackupSystem(leadSystem, apiKey);
+        const authenticatedTenantId = req.cliente?.id || req.session?.tenantId || null;
+        if (!authenticatedTenantId) {
+            return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+        }
+        const leadSystem = getLeadSystem(apiKey, authenticatedTenantId);
+        const backupSystem = getBackupSystem(leadSystem, apiKey, authenticatedTenantId);
 
         // Criar backup de teste
         const resultado = backupSystem.createBackup("teste");
@@ -7057,7 +7139,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
             mensagem: cleanUserMessage,
             emocao: estadoEmocional.emocaoPrimaria,
             intencoes: estadoEmocional.intencoesMultiplas
-        });
+        }, tenantId);
 
         // 🎯 OBTER MEMÓRIA DO USUÁRIO
         const memoriaUsuario = superInteligenciaGlobal.memoriaConversacional.get(userId);
@@ -7069,7 +7151,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
 
         // Atualizar estágio do lead se existir
         if (leadId) {
-            const leadSystem = getLeadSystem(apiKey);
+            const leadSystem = getLeadSystem(apiKey, tenantId);
             leadSystem.updateLeadJourneyStage(leadId, journeyStage);
         }
 
@@ -9147,7 +9229,7 @@ app.post("/api/link-conversation", async (req, res) => {
         // Vincular conversationId se não existir
         if (conversationId && !lead.conversationId) {
             lead.conversationId = conversationId;
-            leadSystem.saveLeads();
+            leadSystem.saveLeads(tenantUuid);
         }
         console.log(`🎯 [CHAT-FIRST] Retroactive sync: ${synced} mensagens vinculadas ao lead ${leadId?.substring(0,8)}`);
         res.json({ success: true, synced });
@@ -9166,7 +9248,13 @@ app.get("/api/appointments/:leadId", async (req, res) => {
         return res.status(401).json({ success: false, error: "API Key não fornecida" });
     }
 
-    const leadSystem = getLeadSystem(apiKey);
+    const validation = await validateApiKey(apiKey);
+    if (!validation.success) {
+        return res.status(validation.isInfraError ? 503 : 401).json({ success: false, error: validation.error || "Credencial inválida" });
+    }
+
+    const tenantId = validation.tenant.id;
+    const leadSystem = getLeadSystem(apiKey, tenantId);
     const { leadId } = req.params;
 
     try {
@@ -13133,12 +13221,42 @@ try {
     });
 
     // ===== 📅 SCHEDULING / CALENDÁRIO REAL (SAFE PATCH - SCHED-006) =====
+    // Resolve tenant canônico (UUID) a partir da apiKey autenticada. Fail-closed.
+    async function resolveSchedulingTenant(req, res) {
+        const apiKey = req.session?.validatedApiKey || req.query?.apiKey || req.body?.apiKey;
+        if (!apiKey) {
+            res.status(401).json({ success: false, error: 'API Key obrigatória' });
+            return null;
+        }
+        const validation = await validateApiKey(apiKey);
+        if (!validation.success) {
+            res.status(401).json({ success: false, error: 'Credencial inválida ou revogada' });
+            return null;
+        }
+        return { apiKey, tenantId: validation.tenant.id };
+    }
+
+    function isSchedulingInfraError(error) {
+        if (!error) return false;
+        const code = String(error.code || error.reasonCode || '').toUpperCase();
+        const message = String(error.message || '').toLowerCase();
+        const infraCodes = new Set([
+            'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'EAI_AGAIN',
+            '57P01', '57014', '08006', '08003', '53300', '57P03',
+            'SQLITE_BUSY', 'SQLITE_CANTOPEN', 'SQLITE_IOERR'
+        ]);
+        if (infraCodes.has(code)) return true;
+        if (/^(DB|SCHEDULING)_(UNAVAILABLE|ERROR|TIMEOUT|CONNECTION)/.test(code)) return true;
+        return /database (connection|unavailable)|could not connect|connection (refused|reset|closed)|service unavailable|temporarily unavailable|indisponibil/i.test(message);
+    }
+
     if (schedulingManager) {
         // GET disponibilidade do tenant
         app.get('/api/availability', requireApiKeyV3, async (req, res) => {
             try {
-                const apiKey = req.session.validatedApiKey || req.query.apiKey || req.body.apiKey;
-                const tenantId = apiKey;
+                const resolved = await resolveSchedulingTenant(req, res);
+                if (!resolved) return;
+                const { apiKey, tenantId } = resolved;
                 const availability = await schedulingManager.getAvailability(tenantId);
                 const blockedDates = await schedulingManager.getBlockedDates(tenantId);
                 const publicHash = schedulingManager.generatePublicHash(apiKey);
@@ -13152,8 +13270,9 @@ try {
         // PUT salvar disponibilidade do tenant
         app.put('/api/availability', requireApiKeyV3, async (req, res) => {
             try {
-                const apiKey = req.session.validatedApiKey || req.query.apiKey || req.body.apiKey;
-                const tenantId = apiKey;
+                const resolved = await resolveSchedulingTenant(req, res);
+                if (!resolved) return;
+                const { apiKey, tenantId } = resolved;
                 const { slots } = req.body;
                 if (!Array.isArray(slots)) {
                     return res.status(400).json({ success: false, error: 'slots deve ser um array' });
@@ -13169,8 +13288,9 @@ try {
         // POST adicionar data bloqueada
         app.post('/api/availability/blocked', requireApiKeyV3, ...[billingMiddleware].filter(Boolean), async (req, res) => {
             try {
-                const apiKey = req.session.validatedApiKey || req.query.apiKey || req.body.apiKey;
-                const tenantId = apiKey;
+                const resolved = await resolveSchedulingTenant(req, res);
+                if (!resolved) return;
+                const { apiKey, tenantId } = resolved;
                 const { date, reason } = req.body;
                 if (!date) return res.status(400).json({ success: false, error: 'date é obrigatório' });
                 const result = await schedulingManager.addBlockedDate(tenantId, date, reason);
@@ -13184,8 +13304,9 @@ try {
         // DELETE remover data bloqueada
         app.delete('/api/availability/blocked/:id', requireApiKeyV3, async (req, res) => {
             try {
-                const apiKey = req.session.validatedApiKey || req.query.apiKey || req.body.apiKey;
-                const tenantId = apiKey;
+                const resolved = await resolveSchedulingTenant(req, res);
+                if (!resolved) return;
+                const { apiKey, tenantId } = resolved;
                 await schedulingManager.removeBlockedDate(tenantId, req.params.id);
                 res.json({ success: true });
             } catch (error) {
@@ -13207,8 +13328,12 @@ try {
                 if (!apiKey) {
                     return res.status(404).json({ success: false, error: 'Calendário não encontrado' });
                 }
-                const tenantId = apiKey;
-                const slots = await schedulingManager.getPublicSlots(tenantId);
+                const validation = await validateApiKey(apiKey);
+                if (!validation.success) {
+                    return res.status(401).json({ success: false, error: 'Credencial inválida ou revogada' });
+                }
+                const tenantId = validation.tenant.id;
+                const slots = await schedulingManager.getPublicSlots(tenantId, 14, apiKey);
                 res.json({ success: true, slots });
             } catch (error) {
                 console.error('❌ [Scheduling] Erro GET public slots:', error.message);
@@ -13236,28 +13361,77 @@ try {
                 if (!apiKey) {
                     return res.status(404).json({ success: false, error: 'Calendário não encontrado' });
                 }
+                const validation = await validateApiKey(apiKey);
+                if (!validation.success) {
+                    return res.status(401).json({ success: false, error: 'Credencial inválida ou revogada' });
+                }
+                const tenantId = validation.tenant.id;
                 const { name, email, phone, date, time, notes } = req.body;
                 if (!date || !time) {
                     return res.status(400).json({ success: false, error: 'date e time são obrigatórios' });
                 }
-                // Usar o sistema de agendamento existente
-                const leadSystem = getLeadSystem(apiKey);
-                const appointment = leadSystem.addAppointment({
-                    leadId: req.body.leadId || null,
-                    leadName: name || 'Não informado',
-                    leadEmail: email || 'Não informado',
-                    leadPhone: phone || '',
-                    datetime: `${date} ${time}`,
-                    notes: notes || 'Agendado via calendário',
-                    robotName: 'Calendário Online'
-                });
-                // Fase 2B: Resposta sanitizada — não expor PII completo
-                res.json({
-                    success: true,
-                    appointmentId: appointment?.id,
-                    datetime: appointment?.datetime,
-                    status: appointment?.status
-                });
+                // Usar reserva canônica: identidade do tenant, slot_key e índice único no banco.
+                // A pré-verificação de disponibilidade NÃO substitui a garantia estrutural.
+                if (!schedulingManager || typeof schedulingManager.bookAppointment !== 'function') {
+                    return res.status(503).json({
+                        success: false,
+                        error: 'SCHEDULING_UNAVAILABLE',
+                        message: 'Infraestrutura de agendamento indisponível no momento'
+                    });
+                }
+
+                try {
+                    const appointment = await schedulingManager.bookAppointment(tenantId, apiKey, {
+                        leadId: req.body.leadId || null,
+                        leadName: name || 'Não informado',
+                        leadEmail: email || 'Não informado',
+                        leadPhone: phone || '',
+                        datetime: `${date} ${time}`,
+                        status: 'confirmado',
+                        notes: notes || 'Agendado via calendário',
+                        robotName: 'Calendário Online',
+                        urlOrigem: 'public_calendar',
+                        metadata: {
+                            leadName: name || 'Não informado',
+                            leadEmail: email || 'Não informado',
+                            leadPhone: phone || '',
+                            urlOrigem: 'public_calendar',
+                            createdAt: new Date().toISOString()
+                        }
+                    });
+                    // Fase 2B: Resposta sanitizada — não expor PII completo
+                    res.json({
+                        success: true,
+                        appointmentId: appointment?.id,
+                        datetime: appointment?.datetime,
+                        status: appointment?.status
+                    });
+                } catch (bookingError) {
+                    if (bookingError.code === 'SLOT_CONFLICT') {
+                        return res.status(409).json({
+                            success: false,
+                            error: 'Slot indisponível',
+                            code: 'SLOT_CONFLICT'
+                        });
+                    }
+                    if (bookingError.code === 'APPOINTMENT_DATETIME_INVALID') {
+                        return res.status(400).json({
+                            success: false,
+                            error: 'data/time inválidos',
+                            code: 'APPOINTMENT_DATETIME_INVALID'
+                        });
+                    }
+                    if (isSchedulingInfraError(bookingError)) {
+                        console.error('❌ [Scheduling] Infraestrutura indisponível ao agendar:', bookingError.message);
+                        return res.status(503).json({
+                            success: false,
+                            error: 'SCHEDULING_UNAVAILABLE',
+                            message: 'Infraestrutura de agendamento indisponível no momento'
+                        });
+                    }
+                    console.error('❌ [Scheduling] Erro POST public book:', bookingError.message);
+                    return res.status(500).json({ success: false, error: 'Erro interno ao processar agendamento' });
+                }
             } catch (error) {
                 console.error('❌ [Scheduling] Erro POST public book:', error.message);
                 res.status(500).json({ success: false, error: 'Erro interno ao processar agendamento' });
@@ -13880,7 +14054,16 @@ try {
             // Priorizar sessão para evitar conflito (TENANCY SAFE)
             const apiKey = req.session?.validatedApiKey || req.query.apiKey;
             const tenantUuid = req.session?.tenantId;
-            if (!apiKey && !tenantUuid) return res.status(401).json({ success: false, error: 'API Key não fornecida' });
+            if (!apiKey || !tenantUuid) return res.status(401).json({ success: false, error: 'API Key e tenant são obrigatórios' });
+
+            // Validar a credencial via API Key Manager para garantir associação apiKey↔tenant
+            const validation = await validateApiKey(apiKey);
+            if (!validation.success) {
+                return res.status(validation.isInfraError ? 503 : 401).json({ success: false, error: validation.error || "Credencial inválida" });
+            }
+            if (String(validation.tenant.id) !== String(tenantUuid)) {
+                return res.status(401).json({ success: false, error: "Associação API key/tenant inválida" });
+            }
             try {
                 if (featureFlags && featureFlags.isEnabled('FEATURE_MEUS_ASSISTENTES') === false) {
                     return res.status(403).json({ success: false, error: 'Funcionalidade desabilitada' });
@@ -13915,7 +14098,7 @@ try {
             // SAFE PATCH - BUG-LEADS-002: Contagem de leads usando mesma fonte do Dashboard
             let totalLeads = 0;
             try {
-                const leadSys = getLeadSystem(apiKey);
+                const leadSys = getLeadSystem(apiKey, tenantUuid);
                 totalLeads = leadSys.getLeads().length;
             } catch (leadsErr) {
                 // Silencioso — leads é best-effort
@@ -14167,7 +14350,8 @@ try {
         try {
             const { initEmailQueue, processEmailQueue } = require('./email-queue-worker');
             initEmailQueue().catch(e => console.warn('⚠️ [EmailQueue] Init falhou:', e.message)); // R3.4a
-            setInterval(() => processEmailQueue().catch(e => console.error('❌ [EmailQueue] Interval:', e.message)), 5 * 60 * 1000); // R3.4b
+            const emailQueueTimer = setInterval(() => processEmailQueue().catch(e => console.error('❌ [EmailQueue] Interval:', e.message)), 5 * 60 * 1000);
+            if (emailQueueTimer && typeof emailQueueTimer.unref === 'function') emailQueueTimer.unref();
             // Processar imediatamente na inicialização (emails pendentes)
             setTimeout(() => processEmailQueue().catch(e => console.error('❌ [EmailQueue] Boot:', e.message)), 10000); // R3.4c
             console.log('📧 [Onboarding] Email Queue Worker ativo (interval: 5min)');
@@ -14220,7 +14404,8 @@ try {
             const { scheduleWeeklyReports } = require('./weekly-report');
             // Agendar para executar 1x por semana (segunda-feira 9h)
             const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-            setInterval(() => scheduleWeeklyReports().catch(e => console.error('❌ [WeeklyReport] Interval:', e.message)), WEEK_MS); // R3.5a
+            const weeklyReportTimer = setInterval(() => scheduleWeeklyReports().catch(e => console.error('❌ [WeeklyReport] Interval:', e.message)), WEEK_MS); // R3.5a
+            if (weeklyReportTimer && typeof weeklyReportTimer.unref === 'function') weeklyReportTimer.unref();
             // Primeira execução: 30s após boot (para testar)
             setTimeout(() => scheduleWeeklyReports().catch(e => console.error('❌ [WeeklyReport] Boot:', e.message)), 30000); // R3.5b
             console.log('📊 Weekly Report habilitado (interval: 7 dias)');
@@ -14434,3 +14619,5 @@ try {
     }));
     process.exit(1);
 });
+
+module.exports = { getLeadSystem, reloadTenantAppointmentsCache };

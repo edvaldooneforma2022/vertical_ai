@@ -21,6 +21,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { validateTenantId } = require('./lib/tenant-identity-helper');
 const { isWhatsAppOperational } = require('./lib/whatsapp-gate');
+const { computeSlotKey } = require('./lib/scheduling/slot-key');
 
 // ════════════════════════════════════════════════════════════════
 // V21 PARITY: Auditoria de paridade WhatsApp ↔ Link Curto
@@ -516,36 +517,56 @@ class WhatsAppChannel {
                 return { success: false, reason: 'cas_failed', pendingState: state || 'not_found' };
             }
 
-            // ── PASSO 2: INSERT appointment ──
+            // ── PASSO 2: INSERT appointment (slot_key canônico + savepoint) ──
             const appointmentId = crypto.randomBytes(8).toString('hex');
             const scheduleRefId = String(pending.id);
+            const slotKey = computeSlotKey(`${pending.selected_date} ${pending.selected_time}`);
+            if (!slotKey) {
+                await client.query('ROLLBACK');
+                return { success: false, reason: 'invalid_datetime' };
+            }
 
-            const insertResult = await client.query(
-                `INSERT INTO tenant_appointments
-                    (id, api_key, lead_id, datetime, status, notes, metadata,
-                     schedule_ref_id, tenant_uuid)
-                 VALUES ($1, $2, $3, $4, 'pendente', $5, $6, $7, $8)
-                 ON CONFLICT (schedule_ref_id)
-                    WHERE schedule_ref_id IS NOT NULL
-                 DO NOTHING
-                 RETURNING id`,
-                [
-                    appointmentId,
-                    pending.api_key,
-                    lead?.id || null,
-                    `${pending.selected_date} ${pending.selected_time}`,
-                    'Agendado via WhatsApp Conversacional',
-                    JSON.stringify({
-                        leadName:  lead?.nome || lead?.name || 'WhatsApp',
-                        leadEmail: lead?.email || '',
-                        leadPhone: lead?.wa_phone || lead?.telefone || '',
-                        robotName: 'WhatsApp Conversacional',
-                        createdAt: new Date().toISOString()
-                    }),
-                    scheduleRefId,
-                    tenantId
-                ]
-            );
+            await client.query('SAVEPOINT sp_appointment_insert');
+            let insertResult;
+            try {
+                insertResult = await client.query(
+                    `INSERT INTO tenant_appointments
+                        (id, api_key, lead_id, datetime, slot_key, status, notes, metadata,
+                         schedule_ref_id, tenant_uuid)
+                     VALUES ($1, $2, $3, $4, $5, 'pendente', $6, $7, $8, $9)
+                     ON CONFLICT (schedule_ref_id)
+                        WHERE schedule_ref_id IS NOT NULL
+                     DO NOTHING
+                     RETURNING id`,
+                    [
+                        appointmentId,
+                        pending.api_key,
+                        lead?.id || null,
+                        `${pending.selected_date} ${pending.selected_time}`,
+                        slotKey,
+                        'Agendado via WhatsApp Conversacional',
+                        JSON.stringify({
+                            leadName:  lead?.nome || lead?.name || 'WhatsApp',
+                            leadEmail: lead?.email || '',
+                            leadPhone: lead?.wa_phone || lead?.telefone || '',
+                            robotName: 'WhatsApp Conversacional',
+                            createdAt: new Date().toISOString()
+                        }),
+                        scheduleRefId,
+                        tenantId
+                    ]
+                );
+            } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT sp_appointment_insert');
+                if (err && err.code === '23505' && String(err.constraint || '').includes('tenant_slot')) {
+                    // Slot ocupado por outro agendamento: desfaz CAS/insert.
+                    await client.query('ROLLBACK');
+                    return { success: false, reason: 'slot_unavailable' };
+                }
+                await client.query('ROLLBACK');
+                throw err;
+            }
+            await client.query('RELEASE SAVEPOINT sp_appointment_insert');
 
             // ── PASSO 3: Recuperar appointment (novo ou existente) ──
             let finalAppointmentId;
@@ -732,7 +753,7 @@ class WhatsAppChannel {
                 }
 
                 // 2. Verificar singleton existente
-                const leadSystem = this.deps.getLeadSystem(targetApiKey);
+                const leadSystem = this.deps.getLeadSystem(targetApiKey, tenantId);
                 if (!leadSystem) return;
 
                 if (!isTenantMatch && leadSystem.tenantUuid) {
@@ -745,11 +766,6 @@ class WhatsAppChannel {
                 if (!isTenantMatch && this.deps.getApiKeyManager) {
                     console.warn(`[SCHEDULE][ISOLAMENTO] Bloqueada tentativa de inserir appointment no singleton ${targetApiKey.substring(0, 8)}...: tenantId incompatível com ${tenantId}`);
                     return;
-                }
-
-                // Associar tenantUuid ao singleton caso ainda não possua
-                if (!leadSystem.tenantUuid) {
-                    leadSystem.tenantUuid = tenantId;
                 }
 
                 // Inicializar array de appointments com segurança
@@ -2220,7 +2236,7 @@ class WhatsAppChannel {
             // 3. Atualizar histórico do lead
             if (lead) {
                 try {
-                    const ls = this.getLeadSystem(apiKey);
+                    const ls = this.getLeadSystem(apiKey, tenantId);
                     ls.updateLeadConversation(lead.id, text, true);
                 } catch (e) { /* não bloqueia */ }
             }
@@ -2406,7 +2422,7 @@ class WhatsAppChannel {
             // Atualizar histórico com resposta da IA se envio for bem-sucedido
             if (sendResult?.success && lead) {
                 try {
-                    const ls = this.getLeadSystem(apiKey);
+                    const ls = this.getLeadSystem(apiKey, tenantId);
                     ls.updateLeadConversation(lead.id, adapted, false);
                 } catch (e) { /* não bloqueia */ }
             }
