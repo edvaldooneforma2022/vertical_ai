@@ -283,3 +283,109 @@ describe('Etapa 2 — isV2ApiKey', () => {
         expect(isV2ApiKey(123)).toBe(false);
     });
 });
+
+describe('Etapa 2 — Critérios de aceitação: V1 unificado por hash', () => {
+    beforeEach(() => {
+        resetDbMock();
+    });
+
+    test('V1 valida por key_hash mesmo quando key_value diferem (não usa plaintext)', async () => {
+        const rawKey = 'minha-chave-secreta';
+        const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+        // O banco tem key_value DIFERENTE da chave fornecida, mas key_hash corresponde
+        mockDb.query.mockResolvedValueOnce({
+            rows: [
+                { id: 1, tenant_id: TENANT_UUID_A, key_value: 'outra-coisa-qualquer', key_hash: keyHash, active: true }
+            ]
+        });
+
+        const result = await verifyApiKeyCredential(mockDb, rawKey);
+        expect(result.valid).toBe(true);
+        expect(result.tenantId).toBe(TENANT_UUID_A);
+        expect(result.isLegacy).toBe(true);
+    });
+
+    test('V1 não expõe keyValue no resultado', async () => {
+        const rawKey = 'chave-sem-exposicao';
+        const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+        mockDb.query.mockResolvedValueOnce({
+            rows: [
+                { id: 1, tenant_id: TENANT_UUID_A, key_value: rawKey, key_hash: keyHash, active: true }
+            ]
+        });
+
+        const result = await verifyApiKeyCredential(mockDb, rawKey);
+        expect(result.keyValue).toBeUndefined();
+        expect(result.valid).toBe(true);
+    });
+
+    test('V1 e V2 convergem para o mesmo tenantId canônico', async () => {
+        // V1: mesmo tenant via key_hash
+        const v1Hash = crypto.createHash('sha256').update('v1-key-tenant-a').digest('hex');
+        mockDb.query.mockResolvedValueOnce({
+            rows: [{ id: 1, tenant_id: TENANT_UUID_A, key_value: 'v1-key-tenant-a', key_hash: v1Hash, active: true }]
+        });
+        const v1Result = await verifyApiKeyCredential(mockDb, 'v1-key-tenant-a');
+        expect(v1Result.valid).toBe(true);
+        expect(v1Result.tenantId).toBe(TENANT_UUID_A);
+
+        // V2: mesmo tenant via key_hash + bcrypt
+        const v2Hash = await bcrypt.hash('lm_live_key_tenant_a', 10);
+        mockDb.query.mockResolvedValueOnce({
+            rows: [
+                { id: 2, key_prefix: 'lm_live_key_', tenant_id: TENANT_UUID_A, key_hash: v2Hash, status: 'active', expires_at: null, scopes: '["*"]', allowed_ips: '[]', allowed_domains: '[]' }
+            ]
+        });
+        const v2Result = await verifyApiKeyCredential(mockDb, 'lm_live_key_tenant_a');
+        expect(v2Result.valid).toBe(true);
+        expect(v2Result.tenantId).toBe(TENANT_UUID_A);
+        expect(v1Result.tenantId).toBe(v2Result.tenantId);
+    });
+
+    test('Dois tenants podem ter key_prefix igual com chaves distintas', async () => {
+        const manager = new ApiKeyManager(mockDb, true);
+        const prefix = 'lm_live_shared';
+
+        // Primeiro createKey para tenant A
+        mockDb.query.mockResolvedValueOnce({ rows: [] }); // existingCheck: sem duplicidade
+        mockDb.query.mockResolvedValueOnce({
+            rows: [{ id: 10, key_prefix: prefix, tenant_id: TENANT_UUID_A, name: 'key A', scopes: '["*"]', status: 'active', created_at: new Date().toISOString(), expires_at: null }]
+        });
+        const resultA = await manager.createKey(TENANT_UUID_A, 'key A');
+        expect(resultA.keyId).toBe(10);
+
+        // Segundo createKey para tenant B com MESMO prefixo — deve ser aceito
+        // (o prefixo não é critério de unicidade global)
+        mockDb.query.mockResolvedValueOnce({ rows: [] }); // existingCheck: sem duplicidade para tenant B
+        mockDb.query.mockResolvedValueOnce({
+            rows: [{ id: 11, key_prefix: prefix, tenant_id: TENANT_UUID_B, name: 'key B', scopes: '["*"]', status: 'active', created_at: new Date().toISOString(), expires_at: null }]
+        });
+        const resultB = await manager.createKey(TENANT_UUID_B, 'key B');
+        expect(resultB.keyId).toBe(11);
+        // O prefixo retornado é o gerado internamente (aleatório); o que importa
+        // é que a criação não foi rejeitada por colisão de prefixo entre tenants.
+        expect(resultB.prefix).toMatch(/^lm_live_/);
+        expect(resultB.key_prefix).toBe(prefix);
+    });
+
+    test('Revogação e expiração continuam funcionando após unificação V1', async () => {
+        // V1 revogada
+        const revokedHash = crypto.createHash('sha256').update('revoked-key').digest('hex');
+        mockDb.query.mockResolvedValueOnce({
+            rows: [{ id: 1, tenant_id: TENANT_UUID_A, key_value: 'revoked-key', key_hash: revokedHash, active: false }]
+        });
+        const revoked = await verifyApiKeyCredential(mockDb, 'revoked-key');
+        expect(revoked.valid).toBe(false);
+        expect(revoked.reasonCode).toBe('KEY_REVOKED');
+
+        // V2 expirada
+        const expiredHash = await bcrypt.hash('lm_live_expired_key', 10);
+        const expiredDate = new Date(Date.now() - 86400000).toISOString();
+        mockDb.query.mockResolvedValueOnce({
+            rows: [{ id: 2, key_prefix: 'lm_live_expir', tenant_id: TENANT_UUID_A, key_hash: expiredHash, status: 'active', expires_at: expiredDate, scopes: '["*"]', allowed_ips: '[]', allowed_domains: '[]' }]
+        });
+        const expired = await verifyApiKeyCredential(mockDb, 'lm_live_expired_key');
+        expect(expired.valid).toBe(false);
+        expect(expired.reasonCode).toBe('KEY_EXPIRED');
+    });
+});

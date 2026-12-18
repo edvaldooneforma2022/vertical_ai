@@ -3132,7 +3132,9 @@ class WhatsAppChannel {
                 return;
             }
 
-            const canonicalTenantId = resolvedTenantUuid || apiKey;
+            // tenant_id e tenant_uuid recebem SOMENTE o UUID canônico resolvido.
+            // Nunca usar apiKey (credencial) como identidade de tenant.
+            const canonicalTenantId = resolvedTenantUuid;
 
             // Se for mensagem de entrada da Meta já persistida no claim, atualizar lead e conversa (sem alterar status prematuramente)
             if (provider === 'meta' && direction === 'inbound' && waMessageId) {

@@ -1504,7 +1504,7 @@ function setupRoutes(app) {
                     }
                     targetScope = {
                         ownerTenantId: String(credRes.tenantId).trim(),
-                        ownerApiKey: credRes.keyValue || userId
+                        ownerApiKey: null
                     };
                 } else if (UUID_RE.test(userId)) {
                     const tenantRowRes = await dbAdapter.query(

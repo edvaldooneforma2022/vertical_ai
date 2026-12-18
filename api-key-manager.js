@@ -131,28 +131,22 @@ async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {
     }
 
     // --- LÓGICA LEGADO V1 (Sistema Antigo) ---
-    let result = await db.query(
-        `SELECT * FROM api_keys WHERE key_value = $1`,
-        [rawKey]
+    // Validação unificada por hash SHA-256 (nunca por key_value em plaintext).
+    const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+    const result = await db.query(
+        `SELECT * FROM api_keys WHERE key_hash = $1`,
+        [keyHash]
     );
-
-    if (!result || !result.rows || result.rows.length === 0) {
-        const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
-        result = await db.query(
-            `SELECT * FROM api_keys WHERE key_hash = $1`,
-            [keyHash]
-        );
-    }
 
     const rows = (result && result.rows) || [];
     if (rows.length === 0) {
         return { valid: false, reason: 'Key legada não encontrada', reasonCode: 'KEY_NOT_FOUND', isLegacy: true };
     }
 
-    // Detectar ambiguidade: mesma key_value/key_hash associada a múltiplos tenants
+    // Detectar ambiguidade: mesma key_hash associada a múltiplos tenants
     const distinctTenants = new Set(rows.map(r => r.tenant_id));
     if (distinctTenants.size > 1) {
-        console.log(`🚫 [SECURITY] Key LEGADA AMBÍGUA: key_value associada a ${distinctTenants.size} tenants diferentes`);
+        console.log(`🚫 [SECURITY] Key LEGADA AMBÍGUA: key_hash associada a ${distinctTenants.size} tenants diferentes`);
         return {
             valid: false,
             reason: 'Credencial ambígua — associada a múltiplos tenants',
@@ -170,7 +164,6 @@ async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {
             reasonCode: 'KEY_REVOKED',
             tenantId: row.tenant_id,
             keyId: `legacy_${row.id}`,
-            keyValue: row.key_value || rawKey,
             isLegacy: true
         };
     }
@@ -179,7 +172,6 @@ async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {
         valid: true,
         keyId: `legacy_${row.id}`,
         tenantId: row.tenant_id,
-        keyValue: row.key_value || rawKey,
         scopes: ['*'],
         allowedIps: [],
         allowedDomains: [],
@@ -240,7 +232,6 @@ async function verifyCredentialAndTenantInDb(db, rawKey, { updateLastUsed = fals
         return {
             ...tenantResult,
             keyId: keyResult.keyId,
-            keyValue: keyResult.keyValue,
             isLegacy: keyResult.isLegacy || false,
             isV2: keyResult.isV2 || false
         };
@@ -249,7 +240,6 @@ async function verifyCredentialAndTenantInDb(db, rawKey, { updateLastUsed = fals
     return {
         valid: true,
         keyId: keyResult.keyId,
-        keyValue: keyResult.keyValue,
         tenantId: keyResult.tenantId,
         tenantStatus: tenantResult.tenantStatus,
         tenantName: tenantResult.tenantName,
@@ -309,11 +299,13 @@ class ApiKeyManager {
         // Lookup determinístico para unicidade estrutural da credencial (não é a key plaintext)
         const keyLookup = crypto.createHash('sha256').update(rawKey).digest('hex');
 
-        // Verificar se já existe uma chave com o mesmo hash/prefixo/lookup para qualquer tenant
-        // (prevenção contra duplicidade de credencial entre tenants; a unique index é a garantia final)
+        // Verificar se já existe uma chave com o mesmo hash ou lookup para qualquer tenant
+        // (prevenção contra duplicidade de credencial entre tenants; a unique index em key_lookup é a garantia final)
+        // key_prefix é propositalmente NÃO usado aqui: dois tenants podem ter prefixes iguais
+        // com chaves distintas — o prefixo serve apenas para busca/visualização, não unicidade.
         const existingCheck = await this.db.query(
-            `SELECT id, tenant_id FROM api_keys_v2 WHERE key_hash = $1 OR key_prefix = $2 OR key_lookup = $3`,
-            [keyHash, prefix, keyLookup]
+            `SELECT id, tenant_id FROM api_keys_v2 WHERE key_hash = $1 OR key_lookup = $2`,
+            [keyHash, keyLookup]
         );
         if (existingCheck.rows.length > 0) {
             const existingTenant = existingCheck.rows[0].tenant_id;

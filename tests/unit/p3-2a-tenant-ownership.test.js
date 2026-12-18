@@ -81,8 +81,8 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
         const apiKeys = overrides.apiKeys || {
             [KEY_A]: { id: 'ka', tenant_id: UUID_A, key_value: KEY_A, key_hash: crypto.createHash('sha256').update(KEY_A).digest('hex'), active: 1 },
             [KEY_B]: { id: 'kb', tenant_id: UUID_B, key_value: KEY_B, key_hash: crypto.createHash('sha256').update(KEY_B).digest('hex'), active: 1 },
-            'LMV7-INACT-V1': { id: 'ki', tenant_id: UUID_A, key_value: 'LMV7-INACT-V1', key_hash: 'h_inact', active: 0 },
-            'LMV7-SUSPTEN-V1': { id: 'ks', tenant_id: '55555555-5555-4555-8555-555555555555', key_value: 'LMV7-SUSPTEN-V1', key_hash: 'h_susp', active: 1 }
+            'LMV7-INACT-V1': { id: 'ki', tenant_id: UUID_A, key_value: 'LMV7-INACT-V1', key_hash: crypto.createHash('sha256').update('LMV7-INACT-V1').digest('hex'), active: 0 },
+            'LMV7-SUSPTEN-V1': { id: 'ks', tenant_id: '55555555-5555-4555-8555-555555555555', key_value: 'LMV7-SUSPTEN-V1', key_hash: crypto.createHash('sha256').update('LMV7-SUSPTEN-V1').digest('hex'), active: 1 }
         };
 
         const apiKeysV2 = overrides.apiKeysV2 || [
