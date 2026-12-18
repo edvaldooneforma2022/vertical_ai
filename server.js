@@ -555,6 +555,15 @@ try {
     console.log('⚠️ [V13.2.1] Checkout Classifier não disponível:', e.message);
 }
 
+// 🔒 V13.3 — Checkout Authority (autoridade única de checkout)
+let _checkoutAuthority = null;
+try {
+    _checkoutAuthority = require('./lib/checkout-authority');
+    console.log('✅ [V13.3] Checkout Authority carregado (autoridade única de checkout)');
+} catch (e) {
+    console.log('⚠️ [V13.3] Checkout Authority não disponível:', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V15.5 — KNOWLEDGE ENFORCEMENT LAYER (STABLE)
 // Corrige respostas genéricas/fracas usando dados reais (V14.3)
@@ -9711,10 +9720,56 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
             console.warn('[V10.1] ⚠️ Checkout blocker erro (resposta mantida):', _v101Err.message);
         }
 
+        // 🔒 [V13.3] CHECKOUT AUTHORITY — decisão única de checkout
+        // Consolida a escolha do checkout em uma autoridade só (Contrato 004).
+        // Substitui as sobreposições de Force Checkout, Safe Checkout, Fallback,
+        // Discovery, Click Discovery e V13 Multi-Checkout.
+        let _v133AuthorityUrl = null;
+        let _v133AuthorityDecision = 'none';
+        try {
+            if (_checkoutAuthority && apiKey && typeof apiKey === 'string' && apiKey.length >= 5) {
+                const _v133SalesUrl = processedPageData?.url || processedPageData?.salesUrl || url || null;
+                const _v133Mode = (processedPageData && processedPageData.salesMode) ||
+                    req.body?.salesMode || req.body?.sales_mode ||
+                    process.env.SALES_LAYER_MODE || 'auto';
+                const _v133TenantConfig = req.cliente || null;
+
+                const _v133Result = await _checkoutAuthority.resolveCheckout({
+                    apiKey,
+                    salesUrl: _v133SalesUrl,
+                    pageData: processedPageData || {},
+                    message: message || '',
+                    intent: (_chatUniversalDecision && _chatUniversalDecision.intent) || undefined,
+                    mode: _v133Mode,
+                    featureFlags,
+                    db,
+                    tenantConfig: _v133TenantConfig
+                });
+
+                _v133AuthorityUrl = _v133Result.url;
+                _v133AuthorityDecision = _v133Result.decision;
+
+                if (_v133AuthorityUrl && _v133Result.valid) {
+                    console.log(`[V13.3-AUTHORITY] ✅ Checkout definido pela autoridade: url=${_v133AuthorityUrl.substring(0, 60)} | source=${_v133Result.source} | type=${_v133Result.type} | reason=${_v133Result.reason} | tenant=${apiKey.substring(0, 8)}...`);
+                } else if (_v133AuthorityDecision === 'no_checkout') {
+                    console.log(`[V13.3-AUTHORITY] ℹ️ Sem checkout disponível (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                } else if (_v133AuthorityDecision === 'bypass') {
+                    console.log(`[V13.3-AUTHORITY] ⏭️ Bypass (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                } else if (_v133AuthorityDecision === 'invalid') {
+                    console.warn(`[V13.3-AUTHORITY] ⛔ Checkout inválido (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                } else if (_v133AuthorityDecision === 'error') {
+                    console.warn(`[V13.3-AUTHORITY] ⚠️ Erro na autoridade (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                }
+            }
+        } catch (_v133Err) {
+            console.warn('[V13.3-AUTHORITY] ⚠️ Erro (resposta mantida):', _v133Err.message);
+        }
+
         // 🔒 [V11.3.2] FASE 2 BLINDADA — ORQUESTRAÇÃO FINAL DE VENDAS
         // FIX V11.3.3: Recalcular hasCheckout/forceCheckout AQUI (processedPageData já existe)
         try {
-            const checkout = processedPageData?.checkoutLink;
+            // 🔒 [V13.3] A autoridade de checkout tem prioridade sobre pageData
+            const checkout = _v133AuthorityUrl || processedPageData?.checkoutLink;
             const _blindHasCheckout = !!checkout;
             const _blindForceCheckout = _blindHasCheckout && buyIntent;
 
