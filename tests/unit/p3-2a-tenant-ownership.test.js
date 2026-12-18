@@ -628,6 +628,7 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
             const dbSrc = fs.readFileSync(path.join(__dirname, '../../database.js'), 'utf8');
             const origEnvUrl = process.env.DATABASE_URL;
             const origEnvPg = process.env.USE_POSTGRES;
+            const origEnvDbPath = process.env.DB_PATH;
             if (usePostgres) {
                 process.env.USE_POSTGRES = 'true';
                 delete process.env.DATABASE_URL;
@@ -636,12 +637,17 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
                 delete process.env.USE_POSTGRES;
             }
 
+            process.env.DB_PATH = path.join(sandboxDir, 'data', 'linkmagico.db');
             const mod = { exports: {} };
+            const projectRoot = path.resolve(__dirname, '..', '..');
             const customRequire = (reqPath) => {
                 if (reqPath === 'better-sqlite3') return require('better-sqlite3');
                 if (reqPath === './lib/encryption') return { encryptionManager: { enabled: false } };
                 if (reqPath === 'pg') {
                     return { Pool: pgPoolFactory };
+                }
+                if (reqPath.startsWith('.')) {
+                    return require(path.resolve(projectRoot, reqPath));
                 }
                 return require(reqPath);
             };
@@ -661,6 +667,8 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
                 else process.env.DATABASE_URL = origEnvUrl;
                 if (origEnvPg === undefined) delete process.env.USE_POSTGRES;
                 else process.env.USE_POSTGRES = origEnvPg;
+                if (origEnvDbPath === undefined) delete process.env.DB_PATH;
+                else process.env.DB_PATH = origEnvDbPath;
             }
         }
 

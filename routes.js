@@ -2123,7 +2123,18 @@ function setupRoutes(app) {
             let totalLeads = 0;
             try {
                 if (getLeadSystem) {
-                    const leadSystem = getLeadSystem(apiKey);
+                    const tenantUuid = req.session?.tenantId;
+                    if (!tenantUuid) {
+                        return res.status(401).json({ success: false, error: "Tenant não autenticado" });
+                    }
+                    const validation = await validateApiKey(apiKey);
+                    if (!validation.success) {
+                        return res.status(validation.isInfraError ? 503 : 401).json({ success: false, error: validation.error || "Credencial inválida" });
+                    }
+                    if (String(validation.tenant.id) !== String(tenantUuid)) {
+                        return res.status(401).json({ success: false, error: "Associação API key/tenant inválida" });
+                    }
+                    const leadSystem = getLeadSystem(apiKey, tenantUuid);
                     const leads = leadSystem.getLeads();
                     totalLeads = leads ? leads.length : 0;
                 } else {
@@ -2190,7 +2201,18 @@ function setupRoutes(app) {
             // 1. 🎯 Limpar Leads (JSON + PostgreSQL)
             try {
                 if (getLeadSystem && robotName) {
-                    const leadSystem = getLeadSystem(apiKey);
+                    const tenantUuid = req.session?.tenantId;
+                    if (!tenantUuid) {
+                        throw new Error('Tenant não autenticado');
+                    }
+                    const validation = await validateApiKey(apiKey);
+                    if (!validation.success) {
+                        throw new Error(validation.error || 'Credencial inválida');
+                    }
+                    if (String(validation.tenant.id) !== String(tenantUuid)) {
+                        throw new Error('Associação API key/tenant inválida');
+                    }
+                    const leadSystem = getLeadSystem(apiKey, tenantUuid);
                     if (leadSystem && typeof leadSystem.deleteLeadsByRobotName === 'function') {
                         cleanup.leads = leadSystem.deleteLeadsByRobotName(robotName);
                     }

@@ -12,6 +12,15 @@
 const fs = require('fs');
 const path = require('path');
 
+const { resolveTenantIdFromApiKey, isValidTenantId } = require('./lib/tenants/api-key-tenant');
+const { computeSlotKey, isValidSlotKey } = require('./lib/scheduling/slot-key');
+
+function rowsOf(result) {
+    if (!result) return [];
+    if (Array.isArray(result)) return result;
+    return result.rows || [];
+}
+
 // Detectar ambiente e escolher banco apropriado
 const USE_POSTGRES = process.env.DATABASE_URL || process.env.USE_POSTGRES === 'true';
 
@@ -81,7 +90,8 @@ if (USE_POSTGRES) {
 } else {
     // SQLite para desenvolvimento
     const Database = require('better-sqlite3');
-    const dbPath = path.join(__dirname, 'data', 'linkmagico.db');
+    // DB_PATH permite testes/isolamento com banco descartável; produção usa data/linkmagico.db
+    const dbPath = process.env.DB_PATH || path.join(__dirname, 'data', 'linkmagico.db');
 
     // Garantir que o diretório existe
     const dataDir = path.dirname(dbPath);
@@ -112,7 +122,8 @@ if (USE_POSTGRES) {
             } catch (error) {
                 // Suprimir erros esperados de coluna duplicada (já tratados pelos callers)
                 const msg = error.message || '';
-                if (!msg.includes('duplicate column') && !msg.includes('already exists')) {
+                const missingOptionalV2Table = /no such table: api_keys_v2/i.test(msg);
+                if (!msg.includes('duplicate column') && !msg.includes('already exists') && !missingOptionalV2Table) {
                     console.error('❌ Erro no SQLite:', error);
                 }
                 throw error;
@@ -482,12 +493,28 @@ async function initializeDatabase() {
     // FASE 2B — Migrations Críticas de Multi-tenant e Idempotência
     // Executadas com validação estrutural em catálogos e fail-closed
     // ═══════════════════════════════════════════════════════
-    await runPhase2bMigrations(db, USE_POSTGRES);
+    const phase2b = await runPhase2bMigrations(db, USE_POSTGRES);
 
     // ═══════════════════════════════════════════════════════
     // FASE 2C.3 — Migrations de Persistência Canônica Multi-Tenant (R-02 / R-01 / R-05)
     // ═══════════════════════════════════════════════════════
     await runPhase2c3Migrations(db, USE_POSTGRES);
+
+    // ═══════════════════════════════════════════════════════
+    // INTEGRIDADE DE AGENDAMENTOS — tenant_uuid/slot_key + backfill + índice único
+    // Fail-closed: se houver duplicidade ativa, não cria o índice e marca a
+    // infraestrutura como não pronta (novas reservas ficam bloqueadas até resolução).
+    // ═══════════════════════════════════════════════════════
+    const appointmentIntegrity = await runTenantAppointmentIntegrityMigrations(db, USE_POSTGRES);
+    if (phase2b.success && appointmentIntegrity.success) {
+        _schedulingInfrastructureReady = true;
+        _schedulingInfrastructureError = null;
+        console.log('✅ [Integridade de agendamentos] tenant_uuid/slot_key, backfill e índice único validados.');
+    } else {
+        _schedulingInfrastructureReady = false;
+        _schedulingInfrastructureError = appointmentIntegrity.success ? phase2b.error : appointmentIntegrity.error;
+        console.error('❌ [Integridade de agendamentos] infraestrutura NÃO pronta:', _schedulingInfrastructureError);
+    }
 
     // 🛡️ BILLING BLINDADO — Inicializar tabelas de billing (subscriptions, usage, keys, etc)
     try {
@@ -510,8 +537,8 @@ async function initializeDatabase() {
  */
 async function runPhase2bMigrations(dbInstance = db, usePostgres = USE_POSTGRES) {
     const phase2bMigrations = [
-        // Migration 2B-1A: tenant_id em wa_schedule_pending
-        `ALTER TABLE wa_schedule_pending ADD COLUMN IF NOT EXISTS tenant_id ${usePostgres ? 'UUID' : 'TEXT'}`,
+        // Migration 2B-1A: tenant_id em wa_schedule_pending (PostgreSQL only)
+        ...(usePostgres ? [`ALTER TABLE wa_schedule_pending ADD COLUMN IF NOT EXISTS tenant_id ${usePostgres ? 'UUID' : 'TEXT'}`] : []),
 
         // Migration 2B-1B: FK nomeada para tenants(id) com validação estrutural via catálogos
         ...(usePostgres ? [`DO $$
@@ -568,9 +595,9 @@ async function runPhase2bMigrations(dbInstance = db, usePostgres = USE_POSTGRES)
             END IF;
         END $$;`] : []),
 
-        // Migration 2B-1C: Índice composto para consultas de agendamento
-        `CREATE INDEX IF NOT EXISTS idx_wa_sched_tenant_conv_state
-         ON wa_schedule_pending (tenant_id, conversation_id, state, created_at DESC)`,
+        // Migration 2B-1C: Índice composto para consultas de agendamento (PostgreSQL only)
+        ...(usePostgres ? [`CREATE INDEX IF NOT EXISTS idx_wa_sched_tenant_conv_state
+         ON wa_schedule_pending (tenant_id, conversation_id, state, created_at DESC)`] : []),
 
         // Migration 2B-2A: schedule_ref_id em tenant_appointments
         `ALTER TABLE tenant_appointments ADD COLUMN IF NOT EXISTS schedule_ref_id VARCHAR(255)`,
@@ -1027,6 +1054,224 @@ async function runPhase2c3Migrations(dbInstance = db, usePostgres = USE_POSTGRES
 }
 
 /**
+ * ═══════════════════════════════════════════════════════
+ * INTEGRIDADE DE AGENDAMENTOS — tenant_uuid/slot_key + backfill + índice único
+ * ═══════════════════════════════════════════════════════
+ * Executada de forma idempotente no init. Nunca remove nem altera registros:
+ * - preenche tenant_uuid apenas quando a apiKey corresponde EXATAMENTE a uma
+ *   única chave V1 ativa (ambiguidade fica NULL e é contabilizada);
+ * - preenche slot_key a partir de datetime normalizável;
+ * - se existir duplicidade ativa (tenant, slot), NÃO cria o índice único e
+ *   sinaliza falha (fail-closed) para que a operação seja bloqueada.
+ */
+
+async function getTableColumns(runner, tableName, usePostgres) {
+    if (usePostgres) {
+        const result = await runner.query(
+            `SELECT column_name FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = $1`,
+            [tableName]
+        );
+        return ((result && result.rows) || []).map(c => c.column_name);
+    }
+    const result = await runner.query(`PRAGMA table_info(${tableName})`);
+    const cols = (result && result.rows) || result || [];
+    return cols.map(c => c.name);
+}
+
+async function updateIdsColumn(runner, usePostgres, column, value, ids) {
+    if (!ids || ids.length === 0) return 0;
+    if (usePostgres) {
+        const result = await runner.query(
+            `UPDATE tenant_appointments SET ${column} = $1 WHERE id = ANY($2::text[])`,
+            [value, ids]
+        );
+        return result.rowCount || 0;
+    }
+    const placeholders = ids.map((_, i) => `$${i + 2}`).join(',');
+    const result = await runner.query(
+        `UPDATE tenant_appointments SET ${column} = $1 WHERE id IN (${placeholders})`,
+        [value, ...ids]
+    );
+    return result.changes || 0;
+}
+
+async function backfillTenantUuid(runner, usePostgres, stats) {
+    const activeSql = usePostgres
+        ? `SELECT key_value, tenant_id FROM api_keys WHERE active = true AND tenant_id IS NOT NULL`
+        : `SELECT key_value, tenant_id FROM api_keys WHERE active = 1 AND tenant_id IS NOT NULL`;
+    const keyRows = rowsOf(await runner.query(activeSql));
+
+    const keyMap = new Map(); // key_value -> { tenantId, tenants:Set, ambiguous:boolean }
+    for (const row of keyRows) {
+        const key = String(row.key_value == null ? '' : row.key_value);
+        if (!key) continue;
+        const tenantId = String(row.tenant_id);
+        let entry = keyMap.get(key);
+        if (!entry) {
+            entry = { tenantId, tenants: new Set(), ambiguous: false };
+            keyMap.set(key, entry);
+        }
+        entry.tenants.add(tenantId);
+        if (entry.tenants.size > 1) entry.ambiguous = true;
+    }
+
+    let scanned = 0;
+    let lastId = null;
+    let batch = [];
+    do {
+        const pagination = lastId === null ? '' : ' AND id > $1';
+        const params = lastId === null ? [] : [lastId];
+        const sql = `SELECT id, api_key FROM tenant_appointments
+                    WHERE tenant_uuid IS NULL${pagination}
+                    ORDER BY id LIMIT 500`;
+        batch = rowsOf(await runner.query(sql, params));
+        if (batch.length === 0) break;
+        scanned += batch.length;
+
+        const groups = new Map(); // tenantId -> ids[]
+        for (const row of batch) {
+            const key = String(row.api_key == null ? '' : row.api_key);
+            const entry = keyMap.get(key);
+            if (!entry) {
+                stats.unresolvedTenant++;
+                continue;
+            }
+            if (entry.ambiguous) {
+                stats.ambiguousTenant++;
+                continue;
+            }
+            if (!groups.has(entry.tenantId)) groups.set(entry.tenantId, []);
+            groups.get(entry.tenantId).push(String(row.id));
+        }
+
+        for (const [tenantId, ids] of groups) {
+            const changed = await updateIdsColumn(runner, usePostgres, 'tenant_uuid', tenantId, ids);
+            stats.backfilledTenant += changed;
+        }
+
+        lastId = batch[batch.length - 1].id;
+    } while (batch.length === 500);
+
+    stats.scannedTenant = scanned;
+}
+
+async function backfillSlotKey(runner, usePostgres, stats) {
+    let lastId = null;
+    let batch = [];
+    do {
+        const pagination = lastId === null ? '' : ' AND id > $1';
+        const params = lastId === null ? [] : [lastId];
+        const sql = `SELECT id, datetime FROM tenant_appointments
+                    WHERE slot_key IS NULL AND datetime IS NOT NULL${pagination}
+                    ORDER BY id LIMIT 500`;
+        batch = rowsOf(await runner.query(sql, params));
+        if (batch.length === 0) break;
+        stats.scannedSlot = (stats.scannedSlot || 0) + batch.length;
+
+        const groups = new Map(); // slotKey -> ids[]
+        for (const row of batch) {
+            const slotKey = computeSlotKey(row.datetime);
+            if (!slotKey) {
+                stats.unresolvedSlot++;
+                continue;
+            }
+            if (!groups.has(slotKey)) groups.set(slotKey, []);
+            groups.get(slotKey).push(String(row.id));
+        }
+
+        for (const [slotKey, ids] of groups) {
+            const changed = await updateIdsColumn(runner, usePostgres, 'slot_key', slotKey, ids);
+            stats.backfilledSlot += changed;
+        }
+
+        lastId = batch[batch.length - 1].id;
+    } while (batch.length === 500);
+}
+
+async function countSlotDuplicates(runner, usePostgres) {
+    const sql = usePostgres
+        ? `SELECT tenant_uuid, slot_key, COUNT(*) AS count
+           FROM tenant_appointments
+           WHERE tenant_uuid IS NOT NULL AND slot_key IS NOT NULL
+             AND COALESCE(status, 'pendente') IS DISTINCT FROM 'cancelado'
+           GROUP BY tenant_uuid, slot_key
+           HAVING COUNT(*) > 1
+           LIMIT 100`
+        : `SELECT tenant_uuid, slot_key, COUNT(*) AS count
+           FROM tenant_appointments
+           WHERE tenant_uuid IS NOT NULL AND slot_key IS NOT NULL
+             AND COALESCE(status, 'pendente') != 'cancelado'
+           GROUP BY tenant_uuid, slot_key
+           HAVING COUNT(*) > 1
+           LIMIT 100`;
+    const rows = rowsOf(await runner.query(sql));
+    return { count: rows.length, duplicates: rows };
+}
+
+async function runTenantAppointmentIntegrityMigrations(dbInstance = db, usePostgres = USE_POSTGRES) {
+    const stats = {
+        backfilledTenant: 0,
+        ambiguousTenant: 0,
+        unresolvedTenant: 0,
+        scannedTenant: 0,
+        backfilledSlot: 0,
+        unresolvedSlot: 0,
+        scannedSlot: 0,
+        duplicates: 0,
+        indexCreated: false
+    };
+
+    try {
+        const columns = await getTableColumns(dbInstance, 'tenant_appointments', usePostgres);
+        if (!columns.includes('tenant_uuid')) {
+            await dbInstance.query(
+                usePostgres
+                    ? `ALTER TABLE tenant_appointments ADD COLUMN tenant_uuid UUID`
+                    : `ALTER TABLE tenant_appointments ADD COLUMN tenant_uuid TEXT`
+            );
+        }
+        if (!columns.includes('slot_key')) {
+            await dbInstance.query(`ALTER TABLE tenant_appointments ADD COLUMN slot_key TEXT`);
+        }
+
+        await backfillTenantUuid(dbInstance, usePostgres, stats);
+        await backfillSlotKey(dbInstance, usePostgres, stats);
+
+        const duplicates = await countSlotDuplicates(dbInstance, usePostgres);
+        stats.duplicates = duplicates.count;
+
+        if (duplicates.count > 0) {
+            const errorMsg =
+                `[MIGRATION-ABORTED] Duplicidades ativas de agendamento detectadas para (tenant_uuid, slot_key): ` +
+                `${duplicates.count} grupo(s). O índice único 'ux_tenant_appointments_tenant_slot' NÃO foi criado ` +
+                `para preservar os registros sem exclusão/consolidação arbitrária. ` +
+                `Amostras: ${JSON.stringify(duplicates.duplicates.slice(0, 10))}`;
+            console.error('❌ ' + errorMsg);
+            return { success: false, error: errorMsg, stats, duplicates: duplicates.duplicates };
+        }
+
+        await dbInstance.query(
+            usePostgres
+                ? `CREATE UNIQUE INDEX IF NOT EXISTS ux_tenant_appointments_tenant_slot
+                   ON tenant_appointments (tenant_uuid, slot_key)
+                   WHERE tenant_uuid IS NOT NULL AND slot_key IS NOT NULL
+                     AND COALESCE(status, 'pendente') IS DISTINCT FROM 'cancelado'`
+                : `CREATE UNIQUE INDEX IF NOT EXISTS ux_tenant_appointments_tenant_slot
+                   ON tenant_appointments (tenant_uuid, slot_key)
+                   WHERE tenant_uuid IS NOT NULL AND slot_key IS NOT NULL
+                     AND COALESCE(status, 'pendente') != 'cancelado'`
+        );
+        stats.indexCreated = true;
+
+        return { success: true, error: null, stats };
+    } catch (err) {
+        console.error('❌ [Integridade de agendamentos] Falha:', err.message);
+        return { success: false, error: err.message, stats };
+    }
+}
+
+/**
  * 📊 Estrutura de tabelas PostgreSQL
  */
 function getPostgresTables() {
@@ -1151,7 +1396,10 @@ function getPostgresTables() {
             id VARCHAR(255) PRIMARY KEY,
             api_key VARCHAR(255) NOT NULL,
             lead_id VARCHAR(255),
+            tenant_uuid UUID,
             datetime TEXT,
+            slot_key TEXT,
+            schedule_ref_id TEXT,
             status TEXT DEFAULT 'pendente',
             notes TEXT,
             metadata JSONB DEFAULT '{}',
@@ -1552,7 +1800,10 @@ function getSQLiteTables() {
             id TEXT PRIMARY KEY,
             api_key TEXT NOT NULL,
             lead_id TEXT,
+            tenant_uuid TEXT,
             datetime TEXT,
+            slot_key TEXT,
+            schedule_ref_id TEXT,
             status TEXT DEFAULT 'pendente',
             notes TEXT,
             metadata TEXT DEFAULT '{}',
@@ -1817,6 +2068,20 @@ function getSQLiteTables() {
         `CREATE INDEX IF NOT EXISTS idx_followup_jobs_status ON followup_jobs(status, scheduled_for)`,
         `CREATE INDEX IF NOT EXISTS idx_followup_jobs_lead ON followup_jobs(lead_id)`
     ];
+}
+
+/**
+ * Verifica que a apiKey pertence ao tenant canônico informado (fail-closed).
+ * Usa a mesma resolução V1/V2 das rotas; nunca aceita a apiKey como identidade.
+ */
+async function assertTenantApiKeyMatch(apiKey, tenantUuid) {
+    if (!apiKey || !tenantUuid) return;
+    const identity = await resolveTenantIdFromApiKey(db, USE_POSTGRES, apiKey);
+    if (!identity.ok || String(identity.tenantId) !== String(tenantUuid)) {
+        const error = new Error('A apiKey não pertence ao tenant informado');
+        error.code = 'TENANT_IDENTITY_MISMATCH';
+        throw error;
+    }
 }
 
 /**
@@ -2504,110 +2769,361 @@ const DatabaseHelpers = {
 
     // ===== CRUD para tenant_appointments =====
 
+    isSlotUniqueViolation(err) {
+        if (!err) return false;
+        const message = String(err.message || '');
+        const constraint = String(err.constraint || '');
+        if (err.code === '23505') {
+            return constraint.includes('tenant_slot') ||
+                message.includes('tenant_appointments_tenant_slot') ||
+                message.includes('tenant_uuid, slot_key');
+        }
+        return message.includes('tenant_appointments.slot_key') || message.includes('tenant_uuid, slot_key');
+    },
+
+    slotConflictError(err) {
+        const error = new Error('Slot já reservado para este tenant');
+        error.code = 'SLOT_CONFLICT';
+        error.cause = err;
+        return error;
+    },
+
+    normalizeAppointmentRow(row) {
+        if (!row) return row;
+        if (row.metadata && typeof row.metadata === 'string') {
+            try { row.metadata = JSON.parse(row.metadata); } catch (_) { row.metadata = {}; }
+        }
+        return row;
+    },
+
     /**
-     * Salvar agendamento no PostgreSQL/SQLite
-     * Fase 2B: aceita opcionalmente scheduleRefId e tenantUuid
+     * Resolve tenant/slot e persiste agendamento (upsert por id) com identidade canônica.
+     * Exige tenantUuid explícito ou apiKey resolvível para UM tenant; nunca aceita
+     * apiKey como identidade nem grava tenant_uuid=nulo por omissão.
      */
     async saveAppointment(apiKey, appointmentData) {
-        const query = USE_POSTGRES
-            ? `INSERT INTO tenant_appointments (id, api_key, lead_id, datetime, status, notes, metadata, schedule_ref_id, tenant_uuid)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-               ON CONFLICT (id) DO UPDATE SET
-                   datetime = $4, status = $5, notes = $6, metadata = $7,
-                   schedule_ref_id = COALESCE($8, tenant_appointments.schedule_ref_id),
-                   tenant_uuid = COALESCE($9, tenant_appointments.tenant_uuid),
-                   updated_at = CURRENT_TIMESTAMP
-               RETURNING *`
-            : `INSERT OR REPLACE INTO tenant_appointments (id, api_key, lead_id, datetime, status, notes, metadata, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`;
+        const identity = appointmentData.tenantUuid
+            ? { ok: true, tenantId: appointmentData.tenantUuid, version: 'explicit' }
+            : await resolveTenantIdFromApiKey(db, USE_POSTGRES, apiKey);
 
-        const params = USE_POSTGRES
-            ? [
-                appointmentData.id,
-                apiKey,
-                appointmentData.leadId || null,
-                appointmentData.datetime || null,
-                appointmentData.status || 'pendente',
-                appointmentData.notes || null,
-                // FIX-04 [V21.1-HARDENING]: Sanitizar Unicode surrogates antes de persistir
-                JSON.stringify(this._sanitizeForJson(appointmentData.metadata || {})),
-                appointmentData.scheduleRefId || null,
-                appointmentData.tenantUuid || null
-            ]
-            : [
-                appointmentData.id,
-                apiKey,
-                appointmentData.leadId || null,
-                appointmentData.datetime || null,
-                appointmentData.status || 'pendente',
-                appointmentData.notes || null,
-                JSON.stringify(this._sanitizeForJson(appointmentData.metadata || {}))
-            ];
+        if (!identity.ok) {
+            const error = new Error(`Nao foi possivel resolver tenant canônico para o agendamento (${identity.reasonCode})`);
+            error.code = identity.reasonCode;
+            throw error;
+        }
 
-        const result = await db.query(query, params);
-        return result.rows?.[0];
+        const tenantUuid = appointmentData.tenantUuid || identity.tenantId;
+        if (!isValidTenantId(tenantUuid)) {
+            const error = new Error('tenantUuid inválido: UUID canônico de tenants.id é obrigatório');
+            error.code = 'TENANT_UUID_INVALID';
+            throw error;
+        }
+
+        await assertTenantApiKeyMatch(apiKey, tenantUuid);
+
+        const slotKey = appointmentData.slotKey || computeSlotKey(appointmentData.datetime);
+        if (!slotKey) {
+            const error = new Error('datetime inválido: não foi possível calcular a chave do slot');
+            error.code = 'APPOINTMENT_DATETIME_INVALID';
+            throw error;
+        }
+        if (!appointmentData.id) {
+            const error = new Error('appointmentData.id é obrigatório');
+            error.code = 'APPOINTMENT_ID_MISSING';
+            throw error;
+        }
+
+        const metadata = JSON.stringify(this._sanitizeForJson(appointmentData.metadata || {}));
+        const params = [
+            appointmentData.id,
+            apiKey,
+            appointmentData.leadId || null,
+            tenantUuid,
+            appointmentData.datetime || null,
+            slotKey,
+            appointmentData.status || 'pendente',
+            appointmentData.notes || null,
+            metadata,
+            appointmentData.scheduleRefId || null
+        ];
+
+        if (USE_POSTGRES) {
+            const query = `INSERT INTO tenant_appointments
+                (id, api_key, lead_id, tenant_uuid, datetime, slot_key, status, notes, metadata, schedule_ref_id)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                ON CONFLICT (id) DO UPDATE SET
+                    api_key = EXCLUDED.api_key,
+                    lead_id = EXCLUDED.lead_id,
+                    tenant_uuid = EXCLUDED.tenant_uuid,
+                    datetime = EXCLUDED.datetime,
+                    slot_key = EXCLUDED.slot_key,
+                    status = EXCLUDED.status,
+                    notes = EXCLUDED.notes,
+                    metadata = EXCLUDED.metadata,
+                    schedule_ref_id = COALESCE(EXCLUDED.schedule_ref_id, tenant_appointments.schedule_ref_id),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_appointments.tenant_uuid = $4
+                   OR (tenant_appointments.tenant_uuid IS NULL AND tenant_appointments.api_key = $2)
+                RETURNING *`;
+            try {
+                const result = await db.query(query, params);
+                if (!result.rows || result.rows.length === 0) {
+                    const error = new Error('Acesso negado: o agendamento não pertence ao tenant informado');
+                    error.code = 'OWNERSHIP_MISMATCH';
+                    throw error;
+                }
+                return this.normalizeAppointmentRow(result.rows[0]);
+            } catch (err) {
+                if (err.code === 'OWNERSHIP_MISMATCH') throw err;
+                if (this.isSlotUniqueViolation(err)) throw this.slotConflictError(err);
+                throw err;
+            }
+        }
+
+        const insert = `INSERT INTO tenant_appointments
+            (id, api_key, lead_id, tenant_uuid, datetime, slot_key, status, notes, metadata, schedule_ref_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ON CONFLICT (id) DO UPDATE SET
+                api_key = EXCLUDED.api_key,
+                lead_id = EXCLUDED.lead_id,
+                tenant_uuid = EXCLUDED.tenant_uuid,
+                datetime = EXCLUDED.datetime,
+                slot_key = EXCLUDED.slot_key,
+                status = EXCLUDED.status,
+                notes = EXCLUDED.notes,
+                metadata = EXCLUDED.metadata,
+                schedule_ref_id = COALESCE(EXCLUDED.schedule_ref_id, tenant_appointments.schedule_ref_id),
+                updated_at = datetime('now')
+            WHERE tenant_appointments.tenant_uuid = $4
+               OR (tenant_appointments.tenant_uuid IS NULL AND tenant_appointments.api_key = $2)`;
+
+        try {
+            await db.query(insert, params);
+        } catch (err) {
+            if (this.isSlotUniqueViolation(err)) throw this.slotConflictError(err);
+            throw err;
+        }
+
+        const select = await db.query(
+            'SELECT * FROM tenant_appointments WHERE id = $1 AND tenant_uuid = $2',
+            [appointmentData.id, tenantUuid]
+        );
+        const row = select.rows && select.rows[0];
+        if (!row) {
+            const error = new Error('Acesso negado: o agendamento não pertence ao tenant informado');
+            error.code = 'OWNERSHIP_MISMATCH';
+            throw error;
+        }
+        return this.normalizeAppointmentRow(row);
     },
 
     /**
-     * Buscar todos os agendamentos de um tenant (fallback legado por api_key)
+     * Inserção nova (sem upsert) com identidade canônica e chave de slot.
+     * O índice único (tenant_uuid, slot_key) é a garantia estrutural contra
+     * concorrência; erro de índice é traduzido para SLOT_CONFLICT (HTTP 409).
+     */
+    async createAppointment({ apiKey, tenantId, appointmentData } = {}) {
+        const identity = appointmentData && appointmentData.tenantUuid
+            ? { ok: true, tenantId: appointmentData.tenantUuid, version: 'explicit' }
+            : tenantId
+                ? { ok: true, tenantId, version: 'explicit' }
+                : await resolveTenantIdFromApiKey(db, USE_POSTGRES, apiKey);
+
+        if (!identity.ok) {
+            const error = new Error(`Nao foi possivel resolver tenant canônico para o agendamento (${identity.reasonCode})`);
+            error.code = identity.reasonCode;
+            throw error;
+        }
+
+        const tenantUuid = (appointmentData && appointmentData.tenantUuid) || tenantId || identity.tenantId;
+        if (!isValidTenantId(tenantUuid)) {
+            const error = new Error('tenantUuid inválido: UUID canônico de tenants.id é obrigatório');
+            error.code = 'TENANT_UUID_INVALID';
+            throw error;
+        }
+
+        await assertTenantApiKeyMatch(apiKey, tenantUuid);
+
+        const slotKey = (appointmentData && appointmentData.slotKey) || computeSlotKey(appointmentData && appointmentData.datetime);
+        if (!slotKey) {
+            const error = new Error('datetime inválido: não foi possível calcular a chave do slot');
+            error.code = 'APPOINTMENT_DATETIME_INVALID';
+            throw error;
+        }
+
+        const id = (appointmentData && appointmentData.id) || require('crypto').randomBytes(8).toString('hex');
+        const metadata = JSON.stringify(this._sanitizeForJson((appointmentData && appointmentData.metadata) || {}));
+        const params = [
+            id,
+            apiKey,
+            (appointmentData && appointmentData.leadId) || null,
+            tenantUuid,
+            (appointmentData && appointmentData.datetime) || null,
+            slotKey,
+            (appointmentData && appointmentData.status) || 'pendente',
+            (appointmentData && appointmentData.notes) || null,
+            metadata,
+            (appointmentData && appointmentData.scheduleRefId) || null
+        ];
+
+        if (USE_POSTGRES) {
+            const query = `INSERT INTO tenant_appointments
+                (id, api_key, lead_id, tenant_uuid, datetime, slot_key, status, notes, metadata, schedule_ref_id)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                ON CONFLICT (id) DO NOTHING
+                RETURNING *`;
+            try {
+                const result = await db.query(query, params);
+                if (!result.rows || result.rows.length === 0) {
+                    const error = new Error('ID de agendamento já existe');
+                    error.code = 'APPOINTMENT_ID_EXISTS';
+                    throw error;
+                }
+                return this.normalizeAppointmentRow(result.rows[0]);
+            } catch (err) {
+                if (err.code === 'APPOINTMENT_ID_EXISTS') throw err;
+                if (this.isSlotUniqueViolation(err)) throw this.slotConflictError(err);
+                throw err;
+            }
+        }
+
+        const insert = `INSERT INTO tenant_appointments
+            (id, api_key, lead_id, tenant_uuid, datetime, slot_key, status, notes, metadata, schedule_ref_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ON CONFLICT (id) DO NOTHING`;
+        try {
+            await db.query(insert, params);
+        } catch (err) {
+            if (this.isSlotUniqueViolation(err)) throw this.slotConflictError(err);
+            throw err;
+        }
+
+        const select = await db.query(
+            'SELECT * FROM tenant_appointments WHERE id = $1 AND tenant_uuid = $2',
+            [id, tenantUuid]
+        );
+        const row = select.rows && select.rows[0];
+        if (!row) {
+            const error = new Error('ID de agendamento já existe');
+            error.code = 'APPOINTMENT_ID_EXISTS';
+            throw error;
+        }
+        return this.normalizeAppointmentRow(row);
+    },
+
+    /**
+     * Buscar agendamentos do tenant resolvido pela apiKey.
+     * Inclui apenas linhas com tenant_uuid canônico OU legadas com tenant_uuid
+     * nula e a MESMA apiKey (backfill não resolvido). Nunca aceita UUID como apiKey.
      */
     async getAppointments(apiKey) {
-        const query = USE_POSTGRES
-            ? `SELECT * FROM tenant_appointments WHERE api_key = $1 ORDER BY created_at DESC`
-            : `SELECT * FROM tenant_appointments WHERE api_key = ? ORDER BY created_at DESC`;
+        const identity = await resolveTenantIdFromApiKey(db, USE_POSTGRES, apiKey);
+        if (!identity.ok) {
+            const error = new Error(`Nao foi possivel resolver tenant para a apiKey (${identity.reasonCode})`);
+            error.code = identity.reasonCode;
+            throw error;
+        }
 
-        const result = await db.query(query, [apiKey]);
-        return result.rows.map(apt => {
-            if (!USE_POSTGRES) {
-                apt.metadata = JSON.parse(apt.metadata || '{}');
-            }
-            return apt;
-        });
+        const query = USE_POSTGRES
+            ? `SELECT * FROM tenant_appointments
+               WHERE tenant_uuid = $1 OR (tenant_uuid IS NULL AND api_key = $2)
+               ORDER BY created_at DESC`
+            : `SELECT * FROM tenant_appointments
+               WHERE tenant_uuid = $1 OR (tenant_uuid IS NULL AND api_key = $2)
+               ORDER BY created_at DESC`;
+
+        const result = await db.query(query, [identity.tenantId, apiKey]);
+        return (result.rows || []).map(this.normalizeAppointmentRow);
     },
 
     /**
-     * Fase 2B: Buscar agendamentos por tenant_uuid — sobrevive à rotação de API Key
+     * Buscar agendamentos por tenant_uuid canônico (PostgreSQL e SQLite).
+     * Registros legados não resolvidos (tenant_uuid NULL) não são incluidos:
+     * sem apiKey não há como provar propriedade sem risco de vazamento.
      */
     async getAppointmentsByTenant(tenantUuid) {
-        if (!USE_POSTGRES || !tenantUuid) return [];
-        const query = `SELECT * FROM tenant_appointments WHERE tenant_uuid = $1 ORDER BY created_at DESC`;
+        if (!tenantUuid) return [];
+        if (!isValidTenantId(tenantUuid)) {
+            const error = new Error('UUID canônico inválido para busca de agendamentos');
+            error.code = 'TENANT_UUID_INVALID';
+            throw error;
+        }
+
+        const query = USE_POSTGRES
+            ? `SELECT * FROM tenant_appointments WHERE tenant_uuid = $1 ORDER BY created_at DESC`
+            : `SELECT * FROM tenant_appointments WHERE tenant_uuid = $1 ORDER BY created_at DESC`;
+
         const result = await db.query(query, [tenantUuid]);
-        return result.rows || [];
+        return (result.rows || []).map(this.normalizeAppointmentRow);
     },
 
     /**
-     * Buscar agendamentos por lead ID
+     * Buscar agendamentos por lead ID, limitados ao tenant resolvido pela apiKey.
      */
-    async getAppointmentsByLeadId(apiKey, leadId) {
-        const query = USE_POSTGRES
-            ? `SELECT * FROM tenant_appointments WHERE api_key = $1 AND lead_id = $2 ORDER BY created_at DESC`
-            : `SELECT * FROM tenant_appointments WHERE api_key = ? AND lead_id = ? ORDER BY created_at DESC`;
+    async getAppointmentsByLeadId(apiKey, leadId, options = {}) {
+        if (!leadId) return [];
+        const identity = options.tenantUuid
+            ? { ok: true, tenantId: options.tenantUuid }
+            : await resolveTenantIdFromApiKey(db, USE_POSTGRES, apiKey);
+        if (!identity.ok) {
+            const error = new Error(`Nao foi possivel resolver tenant para a apiKey (${identity.reasonCode})`);
+            error.code = identity.reasonCode;
+            throw error;
+        }
+        const tenantUuid = options.tenantUuid || identity.tenantId;
+        if (!isValidTenantId(tenantUuid)) {
+            const error = new Error('UUID canônico inválido para busca de agendamentos');
+            error.code = 'TENANT_UUID_INVALID';
+            throw error;
+        }
 
-        const result = await db.query(query, [apiKey, leadId]);
-        return result.rows.map(apt => {
-            if (!USE_POSTGRES) {
-                apt.metadata = JSON.parse(apt.metadata || '{}');
-            }
-            return apt;
-        });
+        const query = `SELECT * FROM tenant_appointments
+            WHERE (tenant_uuid = $1 OR (tenant_uuid IS NULL AND api_key = $2)) AND lead_id = $3
+            ORDER BY created_at DESC`;
+        const result = await db.query(query, [tenantUuid, apiKey, leadId]);
+        return (result.rows || []).map(this.normalizeAppointmentRow);
     },
 
     /**
-     * Atualizar status do agendamento
+     * Atualizar status do agendamento somente dentro do tenant resolvido.
+     * Retorna null quando o agendamento não pertence ao tenant (fail-closed).
      */
-    async updateAppointmentStatus(apiKey, appointmentId, status) {
-        const query = USE_POSTGRES
-            ? `UPDATE tenant_appointments SET status = $3, updated_at = CURRENT_TIMESTAMP
-               WHERE api_key = $1 AND id = $2 RETURNING *`
-            : `UPDATE tenant_appointments SET status = ?, updated_at = datetime('now')
-               WHERE api_key = ? AND id = ?`;
+    async updateAppointmentStatus(apiKey, appointmentId, status, options = {}) {
+        const identity = options.tenantUuid
+            ? { ok: true, tenantId: options.tenantUuid }
+            : await resolveTenantIdFromApiKey(db, USE_POSTGRES, apiKey);
+        if (!identity.ok) {
+            const error = new Error(`Nao foi possivel resolver tenant para a apiKey (${identity.reasonCode})`);
+            error.code = identity.reasonCode;
+            throw error;
+        }
+        const tenantUuid = options.tenantUuid || identity.tenantId;
+        if (!isValidTenantId(tenantUuid)) {
+            const error = new Error('UUID canônico inválido para atualização de agendamento');
+            error.code = 'TENANT_UUID_INVALID';
+            throw error;
+        }
 
-        const params = USE_POSTGRES
-            ? [apiKey, appointmentId, status]
-            : [status, apiKey, appointmentId];
+        if (USE_POSTGRES) {
+            const query = `UPDATE tenant_appointments
+                SET status = $3, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $2 AND (tenant_uuid = $4 OR (tenant_uuid IS NULL AND api_key = $1))
+                RETURNING *`;
+            const result = await db.query(query, [apiKey, appointmentId, status, tenantUuid]);
+            return result.rows && result.rows[0] ? this.normalizeAppointmentRow(result.rows[0]) : null;
+        }
 
-        const result = await db.query(query, params);
-        return result.rows[0];
+        await db.query(
+            `UPDATE tenant_appointments
+             SET status = $1, updated_at = datetime('now')
+             WHERE id = $2 AND (tenant_uuid = $3 OR (tenant_uuid IS NULL AND api_key = $4))`,
+            [status, appointmentId, tenantUuid, apiKey]
+        );
+        const select = await db.query(
+            'SELECT * FROM tenant_appointments WHERE id = $1 AND tenant_uuid = $2',
+            [appointmentId, tenantUuid]
+        );
+        return select.rows && select.rows[0] ? this.normalizeAppointmentRow(select.rows[0]) : null;
     },
 
     // ===== CRUD para short_urls =====
@@ -3204,6 +3720,7 @@ const DatabaseHelpers = {
     setSchedulingInfrastructureReady,
     runPhase2bMigrations,
     runPhase2c3Migrations,
+    runTenantAppointmentIntegrityMigrations,
     checkHistoricalDuplicatesForUniqueIndex
 };
 
@@ -3212,6 +3729,7 @@ module.exports = {
     initializeDatabase,
     runPhase2bMigrations,
     runPhase2c3Migrations,
+    runTenantAppointmentIntegrityMigrations,
     checkHistoricalDuplicatesForUniqueIndex,
     DatabaseHelpers,
     USE_POSTGRES,
