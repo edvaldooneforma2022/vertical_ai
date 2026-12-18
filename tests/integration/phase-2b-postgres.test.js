@@ -1,19 +1,30 @@
 /**
- * FASE 2B — TESTES DE INTEGRAÇÃO COM POSTGRESQL REAL E ISOLADO
+ * FASE 2B — TESTES DE INTEGRAÇÃO COM POSTGRESQL REAL ISOLADO (Render)
  *
- * ATENÇÃO: NUNCA APONTAR PARA BANCO OU CREDENCIAIS DE PRODUÇÃO!
- * Executa exclusivamente contra uma base de teste isolada configurada via:
- * process.env.TEST_DATABASE_URL
+ * ATENÇÃO: NUNCA APONTAR PARA PRODUÇÃO. A suíte falha fechado se a
+ * configuração obrigatória estiver ausente ou se o destino não passar em
+ * todas as validações de identidade, TLS, marker e conteúdo.
  *
- * Restrições estritas de segurança em runtime:
- * - Host permitido: estritamente 127.0.0.1
- * - Porta permitida: estritamente 5432
- * - Base permitida: estritamente linkmagico_phase2b_test
- * - Role restrita: linkmagico_test (NOSUPERUSER, NOCREATEDB, NOCREATEROLE)
- * - Verificação no catálogo da presença de pgcrypto pré-provisionada (sem DDL de extensão)
- * - Se qualquer parâmetro divergir, a suíte aborta ANTES de qualquer operação.
- * - Testes exercitam os métodos REAIS da aplicação:
- *     - WhatsAppChannel._executeBookingDirect (concorrência mono e multi-tenant)
+ * Variáveis obrigatórias (nunca commitadas/na saída):
+ * - TEST_DATABASE_URL: connection string do banco exclusivo de testes
+ * - TEST_DB_MARKER_TOKEN: token do marker persistente
+ * - TEST_PG_HOST: host esperado da instância de teste
+ * - TEST_PG_USER: usuário esperado do banco de teste
+ * Opcional:
+ * - TEST_PG_PORT (padrão 5432)
+ * - TEST_PG_ALLOW_SUPERUSER=true apenas se o usuário da instância for superusuário
+ *   e a limitação for documentada; marker/instância continuam obrigatórios.
+ *
+ * Destino esperado: instância Render dpg-dchugn8u01pc73cb7mu0-a,
+ * banco linkmagico_pg_test, PostgreSQL 16, com marker
+ * public.phase2b_test_marker (token/instance_id/database_name/is_active).
+ *
+ * O marker é obrigatório e é validado ANTES de qualquer DROP/TRUNCATE/DELETE
+ * ou recriação de schema. No início, o banco também deve estar vazio de
+ * relações desconhecidas (apenas a tabela marker).
+ *
+ * Testes exercitam os métodos REAIS da aplicação:
+ *     - WhatsAppChannel._executeBookingDirect (concorrência mono/multi-tenant)
  *     - WhatsAppChannel._reconcileStaleBookings
  *     - DatabaseHelpers.saveAppointment
  *     - initializeDatabase e runner real de migrations com fail-closed
@@ -21,164 +32,293 @@
 
 'use strict';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const crypto = require('crypto');
 
-// Configurar variáveis de ambiente do processo de teste antes de carregar os módulos
-if (TEST_DB_URL) {
-    process.env.DATABASE_URL = TEST_DB_URL;
-    process.env.USE_POSTGRES = 'true';
+const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_MARKER_TOKEN = process.env.TEST_DB_MARKER_TOKEN;
+const TEST_PG_HOST = process.env.TEST_PG_HOST;
+const TEST_PG_USER = process.env.TEST_PG_USER;
+const TEST_PG_PORT = process.env.TEST_PG_PORT || '5432';
+const TEST_PG_ALLOW_SUPERUSER = process.env.TEST_PG_ALLOW_SUPERUSER === 'true';
+
+const EXPECTED_TEST_INSTANCE_ID = 'dpg-dchugn8u01pc73cb7mu0-a';
+const EXPECTED_TEST_DATABASE = 'linkmagico_pg_test';
+const MARKER_TABLE = 'phase2b_test_marker';
+
+function missingConfig() {
+    const missing = [];
+    if (!TEST_DB_URL) missing.push('TEST_DATABASE_URL');
+    if (!TEST_DB_MARKER_TOKEN) missing.push('TEST_DB_MARKER_TOKEN');
+    if (!TEST_PG_HOST) missing.push('TEST_PG_HOST');
+    if (!TEST_PG_USER) missing.push('TEST_PG_USER');
+    return missing;
 }
 
-const describeIntegration = TEST_DB_URL ? describe : describe.skip;
+if (process.env.NODE_ENV === 'production') {
+    throw new Error('[SEGURANÇA] NODE_ENV=production é proibido para esta suíte de testes.');
+}
 
-describeIntegration('PostgreSQL Real — Testes de Integração e Concorrência da Aplicação (Fase 2B)', () => {
+const absent = missingConfig();
+if (absent.length > 0) {
+    throw new Error(`[SEGURANÇA] Configuração obrigatória ausente: ${absent.join(', ')}. Abortando antes de qualquer conexão ou DDL.`);
+}
+
+function parseTestUrl(urlStr) {
+    let parsed;
+    try {
+        parsed = new URL(urlStr);
+    } catch {
+        throw new Error('[SEGURANÇA] TEST_DATABASE_URL inválida (URL não parseável). Abortando.');
+    }
+    if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+        throw new Error('[SEGURANÇA] Protocolo inválido em TEST_DATABASE_URL. Abortando.');
+    }
+    if (parsed.hostname.toLowerCase() !== TEST_PG_HOST.toLowerCase()) {
+        throw new Error('[SEGURANÇA] Host de TEST_DATABASE_URL não corresponde a TEST_PG_HOST. Abortando.');
+    }
+    const port = parsed.port || '5432';
+    if (port !== TEST_PG_PORT) {
+        throw new Error(`[SEGURANÇA] Porta de TEST_DATABASE_URL (${port}) não corresponde a TEST_PG_PORT (${TEST_PG_PORT}). Abortando.`);
+    }
+    const dbName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+    if (dbName !== EXPECTED_TEST_DATABASE) {
+        throw new Error(`[SEGURANÇA] Banco de TEST_DATABASE_URL (${dbName}) não é o banco de teste permitido (${EXPECTED_TEST_DATABASE}). Abortando.`);
+    }
+    const user = decodeURIComponent(parsed.username);
+    if (user !== TEST_PG_USER) {
+        throw new Error('[SEGURANÇA] Usuário de TEST_DATABASE_URL não corresponde a TEST_PG_USER. Abortando.');
+    }
+    return parsed;
+}
+
+// Sobrescreve qualquer DATABASE_URL herdado (inclusive produção) antes de carregar o app.
+process.env.DATABASE_URL = TEST_DB_URL;
+process.env.USE_POSTGRES = 'true';
+if (process.env.NODE_ENV !== 'test') process.env.NODE_ENV = 'test';
+
+parseTestUrl(TEST_DB_URL);
+
+const { Pool } = require('pg');
+jest.resetModules();
+const {
+    initializeDatabase,
+    runPhase2bMigrations,
+    DatabaseHelpers,
+    isSchedulingInfrastructureReady,
+    getSchedulingInfrastructureError,
+    setSchedulingInfrastructureReady,
+    db
+} = require('../../database');
+const { WhatsAppChannel } = require('../../whatsapp-channel');
+
+describe('PostgreSQL Real — Testes de Integração e Concorrência da Aplicação (Fase 2B)', () => {
     let pgPool;
-    const { Pool } = require('pg');
 
-    // Carregar módulos reais da aplicação
-    const {
-        initializeDatabase,
-        runPhase2bMigrations,
-        DatabaseHelpers,
-        isSchedulingInfrastructureReady,
-        getSchedulingInfrastructureError,
-        setSchedulingInfrastructureReady,
-        db
-    } = require('../../database');
-
-    const { WhatsAppChannel } = require('../../whatsapp-channel');
-
-    /**
-     * Validação estrita de segurança de URL antes de conectar
-     */
-    function assertSafeTestUrl(urlStr) {
-        if (!urlStr) throw new Error('[SEGURANÇA] TEST_DATABASE_URL não configurada.');
-        const parsed = new URL(urlStr);
-        if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
-            throw new Error(`[SEGURANÇA] Protocolo inválido: ${parsed.protocol}`);
-        }
-        if (parsed.hostname !== '127.0.0.1') {
-            throw new Error(`[SEGURANÇA] Host '${parsed.hostname}' não autorizado. Permitido exclusivamente: 127.0.0.1`);
-        }
-        const port = parsed.port || '5432';
-        if (port !== '5432') {
-            throw new Error(`[SEGURANÇA] Porta '${port}' não autorizada. Permitida exclusivamente: 5432`);
-        }
-        const dbName = parsed.pathname.replace(/^\//, '');
-        if (dbName !== 'linkmagico_phase2b_test') {
-            throw new Error(`[SEGURANÇA] Banco '${dbName}' não autorizado. Permitido exclusivamente: linkmagico_phase2b_test`);
-        }
+    function timingSafeEqualString(a, b) {
+        const ab = Buffer.from(String(a), 'utf8');
+        const bb = Buffer.from(String(b), 'utf8');
+        if (ab.length !== bb.length) return false;
+        return crypto.timingSafeEqual(ab, bb);
     }
 
     /**
-     * Validação rigorosa e independente da identidade de cada pool.
-     * Não permite conexão sem comprovação de banco, endereço e porta.
+     * Valida conexão, TLS, versão, usuário, atributos/memberships, marker,
+     * pgcrypto e connection string do pool. Deve rodar antes de qualquer DDL.
      */
-    async function assertPoolIdentity(poolInstance, poolName) {
+    async function assertTargetAndMarker(poolInstance, poolName) {
         if (!poolInstance || typeof poolInstance.connect !== 'function') {
-            throw new Error(
-                `[SEGURANÇA][${poolName}] Pool inválido ou não inicializado. Abortando.`
-            );
+            throw new Error(`[SEGURANÇA][${poolName}] Pool inválido ou não inicializado. Abortando.`);
+        }
+        if (poolInstance.options && poolInstance.options.connectionString !== TEST_DB_URL) {
+            throw new Error(`[SEGURANÇA][${poolName}] Connection string do pool não corresponde ao TEST_DATABASE_URL. Abortando.`);
         }
 
         const client = await poolInstance.connect();
-
         try {
-            const check = await client.query(`
+            const identity = await client.query(`
                 SELECT current_database() AS current_db,
                        current_user AS cur_user,
                        inet_server_addr()::text AS server_addr,
                        inet_server_port()::text AS server_port,
-                       current_setting('server_version_num') AS ver_num
+                       current_setting('server_version_num') AS ver_num,
+                       ssl,
+                       version AS ssl_version
+                FROM pg_stat_ssl
+                WHERE pid = pg_backend_pid()
             `);
-
-            const row = check.rows && check.rows[0];
-
+            const row = identity.rows && identity.rows[0];
             if (!row) {
-                throw new Error(
-                    `[SEGURANÇA][${poolName}] Consulta de identidade sem resultado. Abortando.`
-                );
+                throw new Error(`[SEGURANÇA][${poolName}] Não foi possível obter identidade/TLS da sessão. Abortando.`);
             }
 
-            if (row.current_db !== 'linkmagico_phase2b_test') {
-                throw new Error(
-                    `[SEGURANÇA][${poolName}] Banco '${row.current_db}' não autorizado. Abortando.`
-                );
+            if (row.current_db !== EXPECTED_TEST_DATABASE) {
+                throw new Error(`[SEGURANÇA][${poolName}] Banco '${row.current_db}' não autorizado. Abortando.`);
             }
-
-            if (row.cur_user !== 'linkmagico_test') {
-                throw new Error(
-                    `[SEGURANÇA][${poolName}] Usuário '${row.cur_user}' não autorizado. Abortando.`
-                );
+            if (row.cur_user !== TEST_PG_USER) {
+                throw new Error(`[SEGURANÇA][${poolName}] Usuário '${row.cur_user}' não autorizado. Abortando.`);
             }
-
-            const addrStr = row.server_addr == null
-                ? ''
-                : String(row.server_addr).trim();
-
-            if (addrStr !== '127.0.0.1' && addrStr !== '127.0.0.1/32') {
-                throw new Error(
-                    `[SEGURANÇA][${poolName}] Endereço '${addrStr || 'nulo/vazio'}' não autorizado. Permitido exclusivamente: 127.0.0.1 ou 127.0.0.1/32`
-                );
+            if (row.server_addr == null || String(row.server_addr).trim() === '') {
+                throw new Error(`[SEGURANÇA][${poolName}] Endereço do servidor nulo/vazio. Abortando.`);
             }
-
-            const portStr = row.server_port == null
-                ? ''
-                : String(row.server_port).trim();
-
-            if (portStr !== '5432') {
-                throw new Error(
-                    `[SEGURANÇA][${poolName}] Porta '${portStr || 'nula/vazia'}' não autorizada. Abortando.`
-                );
+            if (row.server_port == null || String(row.server_port) !== TEST_PG_PORT) {
+                throw new Error(`[SEGURANÇA][${poolName}] Porta do servidor '${row.server_port}' não corresponde a ${TEST_PG_PORT}. Abortando.`);
             }
-
             const verNum = parseInt(row.ver_num, 10);
             if (isNaN(verNum) || verNum < 160000 || verNum >= 170000) {
-                throw new Error(
-                    `[SEGURANÇA][${poolName}] Versão PostgreSQL '${row.ver_num}' não é a versão 16 esperada. Abortando.`
-                );
+                throw new Error(`[SEGURANÇA][${poolName}] Versão PostgreSQL '${row.ver_num}' não é 16. Abortando.`);
+            }
+            if (row.ssl !== true) {
+                throw new Error(`[SEGURANÇA][${poolName}] Conexão sem TLS. Abortando.`);
+            }
+            if (row.ssl_version !== 'TLSv1.2' && row.ssl_version !== 'TLSv1.3') {
+                throw new Error(`[SEGURANÇA][${poolName}] TLS '${row.ssl_version}' inferior a 1.2. Abortando.`);
             }
 
+            const role = await client.query(`
+                SELECT r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin,
+                       r.rolreplication, r.rolbypassrls,
+                       (SELECT count(*) FROM pg_auth_members m WHERE m.member = r.oid) AS member_of,
+                       (SELECT count(*) FROM pg_auth_members m WHERE m.roleid = r.oid) AS has_members
+                FROM pg_roles r
+                WHERE r.rolname = current_user
+            `);
+            const rr = role.rows && role.rows[0];
+            if (!rr) {
+                throw new Error(`[SEGURANÇA][${poolName}] Não foi possível validar atributos da role conectada. Abortando.`);
+            }
+            if (rr.rolcanlogin !== true) {
+                throw new Error(`[SEGURANÇA][${poolName}] Role sem LOGIN. Abortando.`);
+            }
+            if (rr.rolsuper === true && !TEST_PG_ALLOW_SUPERUSER) {
+                throw new Error(`[SEGURANÇA][${poolName}] Usuário é superusuário e TEST_PG_ALLOW_SUPERUSER não está habilitado. Abortando.`);
+            }
+            if (rr.rolcreaterole !== false || rr.rolcreatedb !== false || rr.rolreplication !== false || rr.rolbypassrls !== false) {
+                throw new Error(`[SEGURANÇA][${poolName}] Role tem privilegio de criação/replication/bypassRLS não autorizado. Abortando.`);
+            }
+            if (Number(rr.member_of) !== 0) {
+                throw new Error(`[SEGURANÇA][${poolName}] Role possui memberships de entrada não autorizados (member_of=${rr.member_of}). Abortando.`);
+            }
+
+            const expectedMemberRole = 'linkmagico_pg_test_user';
+            const expectedGrantorRole = 'postgres';
+            const memberships = await client.query(`
+                SELECT m.admin_option,
+                       m.inherit_option,
+                       m.set_option,
+                       member_role.rolname AS member_role,
+                       grantor_role.rolname AS grantor_role
+                FROM pg_auth_members m
+                JOIN pg_roles member_role ON member_role.oid = m.member
+                JOIN pg_roles grantor_role ON grantor_role.oid = m.grantor
+                WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+            `);
+            const roleMemberships = memberships.rows || [];
+            if (Number(rr.has_members) !== 1 || roleMemberships.length !== 1) {
+                throw new Error(`[SEGURANÇA][${poolName}] Role deve ter exatamente uma associação administrativa autorizada; encontrado ${roleMemberships.length}. Abortando.`);
+            }
+            const membership = roleMemberships[0];
+            if (membership.member_role !== expectedMemberRole) {
+                throw new Error(`[SEGURANÇA][${poolName}] Associação autorizada exige membro '${expectedMemberRole}'; encontrado '${membership.member_role}'. Abortando.`);
+            }
+            if (membership.grantor_role !== expectedGrantorRole) {
+                throw new Error(`[SEGURANÇA][${poolName}] Associação autorizada exige grantor '${expectedGrantorRole}'; encontrado '${membership.grantor_role}'. Abortando.`);
+            }
+            if (membership.admin_option !== true) {
+                throw new Error('[SEGURANÇA] Associação autorizada exige admin_option=true. Abortando.');
+            }
+            if (membership.inherit_option !== false) {
+                throw new Error('[SEGURANÇA] Associação autorizada exige inherit_option=false. Abortando.');
+            }
+            if (membership.set_option !== false) {
+                throw new Error('[SEGURANÇA] Associação autorizada exige set_option=false. Abortando.');
+            }
+            if (rr.rolsuper === true) {
+                console.warn('[AVISO] Usuário de teste é superusuário; limitação documentada via TEST_PG_ALLOW_SUPERUSER=true.');
+            }
+
+            const marker = await client.query(`
+                SELECT token, instance_id, database_name, is_active
+                FROM public.${MARKER_TABLE}
+                WHERE id = 1
+            `);
+            const m = marker.rows && marker.rows[0];
+            if (!m) {
+                throw new Error(`[SEGURANÇA] Marker public.${MARKER_TABLE} (id=1) ausente. Abortando antes de DDL.`);
+            }
+            if (m.is_active !== true) {
+                throw new Error('[SEGURANÇA] Marker inativo. Abortando antes de DDL.');
+            }
+            if (m.database_name !== EXPECTED_TEST_DATABASE) {
+                throw new Error('[SEGURANÇA] Marker aponta para outro banco. Abortando antes de DDL.');
+            }
+            if (m.instance_id !== EXPECTED_TEST_INSTANCE_ID) {
+                throw new Error('[SEGURANÇA] Marker pertence a outra instância. Abortando antes de DDL.');
+            }
+            if (!timingSafeEqualString(m.token, TEST_DB_MARKER_TOKEN)) {
+                throw new Error('[SEGURANÇA] Token do marker não confere. Abortando antes de DDL.');
+            }
+
+            const ext = await client.query(`SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'`);
+            if (ext.rowCount === 0) {
+                throw new Error(`[SEGURANÇA][${poolName}] Extensão pgcrypto ausente no banco de teste. Abortando.`);
+            }
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Exige que o banco de teste, no início, não contenha relações
+     * desconhecidas (apenas a tabela marker). Isso impede execução sobre
+     * cópia/restauração com dados de produção.
+     */
+    async function assertCleanTestDatabase(poolInstance, poolName) {
+        const client = await poolInstance.connect();
+        try {
+            const clean = await client.query(`
+                SELECT count(*)::int AS n
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+                  AND n.nspname NOT LIKE 'pg_temp_%'
+                  AND n.nspname NOT LIKE 'pg_toast_temp_%'
+                  AND c.relkind IN ('r','p','v','m','S','f')
+                  AND NOT (n.nspname = 'public' AND c.relname = $1)
+`, [MARKER_TABLE]);
+            const n = Number(clean.rows[0].n);
+            if (n !== 0) {
+                throw new Error(`[SEGURANÇA][${poolName}] Banco de teste não está vazio de relações desconhecidas (${n}). Abortando antes de DDL. Use um banco de teste vazio, com apenas a marker, ou limpe residualmente apenas nesta instância de teste.`);
+            }
         } finally {
             client.release();
         }
     }
 
     beforeAll(async () => {
-        // 1. Validar a URL antes de qualquer conexão.
-        assertSafeTestUrl(TEST_DB_URL);
-
-        // 2. Criar o pool independente da suíte.
+        // Pool de preflight com a mesma connection string/configuração do pool da app.
         pgPool = new Pool({
             connectionString: TEST_DB_URL,
-            connectionTimeoutMillis: 3000
+            ssl: false,
+            max: 20,
+            idleTimeoutMillis: 30000,
+            connectionTimeoutMillis: 2000
         });
 
-        // 3. Validar fisicamente o primeiro pool.
-        await assertPoolIdentity(pgPool, 'pgPool');
+        // Nenhum DDL antes da validação do marker. Após validar os dois pools,
+        // remover fixtures de execuções anteriores para o banco começar vazio,
+        // exceto pelo marker.
+        await assertTargetAndMarker(pgPool, 'pgPool');
+        await assertTargetAndMarker(db.pool, 'db.pool');
 
-        // 4. Validar fisicamente o pool real da aplicação.
-        // Não criar nem reconfigurar outro pool.
-        await assertPoolIdentity(db.pool, 'db.pool');
+        await pgPool.query(`
+            DROP TABLE IF EXISTS tenant_appointments CASCADE;
+            DROP TABLE IF EXISTS wa_schedule_pending CASCADE;
+            DROP TABLE IF EXISTS api_keys CASCADE;
+            DROP TABLE IF EXISTS api_keys_v2 CASCADE;
+            DROP TABLE IF EXISTS tenants CASCADE;
+        `);
 
-        // 5. Verificar pgcrypto usando o pool já validado.
-        const client = await pgPool.connect();
-
-        try {
-            const extCheck = await client.query(`
-                SELECT 1
-                FROM pg_extension
-                WHERE extname = 'pgcrypto'
-            `);
-
-            if (extCheck.rowCount === 0) {
-                throw new Error(
-                    '[SEGURANÇA] Extensão "pgcrypto" não está instalada no catálogo de linkmagico_phase2b_test. Deve ser provisionada pelo administrador.'
-                );
-            }
-        } finally {
-            client.release();
-        }
+        await assertCleanTestDatabase(pgPool, 'preflight');
     });
 
     afterAll(async () => {
@@ -192,14 +332,18 @@ describeIntegration('PostgreSQL Real — Testes de Integração e Concorrência 
     });
 
     beforeEach(async () => {
-        // Limpar e reconstruir tabelas exclusivamente na base isolada linkmagico_phase2b_test
-        // ATENÇÃO: NÃO executar CREATE EXTENSION aqui (role de teste não possui superusuário)
+        // Revalidar marker/identidade/TLS/imutabilidade do pool imediatamente antes de qualquer DDL.
+        await assertTargetAndMarker(pgPool, 'pgPool');
+        await assertTargetAndMarker(db.pool, 'db.pool');
+
+        // Só agora é seguro recriar as quatro tabelas de teste no banco validado.
         const client = await pgPool.connect();
         try {
             await client.query(`
                 DROP TABLE IF EXISTS tenant_appointments CASCADE;
                 DROP TABLE IF EXISTS wa_schedule_pending CASCADE;
                 DROP TABLE IF EXISTS api_keys CASCADE;
+                DROP TABLE IF EXISTS api_keys_v2 CASCADE;
                 DROP TABLE IF EXISTS tenants CASCADE;
 
                 CREATE TABLE tenants (
@@ -214,6 +358,15 @@ describeIntegration('PostgreSQL Real — Testes de Integração e Concorrência 
                     key_value TEXT NOT NULL,
                     key_hash TEXT NOT NULL,
                     active BOOLEAN DEFAULT true
+                );
+
+                CREATE TABLE api_keys_v2 (
+                    id SERIAL PRIMARY KEY,
+                    key_hash VARCHAR(128) NOT NULL,
+                    key_prefix VARCHAR(12) NOT NULL,
+                    tenant_id VARCHAR(255) NOT NULL,
+                    status VARCHAR(20) DEFAULT 'active',
+                    expires_at TIMESTAMP
                 );
 
                 CREATE TABLE wa_schedule_pending (
@@ -237,6 +390,7 @@ describeIntegration('PostgreSQL Real — Testes de Integração e Concorrência 
                     api_key VARCHAR(255),
                     lead_id VARCHAR(255),
                     datetime VARCHAR(100),
+                    slot_key TEXT,
                     status VARCHAR(50),
                     notes TEXT,
                     metadata JSONB,
@@ -554,6 +708,13 @@ describeIntegration('PostgreSQL Real — Testes de Integração e Concorrência 
                 RETURNING id
             `, [tenantId]);
             pendingId = pRes.rows[0].id;
+
+            // A apiKey precisa existir e pertencer ao tenant para saveAppointment.
+            await clientSetup.query(
+                `INSERT INTO api_keys (tenant_id, key_value, key_hash)
+                 VALUES ($1, 'k1', $2)`,
+                [tenantId, crypto.createHash('sha256').update('k1').digest('hex')]
+            );
 
             // Appointment já existe persistido
             await DatabaseHelpers.saveAppointment('k1', {

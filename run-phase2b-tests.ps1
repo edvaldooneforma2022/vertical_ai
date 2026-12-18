@@ -1,35 +1,21 @@
 ﻿<#
 .SYNOPSIS
-    Executor seguro de testes da Fase 2B em PostgreSQL LOCAL isolado.
+    Ponto de entrada Fase 2B — executa o harness PostgreSQL real isolado (Render/test-only).
 
 .DESCRIPTION
-    - Solicita a senha do postgres via entrada segura (Read-Host -AsSecureString).
-    - Libera a memória não gerenciada do BSTR com ZeroFreeBSTR.
-    - Conecta EXCLUSIVAMENTE a 127.0.0.1:5432.
-    - Utiliza -X em todas as chamadas psql para impedir interferência de arquivos .psqlrc.
-    - Valida a identidade física estrita do cluster local (banco, usuário, socket 127.0.0.1, versão 16, diretório de dados).
-    - Aborta se a base linkmagico_phase2b_test já existir (previne exclusão por CASCADE); cria nova do zero se inexistente.
-    - Provisiona a extensão pgcrypto exclusivamente na base de testes pelo admin.
-    - Inspeciona a role 'linkmagico_test': aborta se preexistente no cluster.
-    - Configura a role dedicada 'linkmagico_test' (NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT).
-    - Criação de role com senha via STDIN com ON_ERROR_STOP=1 (evita exposição de credenciais em argumentos de processo).
-    - Concede permissões restritas exclusivamente sobre linkmagico_phase2b_test e schema public em bloco transacional (BEGIN/COMMIT).
-    - Configura ALTER DEFAULT PRIVILEGES FOR ROLE postgres para objetos do admin.
-    - Executa os testes usando a role restrita linkmagico_test (não como superusuário).
-    - Execução com binário local do Jest, bloqueando download ou instalação inesperada de pacotes.
-    - Nunca exibe senhas ou connection strings em logs ou terminal.
-    - Implementa fail-fast: aborta imediatamente se a suíte de integração falhar.
-    - Não utiliza --forceExit: respeita o encerramento gracioso de pools e timers.
-    - Retorna código de saída real (exit code diferente de zero em falha).
-    - Remove credenciais do ambiente ao finalizar (inclusive em erros ou interrupção graciosa).
+    Este arquivo é um wrapper. A validação/segurança está em
+    run-phase2b-tests-render.ps1:
+    - TEST_DATABASE_URL, TEST_DB_MARKER_TOKEN, TEST_PG_HOST e TEST_PG_USER são obrigatórias.
+    - Não usa DATABASE_URL de produção; remove DATABASE_URL/USE_POSTGRES para os children.
+    - O teste valida host/porta/banco/usuário/versão/TLS 1.2+, marker persistente,
+      atributos/memberships da role e banco vazio de relações desconhecidas antes de qualquer DDL.
+    - Exige 12/12 aprovados, 0 ignorados na integração, antes dos unitários.
+    - Não inicia a aplicação, não executa migrations em produção, não faz commit/push/deploy.
+    - Não exibe connection strings/senhas/tokens.
 
 .NOTES
-    NÃO utiliza DATABASE_URL de produção.
-    NÃO grava credenciais em arquivos.
-    NÃO executa migrations em produção.
-    NÃO realiza commit, push ou deploy.
-    AVISO: O encerramento forçado do processo (ex.: SIGKILL, taskkill /F, queda do SO)
-    não garante a execução do bloco finally pelo runtime do PowerShell.
+    O modo local legado foi removido por requisito Render-only. O código antigo
+    abaixo permanece inalcançado apenas como histórico; não execute.
 #>
 
 Set-StrictMode -Version Latest
@@ -54,6 +40,21 @@ $grantSql            = $null
 $escapedTestPassword = $null
 $identitySql         = $null
 $scriptExitCode      = 0
+
+# Ponto de entrada único: modo externo/test-only obrigatório.
+if ([string]::IsNullOrWhiteSpace($env:TEST_DATABASE_URL)) {
+    Write-Host "[BLOCO] TEST_DATABASE_URL obrigatória. Modo local desativado; nenhum teste foi executado." -ForegroundColor Red
+    exit 2
+}
+
+$renderRunner = Join-Path $PSScriptRoot 'run-phase2b-tests-render.ps1'
+if (-not (Test-Path -LiteralPath $renderRunner)) {
+    Write-Host "[BLOCO] run-phase2b-tests-render.ps1 não encontrado. Nenhum teste foi executado." -ForegroundColor Red
+    exit 2
+}
+
+& $renderRunner
+exit $LASTEXITCODE
 
 try {
     # ═══════════════════════════════════════════════════
