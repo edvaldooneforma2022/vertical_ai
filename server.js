@@ -13724,9 +13724,6 @@ try {
 
     // ===== SHORT URLS - Sistema de Encurtamento de Links =====
 
-    // Importar gerador de short URLs
-    const { ShortUrlGenerator } = require('./short-url-generator');
-
     /**
      * 🔗 Redirecionamento de Short URL
      * GET /l/:shortCode
