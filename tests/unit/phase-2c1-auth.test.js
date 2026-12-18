@@ -104,7 +104,8 @@ function createSmartDbMock() {
             return { rows: [] };
         }
         if (sqlStr.includes('UPDATE api_keys_v2 SET status = \'revoked\'') || sqlStr.includes('UPDATE api_keys SET active = false')) {
-            return { rows: [] };
+            // Revogação escopada ao tenant: o mock deve simular 1 linha afetada.
+            return { rowCount: 1 };
         }
         if (sqlStr.includes('api_keys_v2') || sqlStr.includes('api_keys')) {
             if (typeof keyHandler === 'function') return keyHandler(sqlStr, params);
@@ -617,7 +618,26 @@ describe('FASE 2C.1 — ApiKeyManager (validateKey & _validateCredential)', () =
         await manager.validateKey(RAW_V2_KEY);
         expect(manager.validationCache.size).toBe(1);
 
-        await manager.revokeKey(10);
+        // A API agora exige o tenant do chamador para revogar (fail-closed).
+        smartDb.setKeyResponse((sql) => {
+            if (sql.includes('UPDATE api_keys_v2')) return { rowCount: 1 };
+            if (sql.includes('SELECT id, tenant_id, status FROM api_keys_v2')) {
+                return { rows: [{ id: 10, tenant_id: TENANT_UUID, status: 'revoked' }] };
+            }
+            return {
+                rows: [{
+                    id: 10,
+                    key_hash: hash,
+                    key_prefix: RAW_V2_KEY.substring(0, 12),
+                    tenant_id: TENANT_UUID,
+                    status: 'active',
+                    expires_at: null,
+                    scopes: '["*"]'
+                }]
+            };
+        });
+
+        await manager.revokeKey(10, TENANT_UUID);
 
         expect(manager.validationCache.size).toBe(0);
     });
@@ -633,6 +653,12 @@ describe('FASE 2C.1 — ApiKeyManager (validateKey & _validateCredential)', () =
             }
             if (sql.includes('INSERT INTO api_keys_v2')) {
                 return { rows: [{ id: 11, key_prefix: 'lm_live_newk', tenant_id: TENANT_UUID, name: 'Rotated' }] };
+            }
+            if (sql.includes('UPDATE api_keys_v2')) {
+                return { rowCount: 1 };
+            }
+            if (sql.includes('SELECT id, tenant_id, status FROM api_keys_v2')) {
+                return { rows: [{ id: 10, tenant_id: TENANT_UUID, status: 'revoked' }] };
             }
             return { rows: [] };
         });

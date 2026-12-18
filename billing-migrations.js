@@ -100,6 +100,7 @@ function getBillingMigrations() {
             id SERIAL PRIMARY KEY,
             key_hash VARCHAR(128) NOT NULL,
             key_prefix VARCHAR(12) NOT NULL,
+            key_lookup TEXT,
             tenant_id VARCHAR(255) NOT NULL,
             name VARCHAR(255),
             scopes JSONB DEFAULT '["*"]',
@@ -118,6 +119,11 @@ function getBillingMigrations() {
             ON api_keys_v2(key_prefix)`,
         `CREATE INDEX IF NOT EXISTS idx_api_keys_v2_status 
             ON api_keys_v2(status)`,
+        // key_lookup = SHA-256(key raw) permite unicidade estrutural da credencial
+        // sem armazenar a key plaintext. UNIQUE parcial (NULLs distintos no PG).
+        `ALTER TABLE api_keys_v2 ADD COLUMN IF NOT EXISTS key_lookup TEXT`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS ux_api_keys_v2_key_lookup 
+            ON api_keys_v2(key_lookup) WHERE key_lookup IS NOT NULL`,
 
         // ===== 6. QUARENTENA DE TENANTS (ANTI-FRAUDE) =====
         `CREATE TABLE IF NOT EXISTS tenant_quarantine (

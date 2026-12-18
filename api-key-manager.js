@@ -46,6 +46,9 @@ async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {
             return { valid: false, reason: 'Key não encontrada', reasonCode: 'KEY_NOT_FOUND', isV2: true };
         }
 
+        let matchedTenant = null;
+        let matchedRow = null;
+
         for (const row of rows) {
             const matches = await bcrypt.compare(rawKey, row.key_hash);
             if (matches) {
@@ -84,19 +87,47 @@ async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {
                         .catch(() => { });
                 }
 
-                return {
-                    valid: true,
-                    keyId: row.id,
-                    tenantId: row.tenant_id,
-                    expiresAt: row.expires_at || null,
-                    scopes: typeof row.scopes === 'string' ? JSON.parse(row.scopes) : row.scopes,
-                    allowedIps: typeof row.allowed_ips === 'string' ? JSON.parse(row.allowed_ips) : row.allowed_ips,
-                    allowedDomains: typeof row.allowed_domains === 'string' ? JSON.parse(row.allowed_domains) : row.allowed_domains,
-                    isV2: true
-                };
+                // Coletar tenant do match bem-sucedido para detecção de ambiguidade
+                if (!matchedTenant) {
+                    matchedTenant = row.tenant_id;
+                    matchedRow = row;
+                } else if (String(row.tenant_id) !== String(matchedTenant)) {
+                    // Mesma chave válida para múltiplos tenants — ambiguidade
+                    console.log(`🚫 [SECURITY] Key V2 AMBÍGUA: key válida para múltiplos tenants (${matchedTenant} e ${row.tenant_id})`);
+                    return {
+                        valid: false,
+                        reason: 'Credencial ambígua — associada a múltiplos tenants',
+                        reasonCode: 'KEY_AMBIGUOUS',
+                        isV2: true
+                    };
+                }
             }
         }
-        return { valid: false, reason: 'Key inválida', reasonCode: 'KEY_NOT_FOUND', isV2: true };
+
+        if (!matchedTenant) {
+            return { valid: false, reason: 'Key inválida', reasonCode: 'KEY_NOT_FOUND', isV2: true };
+        }
+
+        const row = matchedRow;
+        if (updateLastUsed) {
+            Promise.resolve()
+                .then(() => db.query(
+                    `UPDATE api_keys_v2 SET last_used_at = CURRENT_TIMESTAMP, usage_count = usage_count + 1 WHERE id = $1`,
+                    [row.id]
+                ))
+                .catch(() => { });
+        }
+
+        return {
+            valid: true,
+            keyId: row.id,
+            tenantId: row.tenant_id,
+            expiresAt: row.expires_at || null,
+            scopes: typeof row.scopes === 'string' ? JSON.parse(row.scopes) : row.scopes,
+            allowedIps: typeof row.allowed_ips === 'string' ? JSON.parse(row.allowed_ips) : row.allowed_ips,
+            allowedDomains: typeof row.allowed_domains === 'string' ? JSON.parse(row.allowed_domains) : row.allowed_domains,
+            isV2: true
+        };
     }
 
     // --- LÓGICA LEGADO V1 (Sistema Antigo) ---
@@ -116,6 +147,18 @@ async function verifyApiKeyCredential(db, rawKey, { updateLastUsed = false } = {
     const rows = (result && result.rows) || [];
     if (rows.length === 0) {
         return { valid: false, reason: 'Key legada não encontrada', reasonCode: 'KEY_NOT_FOUND', isLegacy: true };
+    }
+
+    // Detectar ambiguidade: mesma key_value/key_hash associada a múltiplos tenants
+    const distinctTenants = new Set(rows.map(r => r.tenant_id));
+    if (distinctTenants.size > 1) {
+        console.log(`🚫 [SECURITY] Key LEGADA AMBÍGUA: key_value associada a ${distinctTenants.size} tenants diferentes`);
+        return {
+            valid: false,
+            reason: 'Credencial ambígua — associada a múltiplos tenants',
+            reasonCode: 'KEY_AMBIGUOUS',
+            isLegacy: true
+        };
     }
     const row = rows[0];
 
@@ -263,6 +306,19 @@ class ApiKeyManager {
 
         // Hash da key para armazenamento
         const keyHash = await bcrypt.hash(rawKey, 12);
+        // Lookup determinístico para unicidade estrutural da credencial (não é a key plaintext)
+        const keyLookup = crypto.createHash('sha256').update(rawKey).digest('hex');
+
+        // Verificar se já existe uma chave com o mesmo hash/prefixo/lookup para qualquer tenant
+        // (prevenção contra duplicidade de credencial entre tenants; a unique index é a garantia final)
+        const existingCheck = await this.db.query(
+            `SELECT id, tenant_id FROM api_keys_v2 WHERE key_hash = $1 OR key_prefix = $2 OR key_lookup = $3`,
+            [keyHash, prefix, keyLookup]
+        );
+        if (existingCheck.rows.length > 0) {
+            const existingTenant = existingCheck.rows[0].tenant_id;
+            throw new Error(`API Key já existe para o tenant ${existingTenant}`);
+        }
 
         // Calcular expiração
         const expiresAt = expiresInDays
@@ -270,26 +326,36 @@ class ApiKeyManager {
             : null;
 
         const query = `
-            INSERT INTO api_keys_v2 (key_hash, key_prefix, tenant_id, name, scopes, 
+            INSERT INTO api_keys_v2 (key_hash, key_prefix, key_lookup, tenant_id, name, scopes, 
                 allowed_ips, allowed_domains, expires_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             RETURNING id, key_prefix, tenant_id, name, scopes, status, created_at, expires_at
         `;
 
-        const result = await this.db.query(query, [
-            keyHash, prefix, tenantId, name,
-            JSON.stringify(scopes),
-            JSON.stringify(allowedIps),
-            JSON.stringify(allowedDomains),
-            expiresAt
-        ]);
+        try {
+            const result = await this.db.query(query, [
+                keyHash, prefix, keyLookup, tenantId, name,
+                JSON.stringify(scopes),
+                JSON.stringify(allowedIps),
+                JSON.stringify(allowedDomains),
+                expiresAt
+            ]);
 
-        return {
-            rawKey,  // ⚠️ Mostrar UMA VEZ ao usuário — não armazenamos o raw
-            keyId: result.rows[0].id,
-            prefix,
-            ...result.rows[0]
-        };
+            return {
+                rawKey,  // ⚠️ Mostrar UMA VEZ ao usuário — não armazenamos o raw
+                keyId: result.rows[0].id,
+                prefix,
+                ...result.rows[0]
+            };
+        } catch (err) {
+            if (err.code === '23505' &&
+                (String(err.constraint || '').includes('key_lookup') || String(err.message || '').includes('key_lookup'))) {
+                const error = new Error('API Key já existe (credencial duplicada globalmente)');
+                error.code = 'API_KEY_DUPLICATE';
+                throw error;
+            }
+            throw err;
+        }
     }
 
     /**
@@ -456,7 +522,7 @@ class ApiKeyManager {
         });
 
         // Revogar key antiga
-        await this.revokeKey(oldKeyId);
+        await this.revokeKey(oldKeyId, tenantId);
 
         // Invalidar cache
         this.validationCache.clear();
@@ -465,30 +531,64 @@ class ApiKeyManager {
     }
 
     /**
-     * Revogar key imediatamente
+     * Revogar key imediatamente, restrita ao tenant informado.
+     * @param {string} keyId - ID da chave (ou legacy_<id>)
+     * @param {string} tenantId - UUID do tenant (obrigatório)
+     * @throws {Error} com code API_KEY_NOT_FOUND / API_KEY_TENANT_MISMATCH
      */
-    async revokeKey(keyId) {
+    async revokeKey(keyId, tenantId) {
         if (!this.enabled) throw new Error('Requer PostgreSQL');
+        if (!tenantId) throw new Error('tenantId é obrigatório para revogar qualquer chave');
 
         const isLegacy = typeof keyId === 'string' && keyId.startsWith('legacy_');
 
         if (isLegacy) {
             const legacyId = keyId.replace('legacy_', '');
-            await this.db.query(
-                `UPDATE api_keys SET active = false WHERE id = $1`,
+            const result = await this.db.query(
+                `UPDATE api_keys SET active = false WHERE id = $1 AND tenant_id = $2`,
+                [legacyId, tenantId]
+            );
+            if (result.rowCount === 1) {
+                this.validationCache.clear();
+                return true;
+            }
+            const check = await this.db.query(
+                `SELECT id, tenant_id, active FROM api_keys WHERE id = $1`,
                 [legacyId]
             );
-        } else {
-            await this.db.query(
-                `UPDATE api_keys_v2 SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP WHERE id = $1`,
-                [keyId]
-            );
+            const row = check.rows && check.rows[0];
+            if (!row) {
+                const error = new Error('Chave legada não encontrada');
+                error.code = 'API_KEY_NOT_FOUND';
+                throw error;
+            }
+            const error = new Error('Chave legada pertence a outro tenant');
+            error.code = 'API_KEY_TENANT_MISMATCH';
+            throw error;
         }
 
-        // Invalidar cache
-        this.validationCache.clear();
-
-        return true;
+        const result = await this.db.query(
+            `UPDATE api_keys_v2 SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND tenant_id = $2`,
+            [keyId, tenantId]
+        );
+        if (result.rowCount === 1) {
+            this.validationCache.clear();
+            return true;
+        }
+        const check = await this.db.query(
+            `SELECT id, tenant_id, status FROM api_keys_v2 WHERE id = $1`,
+            [keyId]
+        );
+        const row = check.rows && check.rows[0];
+        if (!row) {
+            const error = new Error('Chave não encontrada');
+            error.code = 'API_KEY_NOT_FOUND';
+            throw error;
+        }
+        const error = new Error('Chave pertence a outro tenant');
+        error.code = 'API_KEY_TENANT_MISMATCH';
+        throw error;
     }
 
     /**

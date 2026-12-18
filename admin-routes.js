@@ -411,7 +411,7 @@ function setupAdminRoutes(app) {
     app.post('/api/admin/keys/:tenantId/:keyId/revoke', async (req, res) => {
         try {
             const keyManager = getApiKeyManager();
-            await keyManager.revokeKey(req.params.keyId);
+            await keyManager.revokeKey(req.params.keyId, req.params.tenantId);
             res.json({ success: true, message: 'Key revogada' });
         } catch (error) {
             console.error('❌ [ADMIN] Erro ao revogar key:', error.message);
