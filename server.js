@@ -564,6 +564,15 @@ try {
     console.log('⚠️ [V13.3] Checkout Authority não disponível:', e.message);
 }
 
+// 🔒 V13.4 — CTA Authority (autoridade única de CTA)
+let _ctaAuthority = null;
+try {
+    _ctaAuthority = require('./lib/cta-authority');
+    console.log('✅ [V13.4] CTA Authority carregado (autoridade única de CTA)');
+} catch (e) {
+    console.log('⚠️ [V13.4] CTA Authority não disponível:', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V15.5 — KNOWLEDGE ENFORCEMENT LAYER (STABLE)
 // Corrige respostas genéricas/fracas usando dados reais (V14.3)
@@ -9989,13 +9998,51 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
                         return safe || '';
                     });
                 }
+                // 🔒 [V13.4] CTA AUTHORITY — decisão única de CTA
+                // Consolida a decisão de CTA em uma autoridade só (Contrato 004).
+                // Substitui as sobreposições de CTA Engine, V17.2, V18.2-CTA,
+                // V18.3-CTA, WA-CTA Promoter e V21 CTA Priority.
+                let _v134CtaResult = null;
+                let _cuIntent = 'info';
+                try {
+                    if (_ctaAuthority && _v17LinkResolver && _v17LinkResolver.detectIntent) {
+                        _cuIntent = _v17LinkResolver.detectIntent(message);
+                        const _v134CheckoutLink = _v133AuthorityUrl || processedPageData?.checkoutLink || null;
+                        const _v134ScheduleLink = aiResult?.calendarHash && _channelSafeRouting
+                            ? _channelSafeRouting.resolveScheduleUrl(aiResult.calendarHash, { channel: 'chat-universal' })
+                            : null;
+                        const _v134WhatsappLink = processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink || null;
+
+                        _v134CtaResult = _ctaAuthority.resolveCTA({
+                            intent: _cuIntent,
+                            checkoutLink: _v134CheckoutLink,
+                            scheduleLink: _v134ScheduleLink,
+                            whatsappLink: _v134WhatsappLink,
+                            existingCta: null,
+                            channel: 'chat-universal',
+                            featureFlags
+                        });
+
+                        if (_v134CtaResult.cta && _v134CtaResult.valid) {
+                            console.log(`[V13.4-CTA-AUTHORITY] ✅ CTA definido pela autoridade: ${_v134CtaResult.cta.text} | url=${_v134CtaResult.cta.url.substring(0, 50)} | source=${_v134CtaResult.source} | reason=${_v134CtaResult.reason} | tenant=${apiKey?.substring(0, 8)}...`);
+                        } else if (_v134CtaResult.decision === 'no_cta') {
+                            console.log(`[V13.4-CTA-AUTHORITY] ℹ️ Sem CTA (${_v134CtaResult.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                        } else if (_v134CtaResult.decision === 'bypass') {
+                            console.log(`[V13.4-CTA-AUTHORITY] ⏭️ Bypass (${_v134CtaResult.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                        } else if (_v134CtaResult.decision === 'error') {
+                            console.warn(`[V13.4-CTA-AUTHORITY] ⚠️ Erro na autoridade (${_v134CtaResult.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                        }
+                    }
+                } catch (_v134Err) {
+                    console.warn('[V13.4-CTA-AUTHORITY] ⚠️ Erro (resposta mantida):', _v134Err.message);
+                }
+
                 // 2. V17.2: Decisão de CTA por INTENÇÃO + LINK VÁLIDO
                 // PATCH 4: Remove CTA antigo do texto (━━━ FINALIZAR COMPRA ━━━)
                 if (_v17LinkResolver && _v17LinkResolver.stripCTAText) {
                     finalResponse = _v17LinkResolver.stripCTAText(finalResponse);
                 }
-                if (_v17LinkResolver && _urlGuard) {
-                    const _cuIntent = _v17LinkResolver.detectIntent(message);
+                if (_v17LinkResolver && _urlGuard && !_v134CtaResult) {
                     const _cuBestLink = _v17LinkResolver.resolveBestLink(_cuIntent, {
                         checkoutLink: processedPageData?.checkoutLink,
                         whatsappLink: processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink,
@@ -10006,6 +10053,10 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
                         _cuCta = _v17LinkResolver.buildCTA(_cuSafeLink, _cuIntent);
                     }
                     console.log('[V17.2@chat-universal] intent=' + _cuIntent + ' | link=' + (_cuSafeLink || 'N/A') + ' | cta=' + (!!_cuCta));
+                } else if (_v134CtaResult && _v134CtaResult.cta) {
+                    // 🔒 [V13.4] CTA Authority já decidiu — V17.2 consome, não decide
+                    _cuCta = _v134CtaResult.cta;
+                    console.log('[V13.4@chat-universal] CTA Authority consumido por V17.2 | intent=' + (_v134CtaResult.reason || 'unknown') + ' | cta=' + (!!_cuCta));
                 }
             }
         } catch (_ugErr) {
@@ -10016,11 +10067,11 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
         try {
             if (_channelSafeRouting && _channelSafeRouting.shouldApplyFix('whatsapp', 'resolveFinalCTA')) {
                 const _v21CtaResult = _channelSafeRouting.resolveFinalCTA({
-                    intent: _cuIntent || 'info',
+                    intent: _cuIntent,
                     checkoutLink: processedPageData?.checkoutLink || null,
                     scheduleLink: aiResult?.calendarHash ? _channelSafeRouting.resolveScheduleUrl(aiResult.calendarHash, { channel: 'whatsapp' }) : null,
                     whatsappLink: processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink || null,
-                    existingCta: _cuCta,
+                    existingCta: _v134CtaResult?.cta || null,
                     channel: 'whatsapp'
                 });
                 if (_v21CtaResult.cta && _v21CtaResult.source === 'cta_priority_engine') {
@@ -10343,16 +10394,53 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             console.warn('[V18.1-INTENT] erro:', _v181err.message);
         }
 
+        // 🔒 [V13.4] CTA AUTHORITY — decisão única de CTA (chat-inteligente)
+        let _v134CtaInteligente = null;
+        try {
+            if (_ctaAuthority && _v17LinkResolver && _v17LinkResolver.detectIntent) {
+                const _v134Intent = _v17LinkResolver.detectIntent(message);
+                const _v134CheckoutLink = _v133AuthorityUrl || processedPageData?.checkoutLink || null;
+                const _v134ScheduleLink = aiResult?.calendarHash && _channelSafeRouting
+                    ? _channelSafeRouting.resolveScheduleUrl(aiResult.calendarHash, { channel: 'chat-inteligente' })
+                    : null;
+                const _v134WhatsappLink = processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink || null;
+
+                _v134CtaInteligente = _ctaAuthority.resolveCTA({
+                    intent: _v134Intent,
+                    checkoutLink: _v134CheckoutLink,
+                    scheduleLink: _v134ScheduleLink,
+                    whatsappLink: _v134WhatsappLink,
+                    existingCta: null,
+                    channel: 'chat-inteligente',
+                    featureFlags
+                });
+
+                if (_v134CtaInteligente.cta && _v134CtaInteligente.valid) {
+                    console.log(`[V13.4-CTA-INTELIGENTE] ✅ CTA definido pela autoridade: ${_v134CtaInteligente.cta.text} | url=${_v134CtaInteligente.cta.url.substring(0, 50)} | source=${_v134CtaInteligente.source} | tenant=${apiKey?.substring(0, 8)}...`);
+                } else if (_v134CtaInteligente.decision === 'no_cta') {
+                    console.log(`[V13.4-CTA-INTELIGENTE] ℹ️ Sem CTA (${_v134CtaInteligente.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                } else if (_v134CtaInteligente.decision === 'bypass') {
+                    console.log(`[V13.4-CTA-INTELIGENTE] ⏭️ Bypass (${_v134CtaInteligente.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                }
+            }
+        } catch (_v134IntErr) {
+            console.warn('[V13.4-CTA-INTELIGENTE] ⚠️ Erro (resposta mantida):', _v134IntErr.message);
+        }
+
         // ================================================================
         // 🔥 V18.2 - ORCHESTRATOR BYPASS FLAG
         // Se tem checkout + buy intent → prepara bypass
         // ⚡ BYPASS quando V19 ativo (V19 controla CTA)
+        // 🔒 [V13.4] Se CTA Authority já decidiu, não sobrescreve
         // ================================================================
         let __forceCTA = false;
         try {
             if (!__v19Active) {
                 const _v182checkoutLink = processedPageData?.checkoutLink || null;
-                if (_v182checkoutLink && req.__forceBuyIntent === true) {
+                // 🔒 [V13.4] CTA Authority já decidiu → não sobrescrever
+                if (_v134CtaInteligente && _v134CtaInteligente.cta && _v134CtaInteligente.valid) {
+                    console.log('[V18.2-CTA] ⏭️ CTA Authority já decidiu — V18.2 não sobrescreve');
+                } else if (_v182checkoutLink && req.__forceBuyIntent === true) {
                     console.log('[V18.2-CTA] 🚀 Forçando CTA (checkout + buy intent)');
                     __forceCTA = true;
                 }
@@ -10977,7 +11065,15 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         try {
             if (!__v19Active) {
                 const _v183checkoutLink = processedPageData?.checkoutLink || null;
-                if (__forceCTA && _v183checkoutLink && !finalResponse.includes(_v183checkoutLink)) {
+                // 🔒 [V13.4] CTA Authority já decidiu → usar decisão da autoridade
+                if (_v134CtaInteligente && _v134CtaInteligente.cta && _v134CtaInteligente.valid && _v183checkoutLink) {
+                    if (!finalResponse.includes(_v183checkoutLink)) {
+                        console.log('[V18.3-CTA] ✅ Injetando CTA da autoridade na resposta');
+                        finalResponse += `\n\n👉 Finalize sua compra aqui:\n${_v183checkoutLink}`;
+                    } else {
+                        console.log('[V18.3-CTA] ⏭️ Link da autoridade já presente na resposta');
+                    }
+                } else if (__forceCTA && _v183checkoutLink && !finalResponse.includes(_v183checkoutLink)) {
                     console.log('[V18.3-CTA] ✅ Injetando CTA direto na resposta');
                     finalResponse += `\n\n👉 Finalize sua compra aqui:\n${_v183checkoutLink}`;
                 } else if (__forceCTA && _v183checkoutLink) {
