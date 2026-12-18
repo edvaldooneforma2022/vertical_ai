@@ -128,7 +128,9 @@ describe('_executeBookingDirect (Fase 2B)', () => {
         mockClient.query
             .mockResolvedValueOnce({}) // BEGIN
             .mockResolvedValueOnce({ rowCount: 1 }) // CAS (UPDATE pending)
+            .mockResolvedValueOnce({}) // SAVEPOINT sp_appointment_insert
             .mockResolvedValueOnce({ rows: [{ id: 'apt-001' }] }) // INSERT
+            .mockResolvedValueOnce({}) // RELEASE SAVEPOINT
             .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE completed
             .mockResolvedValueOnce({}); // COMMIT
 
@@ -144,7 +146,9 @@ describe('_executeBookingDirect (Fase 2B)', () => {
         mockClient.query
             .mockResolvedValueOnce({}) // BEGIN
             .mockResolvedValueOnce({ rowCount: 1 }) // CAS
+            .mockResolvedValueOnce({}) // SAVEPOINT sp_appointment_insert
             .mockResolvedValueOnce({ rows: [] }) // INSERT conflitou (0 rows)
+            .mockResolvedValueOnce({}) // RELEASE SAVEPOINT
             .mockResolvedValueOnce({ rows: [{ id: 'apt-existing' }] }) // SELECT recovery
             .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE completed
             .mockResolvedValueOnce({}); // COMMIT
@@ -714,9 +718,12 @@ describe('Migrations Fase 2B (verificação estática)', () => {
     });
 
     test('saveAppointment inclui schedule_ref_id e tenant_uuid', () => {
-        expect(databaseContent).toContain('schedule_ref_id, tenant_uuid');
-        expect(databaseContent).toContain('COALESCE($8, tenant_appointments.schedule_ref_id)');
-        expect(databaseContent).toContain('COALESCE($9, tenant_appointments.tenant_uuid)');
+        // Ordem canônica atual: tenant_uuid antes de schedule_ref_id; o upsert
+        // preserva o schedule_ref_id original e limita a escrita ao tenant.
+        expect(databaseContent).toContain('(id, api_key, lead_id, tenant_uuid, datetime, slot_key, status, notes, metadata, schedule_ref_id)');
+        expect(databaseContent).toContain('COALESCE(EXCLUDED.schedule_ref_id, tenant_appointments.schedule_ref_id)');
+        expect(databaseContent).toContain('tenant_appointments.tenant_uuid = $4');
+        expect(databaseContent).toContain('ON CONFLICT (id) DO UPDATE');
     });
 
     test('getAppointmentsByTenant existe e filtra por tenant_uuid', () => {
