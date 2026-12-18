@@ -259,6 +259,71 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
             expect(resFail.ok).toBe(false);
             expect(resFail.status).toBe(503);
         });
+
+        test('resolveBillingApiKeyForOwner nao aceita V2-only, key_value UUID, hash divergente ou credencial de outro tenant', async () => {
+            const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
+            const db = createRichMockDb();
+
+            // V2-only não deve cair em fallback UUID/V2 para billing.
+            const dbV2Only = createRichMockDb({
+                apiKeys: {},
+                apiKeysV2: [{
+                    id: 9,
+                    key_prefix: KEY_V2_VALID.substring(0, 12),
+                    key_hash: HASH_V2_VALID,
+                    tenant_id: UUID_NO_V1,
+                    status: 'active',
+                    expires_at: null,
+                    scopes: ['*'],
+                    allowed_ips: [],
+                    allowed_domains: []
+                }]
+            });
+            const resV2Only = await resolveBillingApiKeyForOwner({ ownerTenantId: UUID_NO_V1, ownerApiKey: KEY_V2_VALID }, dbV2Only);
+            expect(resV2Only.ok).toBe(false);
+            expect(resV2Only.status).toBe(422);
+            expect(resV2Only.apiKey).toBeUndefined();
+
+            // key_value igual ao tenant UUID não é credencial V1 válida.
+            const dbUuidKeyValue = createRichMockDb({
+                apiKeys: {
+                    [UUID_A]: {
+                        id: 'kuuid',
+                        tenant_id: UUID_A,
+                        key_value: UUID_A,
+                        key_hash: sha(UUID_A),
+                        active: 1
+                    }
+                }
+            });
+            const resUuidKey = await resolveBillingApiKeyForOwner({ ownerTenantId: UUID_A, ownerApiKey: null }, dbUuidKeyValue);
+            expect(resUuidKey.ok).toBe(false);
+            expect(resUuidKey.status).toBe(422);
+            expect(resUuidKey.apiKey).toBeUndefined();
+
+            // key_value com hash divergente não é credencial V1 válida.
+            const dbHashMismatch = createRichMockDb({
+                apiKeys: {
+                    [KEY_A]: {
+                        id: 'kmismatch',
+                        tenant_id: UUID_A,
+                        key_value: KEY_A,
+                        key_hash: sha(KEY_B),
+                        active: 1
+                    }
+                }
+            });
+            const resMismatch = await resolveBillingApiKeyForOwner({ ownerTenantId: UUID_A, ownerApiKey: null }, dbHashMismatch);
+            expect(resMismatch.ok).toBe(false);
+            expect(resMismatch.status).toBe(422);
+            expect(resMismatch.apiKey).toBeUndefined();
+
+            // Candidata V1 pertencente a outro tenant não é aceita.
+            const resCrossCandidate = await resolveBillingApiKeyForOwner({ ownerTenantId: UUID_NO_V1, ownerApiKey: KEY_A }, db);
+            expect(resCrossCandidate.ok).toBe(false);
+            expect(resCrossCandidate.status).toBe(422);
+            expect(resCrossCandidate.apiKey).toBeUndefined();
+        });
     });
 
     describe('Checkout URL Allowlist (Ponto 3.6) — Localhost bloqueado em produção', () => {

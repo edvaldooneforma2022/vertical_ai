@@ -52,7 +52,7 @@ function sliceBetween(source, startMarker, endMarker) {
 
 function loadServerHelpers(validateApiKeyMock) {
     const serverSrc = fs.readFileSync(path.join(__dirname, '../../../server.js'), 'utf8');
-    const htmlHelpersSrc = sliceBetween(serverSrc, 'function escapeForJS(', '\nfunction generateChatbotHTML(');
+    const htmlHelpersSrc = sliceBetween(serverSrc, 'function escapeHtml(', '\nconst logger = winston.createLogger') + sliceBetween(serverSrc, 'function escapeForJS(', '\nfunction generateChatbotHTML(');
     const requireKeySrc = sliceBetween(serverSrc, 'async function requireApiKey(', '\n// ===== WIDGET TOKEN MIDDLEWARE');
 
     const sandbox = {
@@ -298,9 +298,9 @@ describe('P0 Fluxo Completo — Short Link, Chatbot, Widget, Leads e Isolamento'
 
         app.use(requireApiKey);
 
-        // Simulação de billingEnforcement registrando req.tenantId
+        // Simulação de billingEnforcement registrando a credencial de billing e o tenant canônico
         function mockBillingMiddleware(req, res, next) {
-            billingSeenTenantIds.push(req.tenantId);
+            billingSeenTenantIds.push(req.billingApiKey || req.tenantId);
             next();
         }
 
@@ -926,6 +926,39 @@ describe('P0 Fluxo Completo — Short Link, Chatbot, Widget, Leads e Isolamento'
             expect(res.body?.apiKey).toBeUndefined();
         }
     });
+
+    test('requireApiKey real propaga tenantId canônico e billingApiKey separado', async () => {
+        const { requireApiKey } = loadServerHelpers(mockValidateApiKey);
+
+        const directReq = {
+            method: 'POST',
+            path: '/api/test',
+            headers: { 'x-api-key': FAKE_KEY_A },
+            query: {},
+            body: {},
+            session: {}
+        };
+        let directNext = false;
+        await requireApiKey(directReq, {}, () => { directNext = true; });
+        expect(directNext).toBe(true);
+        expect(directReq.tenantId).toBe('tenant-a-uuid');
+        expect(directReq.billingApiKey).toBe(FAKE_KEY_A);
+        expect(directReq.session.validatedApiKey).toBe(FAKE_KEY_A);
+
+        const sessionReq = {
+            method: 'GET',
+            path: '/api/test',
+            headers: {},
+            query: {},
+            body: {},
+            session: { validatedApiKey: FAKE_KEY_A, tenantId: 'tenant-a-uuid' }
+        };
+        let sessionNext = false;
+        await requireApiKey(sessionReq, {}, () => { sessionNext = true; });
+        expect(sessionNext).toBe(true);
+        expect(sessionReq.tenantId).toBe('tenant-a-uuid');
+        expect(sessionReq.billingApiKey).toBe(FAKE_KEY_A);
+    });
 });
 
 describe('Kill-Switch FEATURE_PUBLIC_ASSISTANT_CONTEXT na rota real GET /chat.html de server.js', () => {
@@ -935,7 +968,7 @@ describe('Kill-Switch FEATURE_PUBLIC_ASSISTANT_CONTEXT na rota real GET /chat.ht
 
     function loadRealChatHtmlApp(overrides = {}) {
         const serverSrc = fs.readFileSync(path.join(__dirname, '../../../server.js'), 'utf8');
-        const htmlHelpersSrc = sliceBetween(serverSrc, 'function escapeForJS(', '\nfunction generateChatbotHTML(');
+        const htmlHelpersSrc = sliceBetween(serverSrc, 'function escapeHtml(', '\nconst logger = winston.createLogger') + sliceBetween(serverSrc, 'function escapeForJS(', '\nfunction generateChatbotHTML(');
         const chatHtmlRouteSrc = sliceBetween(serverSrc, 'app.get("/chat.html", async (req, res) => {', '// ROTA CHATBOT COMPLETA');
 
         const routeApp = express();

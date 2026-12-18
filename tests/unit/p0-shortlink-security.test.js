@@ -27,6 +27,7 @@ const {
     resolveFromPublicChatToken,
     createPublicAssistantMiddleware
 } = require('../../lib/public-assistant-context');
+const { resolvePublicWhitelabelConfig, createPublicWhitelabelHandler } = require('../../lib/whitelabel-public');
 
 const cacheModule = require('../../cache');
 const { ShortUrlGenerator } = require('../../short-url-generator');
@@ -36,6 +37,8 @@ const { generateModernWidgetScript } = require('../../public/widget-inline-gener
 const FAKE_KEY_TENANT_A = 'LMV7-FAKE-AAAA-0001';
 const FAKE_KEY_TENANT_B = 'LMV7-FAKE-BBBB-0002';
 const FAKE_LIVE_KEY = 'lm_live_0123456789abcdef0123456789abcdef';
+const TENANT_A_ID = '11111111-1111-4111-8111-111111111111';
+const TENANT_B_ID = '22222222-2222-4222-8222-222222222222';
 
 function createMemoryRedisMock() {
     const entries = new Map();
@@ -108,8 +111,8 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
 
     test('issuePublicChatToken gera token opaco aleatório sem dados sensíveis, com TTL no cache, revogação e rejeição de formato legado/adulterado', async () => {
         const cacheClient = createMemoryRedisMock();
-        const issued1 = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
-        const issued2 = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
+        const issued1 = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
+        const issued2 = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
 
         expect(issued1.issued).toBe(true);
         expect(issued2.issued).toBe(true);
@@ -117,7 +120,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         expect(issued1.token).toMatch(/^pct_[A-Za-z0-9_-]{32,128}$/);
         expect(issued1.token).not.toContain('.');
         expect(issued1.token).not.toContain(FAKE_KEY_TENANT_A);
-        expect(issued1.token).not.toContain('tenant-a-uuid');
+        expect(issued1.token).not.toContain(TENANT_A_ID);
 
         // Decodificar o corpo do token opaco NÃO pode revelar API Key, tenantId nem JSON
         const tokenBody = issued1.token.slice(4);
@@ -126,7 +129,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         const decodedUtf8 = rawBytes.toString('utf8');
         expect(decodedUtf8).not.toContain('LMV7-');
         expect(decodedUtf8).not.toContain(FAKE_KEY_TENANT_A);
-        expect(decodedUtf8).not.toContain('tenant-a-uuid');
+        expect(decodedUtf8).not.toContain(TENANT_A_ID);
         expect(decodedUtf8).not.toContain('public_chat_only');
 
         // Verificar TTL explícito aplicado no armazenamento
@@ -134,7 +137,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
 
         const verified = await verifyPublicChatToken(issued1.token, { cacheClient });
         expect(verified).toBeTruthy();
-        expect(verified.tid).toBe('tenant-a-uuid');
+        expect(verified.tid).toBe(TENANT_A_ID);
         expect(verified.k).toBe(FAKE_KEY_TENANT_A);
         expect(verified.scope).toBe('public_chat_only');
 
@@ -144,7 +147,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         expect(await verifyPublicChatToken('pct_nao_existe_12345678901234567890123456', { cacheClient })).toBeNull();
 
         // Formato legado Base64url + HMAC (contendo '.') deve ser explicitamente rejeitado
-        const legacyPayload = Buffer.from(JSON.stringify({ tid: 'tenant-a-uuid', k: FAKE_KEY_TENANT_A, scope: 'public_chat_only', exp: Date.now() + 60000 })).toString('base64url');
+        const legacyPayload = Buffer.from(JSON.stringify({ tid: TENANT_A_ID, k: FAKE_KEY_TENANT_A, scope: 'public_chat_only', exp: Date.now() + 60000 })).toString('base64url');
         expect(await verifyPublicChatToken(`pct_${legacyPayload}.fakesig`, { cacheClient })).toBeNull();
 
         // Revogação imediata remove o token do servidor
@@ -153,7 +156,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         expect(await verifyPublicChatToken(issued1.token, { cacheClient })).toBeNull();
 
         // TTL <= 0 ou expirado é rejeitado
-        const badTtl = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: -1000 }, { cacheClient });
+        const badTtl = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: -1000 }, { cacheClient });
         expect(badTtl.issued).toBe(false);
         expect(badTtl.token).toBe('');
     });
@@ -177,7 +180,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         expect(realClient).toBeTruthy();
 
         const issued = await issuePublicChatToken(
-            { tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 5000 },
+            { tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 5000 },
             { getCacheClient: cacheModule.getCacheClient }
         );
         expect(issued.issued).toBe(true);
@@ -191,7 +194,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
 
         // Expiração real por TTL no cache
         const shortIssued = await issuePublicChatToken(
-            { tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 25 },
+            { tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 25 },
             { getCacheClient: cacheModule.getCacheClient }
         );
         await new Promise((r) => setTimeout(r, 45));
@@ -208,12 +211,12 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
             get: async () => { throw new Error('ECONNREFUSED redis'); },
             del: async () => { throw new Error('ECONNREFUSED redis'); }
         };
-        const failIssue = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A }, { cacheClient: failingClient });
+        const failIssue = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A }, { cacheClient: failingClient });
         expect(failIssue.issued).toBe(false);
         expect(failIssue.token).toBe('');
         expect(failIssue.reasonCode).toBe('CACHE_UNAVAILABLE');
 
-        const nullCacheIssue = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A }, { getCacheClient: () => null, CacheManager: cacheModule.CacheManager });
+        const nullCacheIssue = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A }, { getCacheClient: () => null, CacheManager: cacheModule.CacheManager });
         expect(nullCacheIssue.issued).toBe(false);
         expect(nullCacheIssue.token).toBe('');
 
@@ -229,7 +232,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
             ['aB3xY9', {
                 short_code: 'aB3xY9',
                 api_key: FAKE_KEY_TENANT_A,
-                tenant_uuid: 'tenant-a-uuid',
+                tenant_uuid: TENANT_A_ID,
                 robot_name: 'Consultora Ana',
                 sales_url: 'https://loja-a.exemplo',
                 instructions: 'Foco consultivo',
@@ -238,21 +241,21 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
             ['sUsP01', {
                 short_code: 'sUsP01',
                 api_key: FAKE_KEY_TENANT_B,
-                tenant_uuid: 'tenant-b-uuid',
+                tenant_uuid: TENANT_B_ID,
                 robot_name: 'Suspenso',
                 status: 'active'
             }],
             ['iNaC01', {
                 short_code: 'iNaC01',
                 api_key: FAKE_KEY_TENANT_A,
-                tenant_uuid: 'tenant-a-uuid',
+                tenant_uuid: TENANT_A_ID,
                 robot_name: 'Desativado',
                 status: 'inactive'
             }],
             ['mIsM01', {
                 short_code: 'mIsM01',
                 api_key: FAKE_KEY_TENANT_A,
-                tenant_uuid: 'tenant-b-uuid', // divergente!
+                tenant_uuid: TENANT_B_ID, // divergente!
                 robot_name: 'Mismatch',
                 status: 'active'
             }]
@@ -278,7 +281,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
             schedulingManager,
             validateApiKey: async (key) => {
                 if (key === FAKE_KEY_TENANT_A) {
-                    return { success: true, tenant: { id: 'tenant-a-uuid', name: 'Empresa A', status: 'active' } };
+                    return { success: true, tenant: { id: TENANT_A_ID, name: 'Empresa A', status: 'active' } };
                 }
                 if (key === FAKE_KEY_TENANT_B) {
                     return { success: false, reasonCode: 'TENANT_SUSPENDED' };
@@ -290,7 +293,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         // 1. Link válido resolve contexto interno com calendarHash sem precisar retornar ao cliente
         const ok = await resolvePublicAssistantContext('aB3xY9', deps);
         expect(ok.valid).toBe(true);
-        expect(ok.tenantId).toBe('tenant-a-uuid');
+        expect(ok.tenantId).toBe(TENANT_A_ID);
         expect(ok.robotName).toBe('Consultora Ana');
         expect(ok._internalApiKey).toBe(FAKE_KEY_TENANT_A);
         expect(ok.calendarHash).toMatch(/^cal_/);
@@ -325,26 +328,26 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
 
     test('resolveFromPublicChatToken valida token opaco, expiração, tenant ativo e falha de cache (503)', async () => {
         const cacheClient = createMemoryRedisMock();
-        const { token } = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
+        const { token } = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
         const validateApiKey = async (key) => (
             key === FAKE_KEY_TENANT_A
-                ? { success: true, tenant: { id: 'tenant-a-uuid', status: 'active' } }
+                ? { success: true, tenant: { id: TENANT_A_ID, status: 'active' } }
                 : { success: false, reasonCode: 'INVALID_KEY' }
         );
 
         const ok = await resolveFromPublicChatToken(token, { cacheClient, validateApiKey });
         expect(ok.valid).toBe(true);
-        expect(ok.tenantId).toBe('tenant-a-uuid');
+        expect(ok.tenantId).toBe(TENANT_A_ID);
         expect(ok._internalApiKey).toBe(FAKE_KEY_TENANT_A);
 
         // Token com divergência entre tenant armazenado e tenant real -> 403
-        const mismatchIssued = await issuePublicChatToken({ tenantId: 'tenant-b-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
+        const mismatchIssued = await issuePublicChatToken({ tenantId: TENANT_B_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 60000 }, { cacheClient });
         const mismatch = await resolveFromPublicChatToken(mismatchIssued.token, { cacheClient, validateApiKey });
         expect(mismatch.valid).toBe(false);
         expect(mismatch.status).toBe(403);
 
         // Expirado -> 401
-        const expiredIssued = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A, ttlMs: 10 }, { cacheClient });
+        const expiredIssued = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A, ttlMs: 10 }, { cacheClient });
         await new Promise((r) => setTimeout(r, 25));
         const expiredRes = await resolveFromPublicChatToken(expiredIssued.token, { cacheClient, validateApiKey });
         expect(expiredRes.valid).toBe(false);
@@ -359,6 +362,120 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         expect(downRes.status).toBe(503);
     });
 
+    test('resolvePublicAssistantContext aceita credencial V1 real e nao trata UUID como credencial', async () => {
+        const schedulingManager = {
+            generatePublicHash: (key) => `cal_${Buffer.from(key).toString('hex').slice(0, 12)}`
+        };
+        const deps = {
+            CacheManager: { get: async () => null },
+            DatabaseHelpers: { getShortUrl: async () => null },
+            ShortUrlGenerator,
+            schedulingManager,
+            validateApiKey: async (key) => {
+                if (key === FAKE_KEY_TENANT_A) {
+                    return { success: true, tenant: { id: TENANT_A_ID, status: 'active' } };
+                }
+                return { success: false, reasonCode: 'INVALID_KEY' };
+            }
+        };
+
+        const ok = await resolvePublicAssistantContext(FAKE_KEY_TENANT_A, deps);
+        expect(ok.valid).toBe(true);
+        expect(ok.tenantId).toBe(TENANT_A_ID);
+        expect(ok._internalApiKey).toBe(FAKE_KEY_TENANT_A);
+        expect(ok.shortCode).toBeNull();
+        expect(ok.calendarHash).toMatch(/^cal_/);
+
+        // UUID deve ser rejeitado como credencial, não resolve para o tenant associado.
+        const uuid = await resolvePublicAssistantContext(TENANT_A_ID, deps);
+        expect(uuid.valid).toBe(false);
+        expect(uuid.status).toBe(404);
+        expect(uuid._internalApiKey).toBeUndefined();
+
+        // Aceita também o formato { valid, tenantId } retornado por ApiKeyManager.validateKey.
+        const managerLike = await resolvePublicAssistantContext(FAKE_KEY_TENANT_A, {
+            ...deps,
+            validateApiKey: async (key) => key === FAKE_KEY_TENANT_A
+                ? { valid: true, tenantId: TENANT_A_ID, tenantStatus: 'active' }
+                : { valid: false, reasonCode: 'INVALID_KEY' }
+        });
+        expect(managerLike.valid).toBe(true);
+        expect(managerLike.tenantId).toBe(TENANT_A_ID);
+        expect(managerLike.tenant.id).toBe(TENANT_A_ID);
+        expect(managerLike._internalApiKey).toBe(FAKE_KEY_TENANT_A);
+    });
+
+    test('resolvePublicWhitelabelConfig isola tenants, aceita credencial V1 e nao expoe credencial interna', async () => {
+        const whitelabelManager = {
+            getConfig: async (id) => {
+                if (id === 'aB3xY9' || id === FAKE_KEY_TENANT_A) {
+                    return { success: true, settings: { primaryColor: '#111111', secondaryColor: '#aaaaaa', companyName: 'Loja A' } };
+                }
+                if (id === 'bEtA02' || id === FAKE_KEY_TENANT_B) {
+                    return { success: true, settings: { primaryColor: '#222222', secondaryColor: '#bbbbbb', companyName: 'Loja B' } };
+                }
+                return null;
+            }
+        };
+
+        const schedulingManager = { generatePublicHash: () => 'cal-a' };
+        const validateApiKey = async (key) => {
+            if (key === FAKE_KEY_TENANT_A) return { success: true, tenant: { id: TENANT_A_ID, status: 'active' } };
+            if (key === FAKE_KEY_TENANT_B) return { success: true, tenant: { id: TENANT_B_ID, status: 'active' } };
+            return { success: false, reasonCode: 'INVALID_KEY' };
+        };
+        const getShortUrl = async (code) => {
+            if (code === 'aB3xY9') {
+                return { short_code: 'aB3xY9', api_key: FAKE_KEY_TENANT_A, tenant_uuid: TENANT_A_ID, status: 'active' };
+            }
+            if (code === 'bEtA02') {
+                return { short_code: 'bEtA02', api_key: FAKE_KEY_TENANT_B, tenant_uuid: TENANT_B_ID, status: 'active' };
+            }
+            return null;
+        };
+
+        const deps = {
+            whitelabelManager,
+            schedulingManager,
+            resolvePublicAssistantContext: (identifier, resolveDeps) => resolvePublicAssistantContext(identifier, {
+                CacheManager: { get: async () => null },
+                DatabaseHelpers: { getShortUrl },
+                ShortUrlGenerator,
+                validateApiKey,
+                schedulingManager,
+                ...resolveDeps
+            })
+        };
+
+        const byShortCodeA = await resolvePublicWhitelabelConfig('aB3xY9', deps);
+        expect(byShortCodeA.ok).toBe(true);
+        expect(byShortCodeA.config.companyName).toBe('Loja A');
+        expect(byShortCodeA.config.primaryColor).toBe('#111111');
+        expect(byShortCodeA.config).not.toHaveProperty('_internalApiKey');
+
+        const byShortCodeB = await resolvePublicWhitelabelConfig('bEtA02', deps);
+        expect(byShortCodeB.ok).toBe(true);
+        expect(byShortCodeB.config.companyName).toBe('Loja B');
+
+        const byApiKeyB = await resolvePublicWhitelabelConfig(FAKE_KEY_TENANT_B, deps);
+        expect(byApiKeyB.ok).toBe(true);
+        expect(byApiKeyB.config.companyName).toBe('Loja B');
+
+        const byUuid = await resolvePublicWhitelabelConfig(TENANT_A_ID, deps);
+        expect(byUuid.ok).toBe(false);
+        expect(byUuid.status).toBe(404);
+
+        const handler = createPublicWhitelabelHandler(deps);
+        const res = { status: jest.fn(() => res), json: jest.fn() };
+        await handler({ params: { chatbotId: 'aB3xY9' } }, res);
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+            success: true,
+            config: expect.objectContaining({ companyName: 'Loja A' })
+        }));
+        const body = res.json.mock.calls[0][0];
+        expect(JSON.stringify(body)).not.toContain(FAKE_KEY_TENANT_A);
+    });
+
     test('createPublicAssistantMiddleware restringe escopo às 5 rotas públicas de visitante, popula req.tenantId (billing) e nunca toca req.session', async () => {
         const mwCacheClient = createMemoryRedisMock();
         const mw = createPublicAssistantMiddleware({
@@ -371,7 +488,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
                         return {
                             short_code: 'aB3xY9',
                             api_key: FAKE_KEY_TENANT_A,
-                            tenant_uuid: 'tenant-a-uuid',
+                            tenant_uuid: TENANT_A_ID,
                             robot_name: 'Consultora Ana',
                             status: 'active'
                         };
@@ -380,7 +497,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
                         return {
                             short_code: 'bEtA02',
                             api_key: FAKE_KEY_TENANT_B,
-                            tenant_uuid: 'tenant-b-uuid',
+                            tenant_uuid: TENANT_B_ID,
                             robot_name: 'Vendedor Beta',
                             status: 'active'
                         };
@@ -390,8 +507,8 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
             },
             ShortUrlGenerator,
             validateApiKey: async (key) => {
-                if (key === FAKE_KEY_TENANT_A) return { success: true, tenant: { id: 'tenant-a-uuid', name: 'Empresa A', status: 'active' } };
-                if (key === FAKE_KEY_TENANT_B) return { success: true, tenant: { id: 'tenant-b-uuid', name: 'Empresa B', status: 'active' } };
+                if (key === FAKE_KEY_TENANT_A) return { success: true, tenant: { id: TENANT_A_ID, name: 'Empresa A', status: 'active' } };
+                if (key === FAKE_KEY_TENANT_B) return { success: true, tenant: { id: TENANT_B_ID, name: 'Empresa B', status: 'active' } };
                 return { success: false, reasonCode: 'INVALID_KEY' };
             },
             schedulingManager: { generatePublicHash: () => '0123456789abcdef' }
@@ -413,12 +530,31 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
 
             expect(nextCalled).toBe(true);
             expect(req._publicAssistantAuthorized).toBe(true);
-            expect(req.cliente.id).toBe('tenant-a-uuid');
-            expect(req.tenantId).toBe(FAKE_KEY_TENANT_A); // Preserva billingMiddleware / rate limits
+            expect(req.cliente.id).toBe(TENANT_A_ID);
+            expect(req.tenantId).toBe(TENANT_A_ID);
+            expect(req.billingApiKey).toBe(FAKE_KEY_TENANT_A);
             expect(req.session.validatedApiKey).toBeUndefined();
             expect(req.session.tenantId).toBeUndefined();
             expect(req.body.apiKey).toBeUndefined();
         }
+
+        // Credencial V1 direta resolve o tenant canônico e mantém a credencial de billing separada.
+        const directKeyReq = {
+            method: 'POST',
+            path: '/api/chat-universal',
+            headers: { 'x-api-key': FAKE_KEY_TENANT_A },
+            query: {},
+            body: {},
+            session: {}
+        };
+        const directKeyRes = makeRes();
+        let directKeyNext = false;
+        await mw(directKeyReq, directKeyRes, () => { directKeyNext = true; });
+        expect(directKeyNext).toBe(true);
+        expect(directKeyReq.tenantId).toBe(TENANT_A_ID);
+        expect(directKeyReq.billingApiKey).toBe(FAKE_KEY_TENANT_A);
+        expect(directKeyReq.cliente.id).toBe(TENANT_A_ID);
+        expect(directKeyReq.session.validatedApiKey).toBeUndefined();
 
         // Rotas administrativas/privadas/GET NEVER recebem autorização do middleware público, mesmo tentando spoofing
         const privilegedPaths = [
@@ -465,7 +601,7 @@ describe('P0 Segurança — Identidade Pública e Redação de Segredos', () => 
         expect(crossRes.statusCode).toBe(403);
 
         // Conflito cross-tenant com pct_ opaco: Tenant A pct_ + x-api-key Tenant B ou shortCode Tenant B -> 403; rota privada com pct_ -> não autoriza
-        const { token: pctTenantA } = await issuePublicChatToken({ tenantId: 'tenant-a-uuid', apiKey: FAKE_KEY_TENANT_A }, { cacheClient: mwCacheClient });
+        const { token: pctTenantA } = await issuePublicChatToken({ tenantId: TENANT_A_ID, apiKey: FAKE_KEY_TENANT_A }, { cacheClient: mwCacheClient });
         const crossPctKeyReq = {
             method: 'POST',
             path: '/api/process-chat-inteligente',

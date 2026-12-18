@@ -37,7 +37,9 @@ function createBillingEnforcement(billingManager) {
 
     return async (req, res, next) => {
         try {
-            // Extrair tenantId do request (múltiplas fontes possíveis)
+            // Extrair identidade canônica e, quando presente, a credencial usada pelo billing.
+            // Em rotas públicas, req.tenantId é o tenant UUID e req.billingApiKey é a
+            // credencial real validada no servidor (nunca o UUID como credencial).
             const tenantId = req.tenantId ||
                 req.session?.validatedApiKey ||
                 req.body?.apiKey ||
@@ -46,6 +48,8 @@ function createBillingEnforcement(billingManager) {
                 req.query.api_key ||
                 req.headers['x-api-key'] ||
                 'anonymous';
+
+            const billingKey = req.billingApiKey || tenantId;
 
             // Se não tem tenant, deixar passar (rotas públicas)
             if (tenantId === 'anonymous') {
@@ -64,7 +68,7 @@ function createBillingEnforcement(billingManager) {
             }
 
             // 1.5 Verificar inadimplência (subscription_status + período)
-            const delinquencyResult = await _checkDelinquency(tenantId, req.method, req.path);
+            const delinquencyResult = await _checkDelinquency(billingKey, req.method, req.path);
             if (delinquencyResult) {
                 // Adicionar info de inadimplência ao request para uso em templates
                 req.billingDelinquency = delinquencyResult;
@@ -91,7 +95,7 @@ function createBillingEnforcement(billingManager) {
             }
 
             // 2. Verificar rate limit (req/min)
-            const planId = await _getTenantPlan(billingManager, tenantId);
+            const planId = await _getTenantPlan(billingManager, billingKey);
             const limits = PLAN_RATE_LIMITS[planId] || PLAN_RATE_LIMITS.free;
 
             const rateLimitResult = await rateLimiter.checkLimit(tenantId, 'min', limits.perMinute);
@@ -136,10 +140,10 @@ function createBillingEnforcement(billingManager) {
                         : null;
 
                 if (usageType && billingManager.canUseFeature) {
-                    const allowed = await billingManager.canUseFeature(tenantId, usageType);
+                    const allowed = await billingManager.canUseFeature(billingKey, usageType);
                     if (!allowed) {
-                        const subscription = await billingManager.getSubscription(tenantId);
-                        const limits = await billingManager.getRemainingLimits(tenantId);
+                        const subscription = await billingManager.getSubscription(billingKey);
+                        const limits = await billingManager.getRemainingLimits(billingKey);
                         console.warn(`🚫 [BILLING] Limite de ${usageType} atingido: tenant ${tenantId.substring(0, 8)}... (plano: ${subscription.planId})`);
                         return res.status(429).json({
                             success: false,
@@ -163,11 +167,12 @@ function createBillingEnforcement(billingManager) {
             }
 
             // 5. Tracking de uso (fire-and-forget, não bloqueia a request)
-            _trackUsageAsync(billingManager, tenantId, req.path);
+            _trackUsageAsync(billingManager, billingKey, req.path);
 
             // Adicionar info de billing ao request para uso downstream
             req.billingInfo = {
                 tenantId,
+                billingApiKey: billingKey,
                 planId,
                 rateLimitRemaining: rateLimitResult.remaining
             };

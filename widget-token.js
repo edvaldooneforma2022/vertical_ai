@@ -237,7 +237,8 @@ async function resolveWidgetToken(req, res, next) {
         const cached = TOKEN_CACHE.get(widgetToken);
         if (cached && (Date.now() - cached.cachedAt) < CACHE_TTL_MS) {
             req.cliente = cached.tenant;
-            req.tenantId = cached.apiKey;
+            req.tenantId = cached.tenantId;
+            req.billingApiKey = cached.apiKey;
             req._publicAssistantContext = {
                 tenantId: cached.tenantId,
                 tenant: cached.tenant,
@@ -298,7 +299,8 @@ async function resolveWidgetToken(req, res, next) {
 
         // 4. Popula contexto interno somente em memória da request (nunca em req.session)
         req.cliente = tenantObj;
-        req.tenantId = row.api_key;
+        req.tenantId = row.id;
+        req.billingApiKey = row.api_key;
         req._publicAssistantContext = {
             tenantId: row.id,
             tenant: tenantObj,

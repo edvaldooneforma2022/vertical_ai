@@ -218,6 +218,7 @@ const { crmIntegrations } = require('./crm-integrations');
 const { setupCRMRoutes } = require('./lib/crm/crm-routes');
 const { crmManager } = require('./lib/crm/index');
 const { whitelabelManager } = require('./whitelabel');
+const { createPublicWhitelabelHandler } = require('./lib/whitelabel-public');
 const { structuredLeadsManager } = require('./structured-leads');
 const { ShortUrlGenerator } = require('./short-url-generator');
 const { getApiKeyManager } = require('./api-key-manager');
@@ -4214,6 +4215,8 @@ async function requireApiKey(req, res, next) {
             req.session.clientData = validation.tenant;
             req.session.plan = validation.tenant.plan;
             req.session.status = validation.tenant.status;
+            req.tenantId = validation.tenant.id;
+            req.billingApiKey = apiKey;
             req.cliente = validation.tenant;
             return next();
         }
@@ -4271,6 +4274,8 @@ async function requireApiKey(req, res, next) {
             req.session.clientData = refreshedClientData;
             req.session.status = verification.tenantStatus;
             req.session.plan = refreshedClientData.plan;
+            req.tenantId = verification.tenantId;
+            req.billingApiKey = req.session.validatedApiKey;
             req.cliente = refreshedClientData;
             return next();
         }
@@ -9274,7 +9279,10 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
     if (!tenantId) {
         return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
-    const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+    const apiKey = req._publicAssistantContext?._internalApiKey
+        || req.cliente?.apiKey
+        || req.session?.validatedApiKey
+        || req.body.apiKey;
     const leadSystem = getLeadSystem(apiKey, tenantId);
     analytics.chatRequests++;
     try {
@@ -10068,7 +10076,10 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
     if (!tenantId) {
         return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
-    const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+    const apiKey = req._publicAssistantContext?._internalApiKey
+        || req.cliente?.apiKey
+        || req.session?.validatedApiKey
+        || req.body.apiKey;
     const leadSystem = getLeadSystem(apiKey, tenantId);
     analytics.chatRequests++;
     try {
@@ -12995,6 +13006,8 @@ async function requireApiKeyV3(req, res, next) {
                 req.session.clientData = clientData;
                 req.session.plan = clientData.plan;
                 req.session.status = clientData.status;
+                req.tenantId = clientData.id;
+                req.billingApiKey = apiKey;
                 req.cliente = clientData;
                 return next();
             }
@@ -13050,6 +13063,8 @@ async function requireApiKeyV3(req, res, next) {
                 req.session.clientData = refreshedClientData;
                 req.session.plan = refreshedClientData.plan;
                 req.session.status = verification.tenantStatus;
+                req.tenantId = verification.tenantId;
+                req.billingApiKey = req.session.validatedApiKey;
                 req.cliente = refreshedClientData;
                 return next();
             }
@@ -13568,55 +13583,23 @@ try {
     });
 
     // 🎨 Endpoint PÚBLICO para widget externo buscar cores do whitelabel
-    // Não requer autenticação pois são apenas cores visuais (não expõe dados sensíveis)
-    app.get('/api/whitelabel-public/:chatbotId', async (req, res) => {
-        try {
-            const { chatbotId } = req.params;
-            let result = await whitelabelManager.getConfig(chatbotId);
-            let resolvedCalendarHash = null;
-
-            const looksLikeRawKey = /^LMV7-|^lm_live_/i.test(String(chatbotId || '').trim());
-            if (!looksLikeRawKey && (!featureFlags || typeof featureFlags.isEnabled !== 'function' || featureFlags.isEnabled('FEATURE_PUBLIC_ASSISTANT_CONTEXT', chatbotId))) {
-                const publicCtx = await resolvePublicAssistantContext(chatbotId, {
-                    CacheManager,
-                    getCacheClient,
-                    DatabaseHelpers,
-                    ShortUrlGenerator,
-                    validateApiKey,
-                    schedulingManager
-                });
-                if (publicCtx && publicCtx.valid && publicCtx._internalApiKey) {
-                    if (!result || !result.success || (!result.settings && !result.primaryColor)) {
-                        result = await whitelabelManager.getConfig(publicCtx._internalApiKey);
-                    }
-                    resolvedCalendarHash = publicCtx.calendarHash || (schedulingManager?.generatePublicHash ? schedulingManager.generatePublicHash(publicCtx._internalApiKey) : null);
-                }
-            } else if (looksLikeRawKey && schedulingManager?.generatePublicHash) {
-                resolvedCalendarHash = schedulingManager.generatePublicHash(chatbotId);
-            }
-
-            // Retornar cores e dados visuais públicos (sem dados sensíveis)
-            const publicConfig = {
-                primaryColor: result?.settings?.primaryColor || result?.primaryColor || '#3b82f6',
-                secondaryColor: result?.settings?.secondaryColor || result?.secondaryColor || '#8b5cf6',
-                companyName: result?.settings?.companyName || result?.companyName || null,
-                logoUrl: result?.settings?.logoUrl || result?.logoUrl || null,
-                welcomeMessage: result?.settings?.welcomeMessage || null,
-                calendarHash: resolvedCalendarHash || null
-            };
-
-            res.json({ success: true, config: publicConfig });
-        } catch (error) {
-            // Em caso de erro, retornar cores padrão (não quebrar o widget)
-            res.json({
-                success: true,
-                config: {
-                    primaryColor: '#3b82f6',
-                    secondaryColor: '#8b5cf6'
-                }
-            });
+    // A resolução é feita no servidor a partir do identificador/credencial público.
+    // Nunca usa tenantId/tenantUuid/X-Tenant-ID do cliente como identidade.
+    const publicWhitelabelHandler = createPublicWhitelabelHandler({
+        whitelabelManager,
+        resolvePublicAssistantContext,
+        schedulingManager,
+        resolveDeps: {
+            CacheManager,
+            getCacheClient,
+            DatabaseHelpers,
+            ShortUrlGenerator,
+            validateApiKey,
+            schedulingManager
         }
     });
+
+    app.get('/api/whitelabel-public/:chatbotId', publicWhitelabelHandler);
 
     // ✅ P3.2-A: Middleware canônico de posse multi-tenant para Leads Estruturados
     const requireLeadsChatbotOwnership = createCanonicalChatbotOwnershipMiddleware({
