@@ -107,7 +107,7 @@ Módulos de suporte (não são autoridade; apenas consomem/observam):
 Bugs: 🟢 Nenhum bug arquitetural novo confirmado na Fase 3.
 Regressão Jest: 32/34 suítes passam; 2 falhas pré-existentes
 (meta-cloud-api, etapa3-scheduling-persistence — desligadas/no-op).
-Total de testes de autoridade: 366, todos passando.
+Total de testes de autoridade: 406 (53+76+85+38+49+15+23+50+17), todos passando.
 
 Ação: Nenhuma. Fase 3 encerrada; próximas decisões (se houver) seguem
 a Matriz e exigem registro explícito de aprovação.

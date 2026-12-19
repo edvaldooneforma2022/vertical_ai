@@ -134,7 +134,7 @@
 | IMP-044 | `15b21bc` | 19/12 | Fase 3.4 — Knowledge Authority (contexto de conhecimento) | `lib/knowledge-authority.js` + testes (15) | Commitado + push |
 | IMP-045 | `07fd689` | 19/12 | Fase 3.5 — Strategy Authority (Estratégia Conversacional, V17) | `lib/strategy-authority.js` + testes (17) | Commitado + push |
 
-> Fase 3 consolida as autoridades ★★★★★/★★★★☆ da Matriz de Autoridade (03_MATRIZ_DE_AUTORIDADE.md): Intenção, Estratégia, CTA, Checkout, Links, Extração, Conhecimento, Buyer Stage e Lead Capture. Total: 9 autoridades, 366 testes, 0 regressões nas suítes relevantes (Jest: 32/34 suítes; 2 falhas pré-existentes — `meta-cloud-api`, `etapa3-scheduling-persistence`).
+> Fase 3 consolida as autoridades ★★★★★/★★★★☆ da Matriz de Autoridade (03_MATRIZ_DE_AUTORIDADE.md): Intenção, Estratégia, CTA, Checkout, Links, Extração, Conhecimento, Buyer Stage e Lead Capture. Total: 9 autoridades, 406 testes, 0 regressões nas suítes relevantes (Jest: 32/34 suítes; 2 falhas pré-existentes — `meta-cloud-api`, `etapa3-scheduling-persistence`).
 
 ## PARTE 2 — SITE INSTITUCIONAL (`site_repo`)
 
