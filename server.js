@@ -582,6 +582,15 @@ try {
     console.log('⚠️ [V13.5] Link Authority não disponível:', e.message);
 }
 
+// 🔒 V13.6 — Conversational Intent Authority (autoridade única de intenção conversacional)
+let _convIntentAuthority = null;
+try {
+    _convIntentAuthority = require('./lib/conversational-intent-authority');
+    console.log('✅ [V13.6] Conversational Intent Authority carregado (autoridade única de intenção conversacional)');
+} catch (e) {
+    console.log('⚠️ [V13.6] Conversational Intent Authority não disponível:', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V15.5 — KNOWLEDGE ENFORCEMENT LAYER (STABLE)
 // Corrige respostas genéricas/fracas usando dados reais (V14.3)
@@ -10013,6 +10022,32 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
                 // V18.3-CTA, WA-CTA Promoter e V21 CTA Priority.
                 let _v134CtaResult = null;
                 let _cuIntent = 'info';
+                // 🔒 [V13.6] CONVERSATIONAL INTENT AUTHORITY — decisão única de intenção conversacional
+                // Consolida decision-core (V10.1), V13 Intent Classifier, V16.2 Decision Engine,
+                // V15.5 Knowledge Enforcer e V17 Orchestrator em uma autoridade só (Contrato 004).
+                let _v136IntentResult = null;
+                try {
+                    if (_convIntentAuthority) {
+                        _v136IntentResult = _convIntentAuthority.resolveConversationIntent({
+                            userMessage: message || '',
+                            apiKey,
+                            conversationId: req.conversationId || req.session?.conversationId || null,
+                            pageData: processedPageData || {},
+                            conversationHistory: req.conversationHistory || [],
+                            tenantConfig: req.cliente || {},
+                            featureFlags
+                        });
+
+                        if (_v136IntentResult && _v136IntentResult.intent !== 'neutral' && _v136IntentResult.nextAction !== 'no_action') {
+                            _cuIntent = _v136IntentResult.intent;
+                            console.log(`[V13.6-INTENT-AUTHORITY] ✅ Intenção unificada: ${_v136IntentResult.intent} | ação: ${_v136IntentResult.nextAction} | checkout: ${_v136IntentResult.allowCheckout} | whatsapp: ${_v136IntentResult.allowWhatsApp} | source: ${_v136IntentResult.source} | conf: ${_v136IntentResult.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                        } else {
+                            console.log(`[V13.6-INTENT-AUTHORITY] ℹ️ Intenção neutra/sem ação (${_v136IntentResult?.reason || 'none'}) | tenant=${apiKey?.substring(0, 8)}...`);
+                        }
+                    }
+                } catch (_v136Err) {
+                    console.warn('[V13.6-INTENT-AUTHORITY] ⚠️ Erro (mantendo V17 link resolver):', _v136Err.message);
+                }
                 try {
                     if (_ctaAuthority && _v17LinkResolver && _v17LinkResolver.detectIntent) {
                         _cuIntent = _v17LinkResolver.detectIntent(message);
@@ -10410,9 +10445,35 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
         // 🔒 [V13.4] CTA AUTHORITY — decisão única de CTA (chat-inteligente)
         let _v134CtaInteligente = null;
+        // 🔒 [V13.6] CONVERSATIONAL INTENT AUTHORITY — decisão única de intenção conversacional (chat-inteligente)
+        let _v136InteligenteIntentResult = null;
+        let _v136InteligenteIntent = null;
+        try {
+            if (_convIntentAuthority) {
+                _v136InteligenteIntentResult = _convIntentAuthority.resolveConversationIntent({
+                    userMessage: message || '',
+                    apiKey,
+                    conversationId: req.conversationId || req.session?.conversationId || null,
+                    pageData: processedPageData || {},
+                    conversationHistory: req.conversationHistory || [],
+                    tenantConfig: req.cliente || {},
+                    featureFlags
+                });
+
+                if (_v136InteligenteIntentResult && _v136InteligenteIntentResult.intent !== 'neutral' && _v136InteligenteIntentResult.nextAction !== 'no_action') {
+                    _v136InteligenteIntent = _v136InteligenteIntentResult.intent;
+                    console.log(`[V13.6-INTENT-INTELIGENTE] ✅ Intenção unificada: ${_v136InteligenteIntentResult.intent} | ação: ${_v136InteligenteIntentResult.nextAction} | checkout: ${_v136InteligenteIntentResult.allowCheckout} | whatsapp: ${_v136InteligenteIntentResult.allowWhatsApp} | source: ${_v136InteligenteIntentResult.source} | conf: ${_v136InteligenteIntentResult.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                } else {
+                    console.log(`[V13.6-INTENT-INTELIGENTE] ℹ️ Intenção neutra/sem ação (${_v136InteligenteIntentResult?.reason || 'none'}) | tenant=${apiKey?.substring(0, 8)}...`);
+                }
+            }
+        } catch (_v136IntErr) {
+            console.warn('[V13.6-INTENT-INTELIGENTE] ⚠️ Erro (mantendo V17 link resolver):', _v136IntErr.message);
+        }
+
         try {
             if (_ctaAuthority && _v17LinkResolver && _v17LinkResolver.detectIntent) {
-                const _v134Intent = _v17LinkResolver.detectIntent(message);
+                const _v134Intent = _v136InteligenteIntent || _v17LinkResolver.detectIntent(message);
                 const _v134CheckoutLink = _v133AuthorityUrl || processedPageData?.checkoutLink || null;
                 const _v134ScheduleLink = aiResult?.calendarHash && _channelSafeRouting
                     ? _channelSafeRouting.resolveScheduleUrl(aiResult.calendarHash, { channel: 'chat-inteligente' })
