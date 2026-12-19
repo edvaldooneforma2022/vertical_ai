@@ -573,6 +573,15 @@ try {
     console.log('⚠️ [V13.4] CTA Authority não disponível:', e.message);
 }
 
+// 🔒 V13.5 — Link Authority (autoridade única de resolução de links)
+let _linkAuthority = null;
+try {
+    _linkAuthority = require('./lib/link-authority');
+    console.log('✅ [V13.5] Link Authority carregado (autoridade única de resolução de links)');
+} catch (e) {
+    console.log('⚠️ [V13.5] Link Authority não disponível:', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V15.5 — KNOWLEDGE ENFORCEMENT LAYER (STABLE)
 // Corrige respostas genéricas/fracas usando dados reais (V14.3)
@@ -10042,17 +10051,22 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
                 if (_v17LinkResolver && _v17LinkResolver.stripCTAText) {
                     finalResponse = _v17LinkResolver.stripCTAText(finalResponse);
                 }
-                if (_v17LinkResolver && _urlGuard && !_v134CtaResult) {
-                    const _cuBestLink = _v17LinkResolver.resolveBestLink(_cuIntent, {
-                        checkoutLink: processedPageData?.checkoutLink,
-                        whatsappLink: processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink,
-                        primaryLink: processedPageData?.linksExtraidos?.[0]
+                if (_linkAuthority && !_v134CtaResult) {
+                    const _cuLinkResult = _linkAuthority.resolveLink({
+                        intent: _cuIntent,
+                        context: { checkoutLink: processedPageData?.checkoutLink },
+                        tenantConfig: req.cliente || {},
+                        data: {
+                            whatsappLink: processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink,
+                            linksExtraidos: processedPageData?.linksExtraidos
+                        },
+                        featureFlags
                     });
-                    const _cuSafeLink = _cuBestLink ? _urlGuard.guardUrl(_cuBestLink) : null;
-                    if (_v17LinkResolver.shouldShowCTA(_cuIntent, _cuSafeLink)) {
+                    const _cuSafeLink = _cuLinkResult.url || null;
+                    if (_cuSafeLink && _v17LinkResolver && _v17LinkResolver.shouldShowCTA(_cuIntent, _cuSafeLink)) {
                         _cuCta = _v17LinkResolver.buildCTA(_cuSafeLink, _cuIntent);
                     }
-                    console.log('[V17.2@chat-universal] intent=' + _cuIntent + ' | link=' + (_cuSafeLink || 'N/A') + ' | cta=' + (!!_cuCta));
+                    console.log('[V13.5-LINK@chat-universal] intent=' + _cuIntent + ' | link=' + (_cuSafeLink || 'N/A') + ' | source=' + _cuLinkResult.source + ' | cta=' + (!!_cuCta));
                 } else if (_v134CtaResult && _v134CtaResult.cta) {
                     // 🔒 [V13.4] CTA Authority já decidiu — V17.2 consome, não decide
                     _cuCta = _v134CtaResult.cta;
@@ -11550,23 +11564,28 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 if (_v17LinkResolver && _v17LinkResolver.stripCTAText) {
                     finalResponse = _v17LinkResolver.stripCTAText(finalResponse);
                 }
-                if (_v17LinkResolver && _urlGuard) {
+                if (_linkAuthority) {
                     const _intIntent = _v17LinkResolver.detectIntent(message);
                     // FIX-01: Propagar intent ao escopo externo (fonte 3/3: v17-link-resolver)
                     if (_v21IntentFixEnabled && typeof _intIntent === 'string' && _intIntent.trim()) {
                         _v21ResolvedIntent = _intIntent;
                         _v21IntentOrigin = 'v17-link-resolver';
                     }
-                    const _intBestLink = _v17LinkResolver.resolveBestLink(_intIntent, {
-                        checkoutLink: processedPageData?.checkoutLink,
-                        whatsappLink: processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink,
-                        primaryLink: processedPageData?.linksExtraidos?.[0]
+                    const _intLinkResult = _linkAuthority.resolveLink({
+                        intent: _intIntent,
+                        context: { checkoutLink: processedPageData?.checkoutLink },
+                        tenantConfig: req.cliente || {},
+                        data: {
+                            whatsappLink: processedPageData?.whatsappLink || processedPageData?.contatos?.whatsappLink,
+                            linksExtraidos: processedPageData?.linksExtraidos
+                        },
+                        featureFlags
                     });
-                    const _intSafeLink = _intBestLink ? _urlGuard.guardUrl(_intBestLink) : null;
-                    if (_v17LinkResolver.shouldShowCTA(_intIntent, _intSafeLink)) {
+                    const _intSafeLink = _intLinkResult.url || null;
+                    if (_intSafeLink && _v17LinkResolver && _v17LinkResolver.shouldShowCTA(_intIntent, _intSafeLink)) {
                         _intCta = _v17LinkResolver.buildCTA(_intSafeLink, _intIntent);
                     }
-                    console.log('[V17.2@chat-inteligente] intent=' + _intIntent + ' | link=' + (_intSafeLink || 'N/A') + ' | cta=' + (!!_intCta));
+                    console.log('[V13.5-LINK@chat-inteligente] intent=' + _intIntent + ' | link=' + (_intSafeLink || 'N/A') + ' | source=' + _intLinkResult.source + ' | cta=' + (!!_intCta));
                 }
             }
         } catch (_ugErr) {
