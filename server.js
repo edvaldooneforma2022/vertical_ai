@@ -4274,8 +4274,10 @@ async function requireApiKey(req, res, next) {
     canonicalPublicPath = ('/' + resolvedSegments.join('/')).toLowerCase();
     const isProtectedPrivateShell = canonicalPublicPath === '/public/index_app.html' ||
         canonicalPublicPath === '/public/crm.html' ||
+        canonicalPublicPath === '/public/dashboard.html' ||
         canonicalPublicPath === '/index_app.html' ||
-        canonicalPublicPath === '/crm.html';
+        canonicalPublicPath === '/crm.html' ||
+        canonicalPublicPath === '/dashboard.html';
 
     if (publicPaths.includes(req.path) || (req.path.startsWith("/public/") && !isProtectedPrivateShell) || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats" || (req.method === 'POST' && /^\/api\/subscription\/[^/]+\/upgrade$/.test(normalizedPath))) {
         return next();
@@ -4426,7 +4428,9 @@ const PRIVATE_HTML_SHELL_PATHS = new Set([
     '/crm.html',
     '/public/crm.html',
     '/index_app.html',
-    '/public/index_app.html'
+    '/public/index_app.html',
+    '/dashboard.html',
+    '/public/dashboard.html'
 ]);
 
 function canonicalizePrivateShellPath(rawPath) {
