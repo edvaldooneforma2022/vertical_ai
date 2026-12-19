@@ -14257,7 +14257,7 @@ try {
      *
      * Body: { shortId, message, conversationId? }
      */
-    app.post('/api/simulate', async (req, res) => {
+    app.post('/api/simulate', rateLimitMiddleware({ maxRequests: 30, windowSeconds: 60, keyGenerator: (req) => req.ip }), async (req, res) => {
         try {
             const { shortId, message, conversationId } = req.body || {};
             const result = await simulateConversation({
