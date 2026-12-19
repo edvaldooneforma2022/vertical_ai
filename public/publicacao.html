@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Publicação de Assistentes — LinkMágico</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #1e293b; line-height: 1.5; }
+  .container { max-width: 900px; margin: 0 auto; padding: 24px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #e2e8f0; }
+  h1 { font-size: 1.5rem; font-weight: 700; color: #0f172a; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .badge-active { background: #dcfce7; color: #166534; }
+  .badge-inactive { background: #fee2e2; color: #991b1b; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+  .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  .card-title { font-size: 1.1rem; font-weight: 700; color: #0f172a; }
+  .card-meta { color: #64748b; font-size: 0.875rem; margin-top: 4px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .row.single { grid-template-columns: 1fr; }
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+  label { font-size: 0.875rem; font-weight: 600; color: #374151; }
+  input, textarea { padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; background: #fff; color: #1e293b; }
+  input:focus, textarea:focus { outline: 2px solid #3b82f6; border-color: #3b82f6; }
+  textarea { min-height: 90px; resize: vertical; font-family: inherit; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 8px; border: none; font-size: 0.95rem; font-weight: 600; cursor: pointer; text-decoration: none; transition: all 0.2s; }
+  .btn-primary { background: #3b82f6; color: #fff; }
+  .btn-primary:hover { background: #2563eb; }
+  .btn-secondary { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
+  .btn-secondary:hover { background: #e2e8f0; }
+  .btn-danger { background: #ef4444; color: #fff; }
+  .btn-danger:hover { background: #dc2626; }
+  .btn-sm { padding: 6px 12px; font-size: 0.875rem; }
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hidden { display: none !important; }
+  .alert { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem; display: none; }
+  .alert-error { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+  .alert-success { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+  .link-box { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .link-box input { flex: 1; }
+  .code { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.875rem; color: #0f172a; overflow-wrap: break-word; }
+  .empty-state { text-align: center; padding: 48px 24px; color: #64748b; }
+  .empty-state h3 { font-size: 1.1rem; color: #334155; margin-bottom: 8px; }
+  .embed-section { margin-top: 24px; border: 1px dashed #cbd5e1; border-radius: 10px; padding: 16px; background: #f8fafc; }
+  .embed-section h3 { font-size: 0.95rem; margin-bottom: 12px; color: #334155; }
+  .toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 18px; border-radius: 10px; color: #fff; font-weight: 600; box-shadow: 0 10px 25px rgba(0,0,0,0.15); display: none; z-index: 50; }
+  .toast-success { background: #16a34a; }
+  .toast-error { background: #dc2626; }
+  .modal { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); backdrop-filter: blur(2px); }
+  .modal.open { display: flex; }
+  .modal-content { background: #fff; border-radius: 12px; padding: 24px; width: min(500px, 92vw); max-height: 85vh; overflow-y: auto; box-shadow: 0 20px 40px rgba(0,0,0,0.2); }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .modal-title { font-size: 1.1rem; font-weight: 700; color: #0f172a; }
+  .modal-close { background: none; border: none; font-size: 1.5rem; color: #64748b; cursor: pointer; line-height: 1; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid #e2e8f0; border-top-color: #3b82f6; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 0.75rem; font-weight: 600; color: #64748b; text-transform: uppercase; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+  td { padding: 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; font-size: 0.9rem; }
+  tr:hover td { background: #f8fafc; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <span style="font-size: 2rem;">🚀</span>
+    <div>
+      <h1>Publicação de Assistentes</h1>
+      <div style="font-size: 0.875rem; color: #64748b;">Gerencie, publique e desative seus assistentes de conversa</div>
+    </div>
+  </header>
+
+  <div id="alertError" class="alert alert-error"></div>
+  <div id="alertSuccess" class="alert alert-success"></div>
+
+  <div class="card">
+    <div class="form-group">
+      <label>API Key do tenant</label>
+      <input type="text" id="apiKeyInput" placeholder="Cole sua API Key (LMV7-...)" value="">
+      <div style="font-size: 0.8rem; color: #64748b; margin-top: 4px;">Obtida no painel de administração do LinkMágico.</div>
+    </div>
+    <button class="btn btn-primary" id="loadBtn"><span id="loadSpinner" class="spinner hidden"></span>Carregar meus assistentes</button>
+  </div>
+
+  <div id="assistantsList" class="hidden">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+      <h2 style="font-size: 1.1rem; font-weight: 700; color: #0f172a;">Meus assistentes</h2>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 26%;">Nome</th>
+          <th style="width: 14%;">Status</th>
+          <th style="width: 20%;">Link curto</th>
+          <th style="width: 24%;">Ações de publicação</th>
+          <th style="width: 20%;">Configurações</th>
+        </tr>
+      </thead>
+      <tbody id="assistantsBody"></tbody>
+    </table>
+  </div>
+
+  <div id="embedSection" class="embed-section hidden">
+    <h3>📋 Código de embed do widget</h3>
+    <p style="font-size: 0.875rem; color: #64748b; margin-bottom: 10px;">Cole este código no site onde deseja exibir o chatbot do assistente selecionado:</p>
+    <textarea id="embedCode" readonly rows="4"></textarea>
+    <div style="margin-top: 10px;">
+      <button class="btn btn-secondary btn-sm" id="copyEmbedBtn">Copiar código</button>
+    </div>
+  </div>
+
+  <div class="modal" id="editModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="modal-title" id="editModalTitle">Editar assistente</div>
+        <button class="modal-close" id="editCloseBtn">&times;</button>
+      </div>
+      <form id="editForm">
+        <input type="hidden" id="editShortCode">
+        <div class="form-group">
+          <label>Nome do assistente</label>
+          <input type="text" id="editRobotName" placeholder="Ex: Assistente Loja">
+        </div>
+        <div class="form-group">
+          <label>URL da página de vendas</label>
+          <input type="url" id="editSalesUrl" placeholder="https://sua-loja.com/produto">
+          <div style="font-size: 0.8rem; color: #64748b; margin-top: 4px;">Página usada para extração de conhecimento e CTA.</div>
+        </div>
+        <div class="form-group">
+          <label>Instruções do sistema</label>
+          <textarea id="editInstructions" placeholder="Como o assistente deve se comportar..."></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;">
+          <button type="button" class="btn btn-secondary" id="editCancelBtn">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="editSaveBtn"><span id="editSaveSpinner" class="spinner hidden"></span>Salvar alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast toast-success" id="toastSuccess"></div>
+  <div class="toast toast-error" id="toastError"></div>
+</div>
+
+<script>
+const apiKeyInput = document.getElementById('apiKeyInput');
+const loadBtn = document.getElementById('loadBtn');
+const loadSpinner = document.getElementById('loadSpinner');
+const alertError = document.getElementById('alertError');
+const alertSuccess = document.getElementById('alertSuccess');
+const assistantsList = document.getElementById('assistantsList');
+const assistantsBody = document.getElementById('assistantsBody');
+const embedSection = document.getElementById('embedSection');
+const embedCode = document.getElementById('embedCode');
+const copyEmbedBtn = document.getElementById('copyEmbedBtn');
+
+let currentApiKey = '';
+let selectedAssistant = null;
+
+function showAlert(el, msg) { el.textContent = msg; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 5000); }
+function clearAlerts() { alertError.style.display = 'none'; alertSuccess.style.display = 'none'; }
+function toast(id, msg) { const el = document.getElementById(id); el.textContent = msg; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 3500); }
+
+async function api(path, method = 'GET', body = null) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (currentApiKey) headers['x-api-key'] = currentApiKey;
+  const opts = { method, headers };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  let data;
+  try { data = await res.json(); } catch { data = {}; }
+  if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
+  return data;
+}
+
+function statusBadge(status) {
+  const active = status === 'active';
+  return `<span class="badge ${active ? 'badge-active' : 'badge-inactive'}">${active ? 'Publicado' : 'Desativado'}</span>`;
+}
+
+function actionBtn(assistant) {
+  const active = assistant.status === 'active';
+  return `
+    <button class="btn ${active ? 'btn-danger' : 'btn-primary'} btn-sm" onclick="toggleStatus('${assistant.shortCode}', ${!active})" title="${active ? 'Desativar' : 'Publicar'}">
+      ${active ? 'Desativar' : 'Publicar'}
+    </button>
+    <button class="btn btn-secondary btn-sm" onclick="openEdit('${assistant.shortCode}', '${assistant.name || ''}', '${assistant.salesUrl || ''}', '${assistant.instructions || ''}')" title="Editar configurações">Editar</button>
+  `;
+}
+
+function renderAssistants(assistants) {
+  assistantsBody.innerHTML = '';
+  if (!assistants || assistants.length === 0) {
+    assistantsBody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 32px; color: #64748b;">Nenhum assistente encontrado. Crie um em "Criar link".</td></tr>`;
+    return;
+  }
+  for (const a of assistants) {
+    const tr = document.createElement('tr');
+    const shortUrl = window.location.origin + '/l/' + a.shortCode;
+    tr.innerHTML = `
+      <td>
+        <div style="font-weight: 600; color: #0f172a;">${escapeHtml(a.name || 'Assistente IA')}</div>
+        <div style="font-size: 0.8rem; color: #64748b;">${escapeHtml(a.shortCode)}</div>
+      </td>
+      <td>${statusBadge(a.status)}</td>
+      <td>
+        <div class="link-box">
+          <input type="text" value="${escapeHtml(shortUrl)}" readonly style="font-size: 0.8rem;">
+          <button class="btn btn-secondary btn-sm" onclick="copyText('${escapeHtml(shortUrl)}')" title="Copiar link">Link</button>
+        </div>
+      </td>
+      <td>${actionBtn(a)}</td>
+      <td>
+        <div style="font-size: 0.82rem; color: #475569;">
+          <div style="margin-bottom: 4px;">${escapeHtml(a.salesUrl || '(sem URL)')}</div>
+          ${a.instructions ? `<div style="font-size: 0.75rem; color: #94a3b8;">Instr.: ${escapeHtml(a.instructions).slice(0, 60)}...</div>` : ''}
+        </div>
+      </td>
+    `;
+    assistantsBody.appendChild(tr);
+  }
+}
+
+async function loadAssistants() {
+  clearAlerts();
+  const key = apiKeyInput.value.trim();
+  if (!key) { showAlert(alertError, 'Informe a API Key'); return; }
+  currentApiKey = key;
+  localStorage.setItem('lm_api_key', key);
+  loadSpinner.classList.remove('hidden');
+  loadBtn.disabled = true;
+  try {
+    const data = await api('/api/assistants');
+    renderAssistants(data.assistants || []);
+    assistantsList.classList.remove('hidden');
+    showAlert(alertSuccess, `${data.assistants ? data.assistants.length : 0} assistente(s) carregado(s).`);
+  } catch (err) {
+    showAlert(alertError, err.message);
+  } finally {
+    loadSpinner.classList.add('hidden');
+    loadBtn.disabled = false;
+  }
+}
+
+async function toggleStatus(shortCode, toActive) {
+  try {
+    await api(`/api/assistants/${shortCode}/status`, 'PATCH', { apiKey: currentApiKey, status: toActive ? 'active' : 'inactive' });
+    toast('toastSuccess', `Assistente ${toActive ? 'publicado' : 'desativado'} com sucesso.`);
+    loadAssistants();
+  } catch (err) {
+    toast('toastError', err.message);
+  }
+}
+
+function openEdit(shortCode, name, salesUrl, instructions) {
+  document.getElementById('editShortCode').value = shortCode;
+  document.getElementById('editModalTitle').textContent = 'Editar assistente';
+  document.getElementById('editRobotName').value = name || '';
+  document.getElementById('editSalesUrl').value = salesUrl || '';
+  document.getElementById('editInstructions').value = instructions || '';
+  selectedAssistant = shortCode;
+  document.getElementById('editModal').classList.add('open');
+}
+
+function closeEdit() {
+  document.getElementById('editModal').classList.remove('open');
+  selectedAssistant = null;
+}
+
+async function saveEdit(e) {
+  e.preventDefault();
+  if (!selectedAssistant) return;
+  const editSaveBtn = document.getElementById('editSaveBtn');
+  const editSaveSpinner = document.getElementById('editSaveSpinner');
+  editSaveSpinner.classList.remove('hidden');
+  editSaveBtn.disabled = true;
+  try {
+    await api(`/api/assistants/${selectedAssistant}`, 'PUT', {
+      apiKey: currentApiKey,
+      robotName: document.getElementById('editRobotName').value.trim() || undefined,
+      salesUrl: document.getElementById('editSalesUrl').value.trim() || undefined,
+      instructions: document.getElementById('editInstructions').value.trim() || undefined
+    });
+    closeEdit();
+    toast('toastSuccess', 'Configurações atualizadas com sucesso.');
+    loadAssistants();
+  } catch (err) {
+    toast('toastError', err.message);
+  } finally {
+    editSaveSpinner.classList.add('hidden');
+    editSaveBtn.disabled = false;
+  }
+}
+
+function copyText(text) {
+  navigator.clipboard.writeText(text).then(() => toast('toastSuccess', 'Link copiado.'));
+}
+
+function escapeHtml(s) { if (!s) return ''; return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// --- wires ---
+loadBtn.addEventListener('click', loadAssistants);
+document.getElementById('editCloseBtn').addEventListener('click', closeEdit);
+document.getElementById('editCancelBtn').addEventListener('click', closeEdit);
+document.getElementById('editForm').addEventListener('submit', saveEdit);
+copyEmbedBtn.addEventListener('click', () => { navigator.clipboard.writeText(embedCode.value).then(() => toast('toastSuccess', 'Código copiado.')); });
+window.addEventListener('click', (e) => { if (e.target === document.getElementById('editModal')) closeEdit(); });
+
+// restaurar apiKey salva
+const saved = localStorage.getItem('lm_api_key');
+if (saved) apiKeyInput.value = saved;
+
+</script>
+</body>
+</html>

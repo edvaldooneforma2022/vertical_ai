@@ -3253,6 +3253,46 @@ const DatabaseHelpers = {
         return count > 0;
     },
 
+    /**
+     * Ativar/desativar um assistente (short URL) — isolado por api_key.
+     * Status: 'active' | 'inactive'
+     */
+    async updateShortUrlStatus(apiKey, shortCode, status) {
+        if (!apiKey || !shortCode) return null;
+        const validStatus = status === 'inactive' ? 'inactive' : 'active';
+        const query = USE_POSTGRES
+            ? `UPDATE short_urls SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE short_code = $2 AND api_key = $3 RETURNING *`
+            : `UPDATE short_urls SET status = ?, updated_at = datetime('now') WHERE short_code = ? AND api_key = ?`;
+        const params = USE_POSTGRES ? [validStatus, shortCode, apiKey] : [validStatus, shortCode, apiKey];
+        const result = await db.query(query, params);
+        return USE_POSTGRES ? (result.rows[0] || null) : null;
+    },
+
+    /**
+     * Atualizar configuração de um assistente (nome, salesUrl, instructions) — isolado por api_key.
+     */
+    async updateShortUrlConfig(apiKey, shortCode, { robotName, salesUrl, instructions } = {}) {
+        if (!apiKey || !shortCode) return null;
+        const sets = [];
+        const params = [];
+        let idx = 1;
+        if (robotName !== undefined) { sets.push(`robot_name = $${idx++}`); params.push(robotName || null); }
+        if (salesUrl !== undefined) { sets.push(`sales_url = $${idx++}`); params.push(salesUrl || null); }
+        if (instructions !== undefined) { sets.push(`instructions = $${idx++}`); params.push(instructions || null); }
+        if (sets.length === 0) return null;
+        sets.push(`updated_at = CURRENT_TIMESTAMP`);
+        const query = USE_POSTGRES
+            ? `UPDATE short_urls SET ${sets.join(', ')} WHERE short_code = $${idx++} AND api_key = $${idx} RETURNING *`
+            : `UPDATE short_urls SET ${sets.join(', ')} WHERE short_code = ? AND api_key = ?`;
+        if (!USE_POSTGRES) {
+            params.push(shortCode, apiKey);
+        } else {
+            params.push(shortCode, apiKey);
+        }
+        const result = await db.query(query, params);
+        return USE_POSTGRES ? (result.rows[0] || null) : null;
+    },
+
     // ===== CRUD para whatsapp_settings (NOVO - Multi-Tenant) =====
 
     /**

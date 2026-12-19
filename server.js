@@ -14566,6 +14566,49 @@ try {
         }
     });
 
+    // ===== 🤖 PUBLICAÇÃO — Ativar/desativar assistente =====
+    // PATCH /api/assistants/:shortCode/status — alterna status active/inactive
+    app.patch('/api/assistants/:shortCode/status', async (req, res) => {
+        try {
+            const apiKey = req.session?.validatedApiKey || req.body?.apiKey || req.headers['x-api-key'];
+            const { status } = req.body || {};
+            if (!apiKey) return res.status(401).json({ success: false, error: 'API Key é obrigatória' });
+            if (!status || !['active', 'inactive'].includes(status)) {
+                return res.status(400).json({ success: false, error: "status deve ser 'active' ou 'inactive'" });
+            }
+            const updated = await DatabaseHelpers.updateShortUrlStatus(apiKey, req.params.shortCode, status);
+            if (!updated) {
+                return res.status(404).json({ success: false, error: 'Assistente não encontrado ou sem permissão' });
+            }
+            res.json({ success: true, shortCode: req.params.shortCode, status, message: `Assistente ${status === 'active' ? 'publicado' : 'desativado'}` });
+        } catch (error) {
+            console.error('🤖 [Assistentes] Erro PATCH status:', error.message);
+            res.status(500).json({ success: false, error: 'Erro ao alterar status do assistente' });
+        }
+    });
+
+    // ===== 🤖 PUBLICAÇÃO — Atualizar configuração do assistente =====
+    // PUT /api/assistants/:shortCode — atualiza nome, salesUrl, instructions
+    app.put('/api/assistants/:shortCode', async (req, res) => {
+        try {
+            const apiKey = req.session?.validatedApiKey || req.body?.apiKey || req.headers['x-api-key'];
+            const { robotName, salesUrl, instructions } = req.body || {};
+            if (!apiKey) return res.status(401).json({ success: false, error: 'API Key é obrigatória' });
+            if (robotName === undefined && salesUrl === undefined && instructions === undefined) {
+                return res.status(400).json({ success: false, error: 'Informe ao menos um campo para atualizar' });
+            }
+            const updated = await DatabaseHelpers.updateShortUrlConfig(apiKey, req.params.shortCode, { robotName, salesUrl, instructions });
+            if (!updated) {
+                return res.status(404).json({ success: false, error: 'Assistente não encontrado ou sem permissão' });
+            }
+            res.json({ success: true, shortCode: req.params.shortCode, updated: { robotName, salesUrl, instructions } });
+        } catch (error) {
+            console.error('🤖 [Assistentes] Erro PUT config:', error.message);
+            res.status(500).json({ success: false, error: 'Erro ao atualizar configuração do assistente' });
+        }
+    });
+
+    console.log('✅ 🤖 Rotas PATCH/PUT /api/assistants/:shortCode configuradas (publicação)');
     console.log('✅ 🤖 Rota GET /api/assistants configurada (lê de short_urls)');
     console.log('🔗 Short URLs habilitadas: GET /l/:code, POST /api/create-short-url');
 
