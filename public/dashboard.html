@@ -62,7 +62,7 @@
     height: 100vh;
     overflow: hidden;
   }
-  @media (max-width: 900px) { .lm-shell { grid-template-columns: 64px 1fr; } }
+  @media (max-width: 900px) { .lm-shell { grid-template-columns: 1fr; } .lm-header, .lm-main { grid-column: 1 / 2; } }
 
   .lm-sidebar {
     grid-row: 1 / 3;
@@ -73,7 +73,25 @@
     flex-direction: column;
     z-index: 40;
   }
-  @media (max-width: 900px) { .lm-sidebar { width: 64px; } }
+  .lm-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); z-index: 45; opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 200ms ease; }
+  .lm-backdrop.lm-show { opacity: 1; visibility: visible; }
+  @media (min-width: 901px) { .lm-backdrop { display: none !important; } }
+  .lm-sidebar { transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 220ms ease; }
+  @media (max-width: 900px) {
+    .lm-sidebar {
+      position: fixed; top: 0; left: 0; bottom: 0; width: min(288px, 86vw);
+      height: 100vh; height: 100dvh; transform: translateX(-100%);
+      box-shadow: var(--shadow-md); z-index: 60;
+    }
+    .lm-sidebar.lm-open { transform: translateX(0); }
+    .lm-sidebar-inner { padding: 16px; }
+    .lm-nav-item { padding: 12px 14px; font-size: 15px; min-height: 44px; }
+    .lm-brand { padding-bottom: 16px; }
+    .lm-sidebar-footer { padding: 16px 12px; }
+    .lm-menu-toggle { width: 44px; height: 44px; }
+    .lm-user-chip { padding: 6px 10px; }
+    .lm-sidebar-logout { display: flex; margin-top: 12px; }
+  }
   .lm-sidebar-inner { padding: 24px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
 
   .lm-header {
@@ -221,10 +239,57 @@
   @media (max-width: 900px) { .lm-grid-3 { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) { .lm-grid-3 { grid-template-columns: 1fr; } }
 
-  .lm-hidden { display: none !important; }
-</style>
+.lm-hidden { display: none !important; }
+
+  /* ---------- Account chip dropdown ---------- */
+  .lm-user-wrap { position: relative; }
+  .lm-user-chip { cursor: pointer; }
+  .lm-user-menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 232px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md); padding: 6px; z-index: 70; display: none; }
+  .lm-user-menu.lm-open { display: block; }
+  .lm-user-menu .lm-menu-head { padding: 8px 10px 10px; border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
+  .lm-user-menu .lm-menu-name { font-weight: 600; font-size: 13px; }
+  .lm-user-menu .lm-menu-sub { font-size: 11px; color: var(--muted); }
+  .lm-user-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-soft); min-height: 40px; }
+  .lm-user-menu button:hover { background: var(--surface-hover); color: var(--ink); }
+  .lm-user-menu button.lm-danger { color: var(--danger); }
+  .lm-user-menu button.lm-danger:hover { background: var(--danger-soft); }
+
+  /* ---------- Create Chat-Vendedor modal ---------- */
+  .lm-form { display: flex; flex-direction: column; gap: 14px; }
+  .lm-field { display: flex; flex-direction: column; gap: 6px; }
+  .lm-field label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .lm-field input, .lm-field textarea { width: 100%; padding: 10px 12px; font-size: 14px; }
+  .lm-field textarea { resize: vertical; min-height: 84px; }
+  .lm-field .lm-hint { font-size: 12px; color: var(--muted); }
+  .lm-form-error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgb(220 38 38 / 0.2); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; }
+  .lm-form-success { background: var(--success-soft); color: var(--success); border: 1px solid rgb(21 128 61 / 0.2); border-radius: var(--radius-sm); padding: 12px; font-size: 13px; }
+  .lm-modal-wide { width: min(560px, 92vw); }
+  .lm-block { width: 100%; justify-content: center; }
+  .lm-sidebar-logout { display: none; }
+  @media (max-width: 520px) {
+    .lm-modal { padding: 18px; border-radius: 14px; }
+    .lm-modal-footer { flex-direction: column-reverse; }
+    .lm-modal-footer .lm-btn { width: 100%; justify-content: center; }
+  }
+
+  /* ---------- Toolbar / responsive lists ---------- */
+  .lm-toolbar { flex-wrap: wrap; }
+  @media (max-width: 520px) {
+    .lm-main-header { align-items: flex-start; }
+    .lm-toolbar { width: 100%; }
+    .lm-action-group { flex-wrap: wrap; }
+  }
+  .lm-card-list { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  .lm-assistant-card { display: flex; flex-direction: column; gap: 10px; }
+  .lm-assistant-card .lm-assistant-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .lm-assistant-card .lm-assistant-meta { font-size: 12px; color: var(--muted); word-break: break-all; }
+  .lm-assistant-card .lm-assistant-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (min-width: 641px) { .lm-card-list { grid-template-columns: 1fr 1fr; } }
+  </style>
 </head>
 <body>
+
+<div class="lm-backdrop" id="lmBackdrop" aria-hidden="true"></div>
 
 <div class="lm-shell">
   <!-- Sidebar -->
@@ -282,6 +347,10 @@
       <div class="lm-sidebar-footer">
         <span class="lm-plan" id="lm-sidebar-plan">Plano</span>
         <span id="lm-sidebar-plan-sub">—</span>
+        <button class="lm-btn lm-secondary lm-block lm-sidebar-logout" id="lm-sidebarLogout" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          Sair
+        </button>
       </div>
     </div>
   </aside>
@@ -298,14 +367,22 @@
       </div>
     </div>
     <div class="lm-header-right">
-      <button class="lm-btn lm-ghost lm-sm lm-logout-btn" id="lm-btnLogout" title="Sair">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
-      </button>
-      <div class="lm-user-chip" id="lm-userChip">
-        <div class="lm-user-avatar" id="lm-userAvatar">U</div>
-        <div>
-          <div id="lm-userName">Usuário</div>
-          <div id="lm-userTenant" style="font-size:11px;color:var(--muted);font-weight:400;">Tenant</div>
+      <div class="lm-user-wrap" id="lmUserWrap">
+        <button class="lm-user-chip" id="lm-userChip" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Menu da conta">
+          <div class="lm-user-avatar" id="lm-userAvatar">U</div>
+          <div style="text-align:left;">
+            <div id="lm-userName">Usuário</div>
+            <div id="lm-userTenant" style="font-size:11px;color:var(--muted);font-weight:400;">Tenant</div>
+          </div>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;color:var(--muted);flex-shrink:0;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <div class="lm-user-menu" id="lmUserMenu" role="menu" aria-label="Menu da conta">
+          <div class="lm-menu-head">
+            <div class="lm-menu-name" id="lm-menuUserName">Usuário</div>
+            <div class="lm-menu-sub" id="lm-menuUserSub">Conta</div>
+          </div>
+          <button role="menuitem" type="button" id="lm-menuAccount">Informações da conta</button>
+          <button role="menuitem" type="button" class="lm-danger" id="lm-menuLogout">Sair</button>
         </div>
       </div>
     </div>
@@ -319,6 +396,7 @@
         <div class="lm-main-desc" id="lm-mainDesc">Acompanhe métricas, gerencie assistentes e acompanhe conversões.</div>
       </div>
       <div class="lm-toolbar">
+        <button class="lm-btn lm-primary lm-sm" id="lmBtnCreateAssistantDash" type="button" onclick="lmOpenCreateAssistant()">+ Criar Chat-Vendedor</button>
         <button class="lm-btn lm-ghost lm-sm" id="lm-btnRefresh" title="Atualizar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v3h-3a9 9 0 0 1-9 9m0 0h3m-3 3h3m-3 3v-3m-3 0V9a9 9 0 0 1 9-9"></path></svg>
         </button>
@@ -368,7 +446,8 @@
       <header>
         <div><div class="lm-section-title">Meus assistentes</div><div class="lm-section-sub">Gerencie, publique e atualize seus assistentes.</div></div>
         <div class="lm-action-group">
-          <button class="lm-btn lm-primary lm-sm" onclick="lmOpenPublish()">Nova publicação</button>
+          <button class="lm-btn lm-primary lm-sm" id="lmBtnCreateAssistant" type="button" onclick="lmOpenCreateAssistant()">+ Criar Chat-Vendedor</button>
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenPublish()">Nova publicação</button>
         </div>
       </header>
       <div id="lm-assistantsBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando assistentes...</div></div></div>
@@ -428,6 +507,20 @@
       </header>
       <div id="lm-settingsBody"><div class="lm-empty"><h3>Configurações</h3><p>Em breve.</p></div></div>
     </section>
+
+    <section id="lm-view-conversations" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Conversas</div><div class="lm-section-sub">Histórico de conversas com seus assistentes.</div></div>
+      </header>
+      <div id="lm-conversationsBody"><div class="lm-empty"><h3>Conversas</h3><p>Em breve — integração com o histórico de conversas.</p></div></div>
+    </section>
+
+    <section id="lm-view-scheduling" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Agendamentos</div><div class="lm-section-sub">Consultas e compromissos agendados.</div></div>
+      </header>
+      <div id="lm-schedulingBody"><div class="lm-empty"><h3>Agendamentos</h3><p>Em breve — integração com o agendamento.</p></div></div>
+    </section>
   </main>
 </div>
 
@@ -448,12 +541,16 @@
   const API_BASE = '';
   let apiKey = localStorage.getItem('lm_api_key') || '';
   let currentView = 'dashboard';
+  let lmTenantName = '';
+  let lmPlanName = '';
 
   const VIEWS = {
     dashboard: 'lm-view-dashboard',
     assistants: 'lm-view-assistants',
     crm: 'lm-view-crm',
     leads: 'lm-view-leads',
+    conversations: 'lm-view-conversations',
+    scheduling: 'lm-view-scheduling',
     publish: 'lm-view-publish',
     simulator: 'lm-view-simulator',
     billing: 'lm-view-billing',
@@ -466,11 +563,13 @@
     document.querySelectorAll('.lm-nav-item').forEach(el => el.classList.remove('lm-active'));
     const el = document.getElementById(lmNavId(view));
     if (el) el.classList.add('lm-active');
-    Object.values(VIEWS).forEach(id => document.getElementById(id).classList.add('lm-hidden'));
-    document.getElementById(VIEWS[view]).classList.remove('lm-hidden');
+    Object.values(VIEWS).forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('lm-hidden'); });
+    const target = document.getElementById(VIEWS[view]);
+    if (target) target.classList.remove('lm-hidden');
     currentView = view;
     const titles = {
       dashboard: 'Dashboard', assistants: 'Assistentes', crm: 'CRM', leads: 'Leads',
+      conversations: 'Conversas', scheduling: 'Agendamentos',
       publish: 'Publicação', simulator: 'Simulador', billing: 'Billing', settings: 'Configurações'
     };
     const t = titles[view] || view;
@@ -490,11 +589,68 @@
     });
   });
 
-  document.getElementById('lm-menuToggle').addEventListener('click', () => {
-    document.querySelector('.lm-sidebar').classList.toggle('lm-open');
+  /* ---------- Sidebar drawer (mobile) + backdrop + Esc ---------- */
+  const lmSidebar = document.querySelector('.lm-sidebar');
+  const lmBackdrop = document.getElementById('lmBackdrop');
+  const lmMobileQuery = window.matchMedia('(max-width: 900px)');
+
+  function lmSetSidebar(open) {
+    if (!lmSidebar || !lmBackdrop) return;
+    lmSidebar.classList.toggle('lm-open', open);
+    lmBackdrop.classList.toggle('lm-show', open && lmMobileQuery.matches);
+  }
+  function lmCloseSidebar() { lmSetSidebar(false); }
+
+  /* ---------- Account chip dropdown ---------- */
+  const lmUserWrap = document.getElementById('lmUserWrap');
+  const lmUserMenu = document.getElementById('lmUserMenu');
+  const lmUserChip = document.getElementById('lm-userChip');
+
+  function lmOpenUserMenu() { if (lmUserMenu) lmUserMenu.classList.add('lm-open'); if (lmUserChip) lmUserChip.setAttribute('aria-expanded', 'true'); }
+  function lmCloseUserMenu() { if (lmUserMenu) lmUserMenu.classList.remove('lm-open'); if (lmUserChip) lmUserChip.setAttribute('aria-expanded', 'false'); }
+  function lmToggleUserMenu() { if (lmUserMenu && lmUserMenu.classList.contains('lm-open')) lmCloseUserMenu(); else lmOpenUserMenu(); }
+
+  if (lmUserChip) lmUserChip.addEventListener('click', (e) => { e.stopPropagation(); lmToggleUserMenu(); });
+  document.addEventListener('click', (e) => {
+    if (lmUserWrap && !lmUserWrap.contains(e.target)) lmCloseUserMenu();
   });
 
-  document.getElementById('lm-btnLogout').addEventListener('click', lmLogout);
+  const lmMenuAccount = document.getElementById('lm-menuAccount');
+  if (lmMenuAccount) lmMenuAccount.addEventListener('click', () => {
+    lmCloseUserMenu();
+    lmToast('Conta: ' + (document.getElementById('lm-menuUserName').textContent || '') + ' · ' + (document.getElementById('lm-menuUserSub').textContent || ''));
+  });
+  const lmMenuLogout = document.getElementById('lm-menuLogout');
+  if (lmMenuLogout) lmMenuLogout.addEventListener('click', () => { lmCloseUserMenu(); lmLogout(); });
+
+  document.getElementById('lm-menuToggle').addEventListener('click', (e) => {
+    e.stopPropagation();
+    lmSetSidebar(!lmSidebar.classList.contains('lm-open'));
+  });
+
+  lmBackdrop.addEventListener('click', lmCloseSidebar);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { lmCloseSidebar(); lmCloseUserMenu(); lmCloseModal(); }
+  });
+
+  // Fecha o drawer ao navegar (mobile) e ao mudar para desktop
+  document.querySelectorAll('.lm-nav-item').forEach(el => {
+    el.addEventListener('click', () => { if (lmMobileQuery.matches) lmCloseSidebar(); });
+  });
+  lmMobileQuery.addEventListener('change', (e) => { if (!e.matches) lmCloseSidebar(); });
+
+  document.getElementById('lm-sidebarLogout').addEventListener('click', lmLogout);
+
+  // Re-renderiza listas ao cruzar o breakpoint (mobile cards ↔ desktop table)
+  let lmResizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(lmResizeTimer);
+    lmResizeTimer = setTimeout(() => {
+      if (currentView === 'assistants') lmLoadAssistants();
+      else if (currentView === 'leads') lmLoadLeads();
+    }, 200);
+  });
 
   /* ---------- API client (usa x-api-key OU cookie de sessão, como index_app.html) ---------- */
   async function lmApi(path, method = 'GET', body) {
@@ -519,8 +675,17 @@
         apiKey = data.apiKey;
         localStorage.setItem('lm_api_key', apiKey);
         const tenant = data.clientData && data.clientData.name;
+        lmTenantName = tenant || '';
+        lmPlanName = data.plan || '';
         if (tenant) document.getElementById('lm-userName').textContent = tenant;
-        if (data.plan) document.getElementById('lm-sidebar-plan').textContent = 'Plano ' + data.plan;
+        if (data.plan) {
+          lmPlanName = data.plan;
+          document.getElementById('lm-sidebar-plan').textContent = 'Plano ' + data.plan;
+        }
+        const menuName = document.getElementById('lm-menuUserName');
+        const menuSub = document.getElementById('lm-menuUserSub');
+        if (menuName) menuName.textContent = tenant || 'Usuário';
+        if (menuSub) menuSub.textContent = lmPlanName ? 'Plano ' + lmPlanName : 'Conta';
         return true;
       }
       return false;
@@ -605,10 +770,33 @@
     }
   }
 
+  function lmAssistantCardHtml(a) {
+    const active = a.status === 'active';
+    return '<div class="lm-stat-card lm-assistant-card">' +
+      '<div class="lm-assistant-head">' +
+        '<div>' +
+          '<div style="font-weight:600;">' + lmEscapeHtml(a.name || 'Assistente') + '</div>' +
+          '<div style="font-size:11px;color:var(--muted);">' + lmEscapeHtml(a.shortCode) + '</div>' +
+        '</div>' +
+        '<span class="lm-status ' + (active ? 'lm-active' : 'lm-inactive') + '">' + (active ? 'Publicado' : 'Desativado') + '</span>' +
+      '</div>' +
+      '<div class="lm-link-box"><input type="text" value="' + lmEscapeHtml(a.shortUrl || '—') + '" readonly><button class="lm-btn lm-secondary lm-sm" onclick="lmCopyText(\'' + lmEscapeJs(a.shortUrl || '') + '\')">Copiar</button></div>' +
+      '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(a.salesUrl || '—') + '</div>' +
+      '<div class="lm-assistant-actions">' +
+        '<button class="lm-btn lm-' + (active ? 'danger' : 'primary') + ' lm-sm" onclick="lmToggleAssistant(\'' + lmEscapeJs(a.shortCode) + '\', ' + (!active) + ')">' + (active ? 'Desativar' : 'Publicar') + '</button>' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal(\'' + lmEscapeJs(a.shortCode) + '\', \'' + lmEscapeJs(a.name || '') + '\', \'' + lmEscapeJs(a.salesUrl || '') + '\', \'' + lmEscapeJs(a.instructions || '') + '\')">Editar</button>' +
+      '</div>' +
+    '</div>';
+  }
+
   function lmRenderAssistantsBody(list) {
     const el = document.getElementById('lm-assistantsBody');
     if (!list || list.length === 0) {
-      el.innerHTML = '<div class="lm-empty"><h3>Nenhum assistente</h3><p>Crie seu primeiro assistente para começar a publicar.</p></div>';
+      el.innerHTML = '<div class="lm-empty"><h3>Nenhum assistente</h3><p>Crie seu primeiro assistente para começar a publicar.</p><div style="margin-top:16px;"><button class="lm-btn lm-primary" type="button" onclick="lmOpenCreateAssistant()">+ Criar Chat-Vendedor</button></div></div>';
+      return;
+    }
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      el.innerHTML = '<div class="lm-card-list">' + list.map(lmAssistantCardHtml).join('') + '</div>';
       return;
     }
     let html = '<div class="lm-table-wrap"><table class="lm-table"><thead><tr><th style="width:26%;">Nome</th><th style="width:14%;">Status</th><th style="width:26%;">Link curto</th><th style="width:20%;">Vendas URL</th><th style="width:14%;">Ações</th></tr></thead><tbody>';
@@ -651,10 +839,26 @@
     }
   }
 
+  function lmLeadCardHtml(l) {
+    return '<div class="lm-stat-card lm-assistant-card">' +
+      '<div class="lm-assistant-head">' +
+        '<div><div style="font-weight:600;">' + lmEscapeHtml(l.name || l.nome || '—') + '</div>' +
+        '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(l.email || '—') + '</div></div>' +
+        '<span class="lm-chip">' + lmEscapeHtml(l.stage || 'Novo') + '</span>' +
+      '</div>' +
+      '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(l.phone || l.telefone || '—') + '</div>' +
+      '<div style="margin-top:4px;"><span class="lm-chip">Fonte: ' + lmEscapeHtml(l.source || 'widget') + '</span></div>' +
+    '</div>';
+  }
+
   function lmRenderLeadsBody(list) {
     const el = document.getElementById('lm-leadsBody');
     if (!list || list.length === 0) {
       el.innerHTML = '<div class="lm-empty"><h3>Nenhum lead capturado</h3><p>Os leads capturados pelo widget aparecerão aqui.</p></div>';
+      return;
+    }
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      el.innerHTML = '<div class="lm-card-list">' + list.map(lmLeadCardHtml).join('') + '</div>';
       return;
     }
     let html = '<div class="lm-table-wrap"><table class="lm-table"><thead><tr><th>Nome</th><th>Email</th><th>Telefone</th><th>Fonte</th><th>Estágio</th></tr></thead><tbody>';
@@ -748,11 +952,114 @@
     if (currentView === 'billing') lmLoadBilling();
   };
 
+  /* ---------- Criar Chat-Vendedor (reutiliza POST /api/create-short-url) ---------- */
+  let lmCreating = false;
+
+  function lmOpenCreateAssistant() {
+    lmCloseUserMenu();
+    lmCloseSidebar();
+    document.getElementById('lm-modalTitle').textContent = 'Criar Chat-Vendedor';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form">
+        <div class="lm-field">
+          <label for="lm_c_name">Nome do assistente</label>
+          <input type="text" id="lm_c_name" placeholder="Ex: Assistente de Vendas" autocomplete="off">
+        </div>
+        <div class="lm-field">
+          <label for="lm_c_salesUrl">URL de vendas</label>
+          <input type="url" id="lm_c_salesUrl" placeholder="https://sua-loja.com/checkout" autocomplete="off">
+          <span class="lm-hint">Página de vendas ou conteúdo relevante do assistente.</span>
+        </div>
+        <div class="lm-field">
+          <label for="lm_c_instructions">Instruções (opcional)</label>
+          <textarea id="lm_c_instructions" rows="3" placeholder="Como o assistente deve se comportar..."></textarea>
+        </div>
+        <div id="lm_c_error" class="lm-form-error" style="display:none;"></div>
+      </div>
+    `;
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalCancel" type="button">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalCreate" type="button">Criar Chat-Vendedor</button>
+    `;
+    document.getElementById('lm_modalCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalCreate').addEventListener('click', lmSubmitCreateAssistant);
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    setTimeout(() => { const el = document.getElementById('lm_c_name'); if (el) el.focus(); }, 30);
+  }
+
+  function lmShowCreateError(msg) {
+    const box = document.getElementById('lm_c_error');
+    if (box) { box.textContent = msg; box.style.display = 'block'; }
+  }
+
+  async function lmSubmitCreateAssistant() {
+    if (lmCreating) return;
+    const name = (document.getElementById('lm_c_name').value || '').trim();
+    const salesUrl = (document.getElementById('lm_c_salesUrl').value || '').trim();
+    const instructions = (document.getElementById('lm_c_instructions').value || '').trim();
+    const errBox = document.getElementById('lm_c_error');
+    if (errBox) errBox.style.display = 'none';
+    if (!name || !salesUrl) {
+      lmShowCreateError('Preencha o nome do assistente e a URL de vendas.');
+      return;
+    }
+    const btn = document.getElementById('lm_modalCreate');
+    if (btn) { btn.disabled = true; btn.textContent = 'Criando...'; }
+    lmCreating = true;
+    try {
+      const res = await fetch('/api/create-short-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+        credentials: 'include',
+        body: JSON.stringify({ robotName: name, salesUrl, instructions, apiKey })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        lmRenderCreateResult(data);
+        lmLoadAssistants();
+        lmLoadStats();
+        lmLoadPublish();
+      } else if (data.code === 'CHATBOT_LIMIT_EXCEEDED') {
+        const b = data.billing || {};
+        lmShowCreateError('Limite de plano atingido (' + (b.current != null ? b.current : '?') + '/' + (b.limit != null ? b.limit : '?') + '). Faça upgrade para criar mais.' + (b.planId ? ' Plano: ' + b.planId : ''));
+      } else {
+        lmShowCreateError(data.error || ('Não foi possível criar (' + res.status + ').'));
+      }
+    } catch (err) {
+      lmShowCreateError('Erro de rede ao criar. Tente novamente.');
+    } finally {
+      lmCreating = false;
+      const btn2 = document.getElementById('lm_modalCreate');
+      if (btn2) { btn2.disabled = false; btn2.textContent = 'Criar Chat-Vendedor'; }
+    }
+  }
+
+  function lmRenderCreateResult(data) {
+    document.getElementById('lm-modalTitle').textContent = 'Chat-Vendedor criado';
+    const shortUrl = data.shortUrl || '';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form-success" style="margin-bottom:12px;">Assistente criado com sucesso.</div>
+      <div class="lm-field">
+        <label for="lm_c_result">Link curto do assistente</label>
+        <div class="lm-link-box"><input type="text" id="lm_c_result" value="${lmEscapeHtml(shortUrl)}" readonly><button class="lm-btn lm-secondary lm-sm" onclick="lmCopyText('${lmEscapeJs(shortUrl)}')">Copiar</button></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <a class="lm-btn lm-secondary lm-sm" href="${lmEscapeHtml(shortUrl)}" target="_blank" rel="noopener">Abrir chat</a>
+        <button class="lm-btn lm-primary lm-sm" id="lm_modalDone" type="button">Concluir</button>
+      </div>
+    `;
+    document.getElementById('lm_modalDone').onclick = lmCloseModal;
+    document.getElementById('lm-modalFooter').innerHTML = '';
+  }
+
   /* ---------- Logout ---------- */
   async function lmLogout() {
+    lmCloseUserMenu();
+    lmCloseSidebar();
+    lmCloseModal();
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch (_) { /* ignora erro de rede: limpar local mesmo assim */ }
+    } catch (_) { /* ignora erro de rede: encerrar localmente mesmo assim */ }
     try {
       localStorage.removeItem('lm_api_key');
       localStorage.removeItem('linkmagico_api_key');
@@ -772,8 +1079,13 @@
       document.getElementById('lm-sidebar-plan-sub').textContent = 'Autentique-se';
       return;
     }
-    document.getElementById('lm-userName').textContent = 'Usuário';
+    const chipName = lmTenantName || 'Usuário';
+    document.getElementById('lm-userName').textContent = chipName;
     document.getElementById('lm-userTenant').textContent = apiKey ? (apiKey.length > 8 ? apiKey.substring(0,6) + '***' : apiKey) : 'Tenant';
+    const chipMenuName = document.getElementById('lm-menuUserName');
+    const chipMenuSub = document.getElementById('lm-menuUserSub');
+    if (chipMenuName) chipMenuName.textContent = chipName;
+    if (chipMenuSub) chipMenuSub.textContent = lmPlanName ? 'Plano ' + lmPlanName : 'Conta';
     lmSetActiveNav('dashboard');
     lmLoadStats();
   })();

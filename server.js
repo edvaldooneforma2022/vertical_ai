@@ -14307,7 +14307,25 @@ try {
      */
     app.post('/api/create-short-url', requireApiKey, ...[billingMiddleware].filter(Boolean), async (req, res) => {
         try {
-            const { robotName, salesUrl, instructions, apiKey } = req.body;
+            const { robotName, salesUrl, instructions } = req.body;
+            const bodyApiKey = req.body && req.body.apiKey;
+
+            // 🔒 CORREÇÃO DE SEGURANÇA: a credencial validada pelo middleware é a ÚNICA fonte de autoridade
+            // para billing, ownership e persistência. body.apiKey nunca é usado não validado nem divergente.
+            const authKey = req.billingApiKey || (req.session && req.session.validatedApiKey) || null;
+            if (bodyApiKey && authKey && bodyApiKey !== authKey) {
+                return res.status(403).json({
+                    success: false,
+                    error: 'A API Key do corpo não corresponde à credencial autenticada.'
+                });
+            }
+            const apiKey = authKey;
+            if (!apiKey) {
+                return res.status(401).json({
+                    success: false,
+                    error: 'Credencial autenticada não foi determinada.'
+                });
+            }
 
             // 🔍 DIAG-SHORT-URL: Log para diagnóstico de criação (chave mascarada)
             logger.info(`🔗 [CREATE-SHORT-URL] Recebido: robotName=${robotName || '(vazio)'}, salesUrl=${salesUrl ? salesUrl.substring(0, 40) : '(vazio)'}, tenant=${maskApiKey(apiKey)}`);
@@ -14319,14 +14337,6 @@ try {
                     logger.info(`[V11.3-HOTFIX] 🧹 Cache checkout limpo ao criar short URL (tenant=${maskApiKey(apiKey)})`);
                 }
             } catch (_clearErr) { /* silencioso */ }
-
-            // Validações
-            if (!apiKey) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'API Key is required'
-                });
-            }
 
             // 🛡️ BILLING: Verificar limite de chatbots do plano
             try {
