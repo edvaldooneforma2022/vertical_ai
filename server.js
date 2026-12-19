@@ -693,6 +693,17 @@ try {
     console.log('⚠️ [V18.7] Extraction Authority não disponível (não crítico):', e.message);
 }
 
+// 🔒 V19.1 — Buyer Stage Authority (autoridade única de Buyer Stage)
+// Consolida Conversation-State, Journey Analyzer, Lead Capture e V19
+// em um único módulo (Contrato 008 - Matriz de Autoridade, prioritário ★★★★☆).
+let _buyerStageAuthority = null;
+try {
+    _buyerStageAuthority = require('./lib/buyer-stage-authority');
+    console.log('✅ [V19.1] Buyer Stage Authority carregado (autoridade única de Buyer Stage)');
+} catch (e) {
+    console.log('⚠️ [V19.1] Buyer Stage Authority não disponível (não crítico):', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V19 — DETERMINISTIC DECISION ENGINE (AUTORIDADE ÚNICA)
 // Valores: false | 'shadow' | true
@@ -9720,6 +9731,25 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
                     }
                 }
 
+                // 🎯 [V19.1] BUYER STAGE AUTHORITY — determinação única do estágio do comprador
+                // Consolida Conversation-State, Journey Analyzer, Lead Capture e V19 (Contrato 008).
+                if (_buyerStageAuthority && identityKey) {
+                    try {
+                        const _v191BuyerStage = _buyerStageAuthority.resolveBuyerStage({
+                            userMessage: message,
+                            intent: _v11Intent,
+                            conversationId: identityKey,
+                            apiKey: apiKey || null,
+                            featureFlags
+                        });
+                        if (_v191BuyerStage && _v191BuyerStage.stage && _v191BuyerStage.stage !== 'neutral') {
+                            console.log(`[V19.1-BUYER-STAGE-AUTHORITY] ✅ Buyer Stage: ${_v191BuyerStage.stage} (journey=${_v191BuyerStage.journeyStage}) source=${_v191BuyerStage.source} conf=${_v191BuyerStage.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                        }
+                    } catch (_v191Err) {
+                        console.warn('[V19.1-BUYER-STAGE-AUTHORITY] ⚠️ Erro (sem impacto):', _v191Err.message);
+                    }
+                }
+
                 // State Update — memória conversacional
                 if (_v11ConversationState && identityKey) {
                     _v11ConversationState.updateState(identityKey, _v11Intent, message);
@@ -10419,6 +10449,23 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             }
         } catch (_v18Err) {
             console.warn('[V18-GUARD@chat-inteligente] Erro (sem impacto):', _v18Err.message);
+        }
+
+        // 🎯 [V19.1] BUYER STAGE AUTHORITY (chat-inteligente) — determinação única do estágio do comprador
+        if (_buyerStageAuthority) {
+            try {
+                const _v191BuyerStageInt = _buyerStageAuthority.resolveBuyerStage({
+                    userMessage: message,
+                    conversationId: conversationId || null,
+                    apiKey: apiKey || null,
+                    featureFlags
+                });
+                if (_v191BuyerStageInt && _v191BuyerStageInt.stage && _v191BuyerStageInt.stage !== 'neutral') {
+                    console.log(`[V19.1-BUYER-STAGE-INTELIGENTE] ✅ Buyer Stage: ${_v191BuyerStageInt.stage} (journey=${_v191BuyerStageInt.journeyStage}) source=${_v191BuyerStageInt.source} conf=${_v191BuyerStageInt.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                }
+            } catch (_v191IntErr) {
+                console.warn('[V19.1-BUYER-STAGE-INTELIGENTE] ⚠️ Erro (sem impacto):', _v191IntErr.message);
+            }
         }
 
         // ================================================================
