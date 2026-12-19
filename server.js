@@ -682,6 +682,17 @@ try {
     console.log('🛡️ [V18] Extraction Guard não disponível (não crítico):', e.message);
 }
 
+// 🔒 V18.7 — Extraction Authority (autoridade única de pageData)
+// Consolida Crawler, Deep Context, V11, V18 Extraction Guard e Fallback
+// em um único módulo (Contrato 006 - Matriz de Autoridade, prioritário ★★★★☆).
+let _extractionAuthority = null;
+try {
+    _extractionAuthority = require('./lib/extraction-authority');
+    console.log('✅ [V18.7] Extraction Authority carregado (autoridade única de pageData)');
+} catch (e) {
+    console.log('⚠️ [V18.7] Extraction Authority não disponível (não crítico):', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V19 — DETERMINISTIC DECISION ENGINE (AUTORIDADE ÚNICA)
 // Valores: false | 'shadow' | true
@@ -9481,6 +9492,24 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
 
         // 🛡️ V18 — EXTRACTION GUARD (chat-universal)
         try {
+            if (_extractionAuthority && processedPageData) {
+                try {
+                    const _v187ExtractionResult = _extractionAuthority.resolveExtraction({
+                        pageData: processedPageData,
+                        url: url || processedPageData.url || null,
+                        apiKey: apiKey || null,
+                        enableFallback: _v18FallbackEnabled,
+                        featureFlags
+                    });
+                    if (_v187ExtractionResult && _v187ExtractionResult.pageData) {
+                        processedPageData = _v187ExtractionResult.pageData;
+                        console.log(`[V18.7-EXTRACTION-AUTHORITY] ✅ pageData consolidado: status=${_v187ExtractionResult.extractionMeta?.status} conf=${_v187ExtractionResult.confidence} checkout=${!!processedPageData.checkoutLink} whatsapp=${!!processedPageData.whatsappLink} | tenant=${apiKey?.substring(0, 8)}...`);
+                    }
+                } catch (_v187Err) {
+                    console.warn('[V18.7-EXTRACTION-AUTHORITY] ⚠️ Erro (mantendo pageData original):', _v187Err.message);
+                }
+            }
+
             if (_v18GuardEnabled && _v18Guard && _v18Guard.guardPageData && processedPageData) {
                 processedPageData = _v18Guard.guardPageData(processedPageData, {
                     enableFallback: _v18FallbackEnabled,
@@ -10364,6 +10393,24 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
         // 🛡️ V18 — EXTRACTION GUARD (chat-inteligente)
         try {
+            if (_extractionAuthority && processedPageData) {
+                try {
+                    const _v187ExtractionResult = _extractionAuthority.resolveExtraction({
+                        pageData: processedPageData,
+                        url: url || processedPageData.url || null,
+                        apiKey: apiKey || null,
+                        enableFallback: _v18FallbackEnabled,
+                        featureFlags
+                    });
+                    if (_v187ExtractionResult && _v187ExtractionResult.pageData) {
+                        processedPageData = _v187ExtractionResult.pageData;
+                        console.log(`[V18.7-EXTRACTION-AUTHORITY] ✅ pageData consolidado: status=${_v187ExtractionResult.extractionMeta?.status} conf=${_v187ExtractionResult.confidence} checkout=${!!processedPageData.checkoutLink} whatsapp=${!!processedPageData.whatsappLink} | tenant=${apiKey?.substring(0, 8)}...`);
+                    }
+                } catch (_v187Err) {
+                    console.warn('[V18.7-EXTRACTION-AUTHORITY] ⚠️ Erro (mantendo pageData original):', _v187Err.message);
+                }
+            }
+
             if (_v18GuardEnabled && _v18Guard && _v18Guard.guardPageData && processedPageData) {
                 processedPageData = _v18Guard.guardPageData(processedPageData, {
                     enableFallback: _v18FallbackEnabled,
