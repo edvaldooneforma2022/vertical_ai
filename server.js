@@ -373,6 +373,13 @@ try {
 } catch (e) {
     console.log('⚠️ [V9.12] Knowledge Authority não disponível (não crítico):', e.message);
 }
+let _strategyAuthority = null;
+try {
+    _strategyAuthority = require('./lib/strategy-authority');
+    console.log('✅ [V9.13] Strategy Authority carregado (autoridade única de estratégia conversacional)');
+} catch (e) {
+    console.log('⚠️ [V9.13] Strategy Authority não disponível (não crítico):', e.message);
+}
 try {
     const _ccd = require('./lib/checkout-click-discovery');
     _v112ClickDiscovery = _ccd.discoverCheckoutByClick;
@@ -9784,6 +9791,25 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
                         }
                     } catch (_v191Err) {
                         console.warn('[V19.1-BUYER-STAGE-AUTHORITY] ⚠️ Erro (sem impacto):', _v191Err.message);
+                    }
+                }
+
+                // 🎨 [V9.13] STRATEGY AUTHORITY — estratégia conversacional (tom/estilo/abordagem/sellMode)
+                // Provider de parâmetros determinísticos (não altera a resposta).
+                if (_strategyAuthority) {
+                    try {
+                        const _v913Strategy = _strategyAuthority.resolveStrategy({
+                            message: message,
+                            dcIntent: _v11Intent,
+                            v13Result: null,
+                            buyerStage: (_v191BuyerStage && _v191BuyerStage.stage) || null,
+                            featureFlagEnabled: !!(featureFlags && featureFlags.FEATURE_STRATEGY_AUTHORITY)
+                        });
+                        if (_v913Strategy && _v913Strategy.reason === 'ok') {
+                            console.log(`[V9.13-STRATEGY-AUTHORITY] ✅ Strategy: personality=${_v913Strategy.personality} tone=${_v913Strategy.tone} style=${_v913Strategy.communicationStyle} approach=${_v913Strategy.approach} sellMode=${_v913Strategy.sellMode} journey=${_v913Strategy.journey} | tenant=${apiKey?.substring(0, 8)}...`);
+                        }
+                    } catch (_v913Err) {
+                        console.warn('[V9.13-STRATEGY-AUTHORITY] ⚠️ Erro (sem impacto):', _v913Err.message);
                     }
                 }
 
