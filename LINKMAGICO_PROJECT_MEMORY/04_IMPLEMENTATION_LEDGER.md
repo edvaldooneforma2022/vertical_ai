@@ -1,9 +1,9 @@
 # 04 — REGISTRO DE IMPLEMENTAÇÕES
 
 **Projeto:** LinkMágico  
-**Período coberto:** 11/10/2026 — 25/11/2026  
-**Fonte:** Git log de `vertical_ai` (36 commits) e `site_repo` (24 commits)  
-**Atualizado em:** 28/11/2026
+**Período coberto:** 11/10/2026 — 19/12/2026  
+**Fonte:** Git log de `vertical_ai` (45 commits) e `site_repo` (24 commits)  
+**Atualizado em:** 19/12/2026
 
 ---
 
@@ -120,7 +120,21 @@
 | IMP-035f | `996b19e` | 16/11 | Placeholder WhatsApp → Telefone | 2 | Deploy presumido |
 | IMP-035g | `fd4047a` | 16/11 | Instagram @linkmagicoai + privacy canais | 2 | Deploy presumido |
 
----
+### Módulo: Fase 3 — Consolidação das Autoridades (Contrato 004/006/008)
+
+| ID | Commit | Data | Descrição | Arquivos | Status |
+|---|---|---|---|---|---|
+| IMP-037 | `6141894` | 19/12 | Fase 3 — Checkout Authority (autoridade única de checkout) | `lib/checkout-authority.js` + testes (76) | Commitado + push |
+| IMP-038 | `4160d78` | 19/12 | Fase 3 — CTA Authority (autoridade única de CTA) | `lib/cta-authority.js` + testes (38) | Commitado + push |
+| IMP-039 | `75b15eb` | 19/12 | Fase 3 — Link Authority (resolução de links) | `lib/link-authority.js` + testes (50) | Commitado + push |
+| IMP-040 | `facade6` | 19/12 | Fase 3 — Conversational Intent Authority (intenção) | `lib/conversational-intent-authority.js` + testes (85) | Commitado + push |
+| IMP-041 | `da0dad5` | 19/12 | Fase 3.1 — Extraction Authority (pageData, V18) | `lib/extraction-authority.js` + testes (49) | Commitado + push |
+| IMP-042 | `50895f9` | 19/12 | Fase 3.2 — Buyer Stage Authority (V19) | `lib/buyer-stage-authority.js` + testes (53) | Commitado + push |
+| IMP-043 | `e6d97fd` | 19/12 | Fase 3.3 — Lead Capture Authority | `lib/lead-capture-authority.js` + testes (23) | Commitado + push |
+| IMP-044 | `15b21bc` | 19/12 | Fase 3.4 — Knowledge Authority (contexto de conhecimento) | `lib/knowledge-authority.js` + testes (15) | Commitado + push |
+| IMP-045 | `07fd689` | 19/12 | Fase 3.5 — Strategy Authority (Estratégia Conversacional, V17) | `lib/strategy-authority.js` + testes (17) | Commitado + push |
+
+> Fase 3 consolida as autoridades ★★★★★/★★★★☆ da Matriz de Autoridade (03_MATRIZ_DE_AUTORIDADE.md): Intenção, Estratégia, CTA, Checkout, Links, Extração, Conhecimento, Buyer Stage e Lead Capture. Total: 9 autoridades, 366 testes, 0 regressões nas suítes relevantes (Jest: 32/34 suítes; 2 falhas pré-existentes — `meta-cloud-api`, `etapa3-scheduling-persistence`).
 
 ## PARTE 2 — SITE INSTITUCIONAL (`site_repo`)
 
@@ -157,11 +171,12 @@
 
 | Métrica | vertical_ai | site_repo | Total |
 |---|---|---|---|
-| Commits no período | 36 | 24 | 60 |
-| Implementações registradas | 36 | 24 | 60 |
+| Commits no período | 45 | 24 | 69 |
+| Implementações registradas | 45 | 24 | 69 |
 | Deployados confirmados | ~12 (push 11/11) | ~4 (Nov 21–24) | ~16 |
 | Deploy presumido | ~23 | ~20 | ~43 |
-| HEAD atual (não deployado) | 1 (`70c1b95`) | 1 (`8f95d69`) | 2 |
+| Commitado + push (Fase 3, 19/12) | 9 | — | 9 |
+| HEAD atual (não deployado) | 0 | 1 (`8f95d69`) | 1 |
 
 > [!NOTE]
 > "Deploy presumido" significa que o commit foi feito em `main` e, pelo fluxo Render (auto-deploy), é razoável assumir que foi deployado. Não há acesso ao Dashboard do Render para confirmação.
