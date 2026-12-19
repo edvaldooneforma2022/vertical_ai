@@ -704,6 +704,18 @@ try {
     console.log('⚠️ [V19.1] Buyer Stage Authority não disponível (não crítico):', e.message);
 }
 
+// 🔒 V19.2 — Lead Capture Authority (autoridade única de Captura de Leads)
+// Consolida Lead Capture Score (evaluateCapture), Lead Capture Engine
+// (persistência no CRM) e Feature Chat First em um único módulo
+// (Contrato 004 - Matriz de Autoridade, prioritário ★★★★☆).
+let _leadCaptureAuthority = null;
+try {
+    _leadCaptureAuthority = require('./lib/lead-capture-authority');
+    console.log('✅ [V19.2] Lead Capture Authority carregado (autoridade única de captura de leads)');
+} catch (e) {
+    console.log('⚠️ [V19.2] Lead Capture Authority não disponível (não crítico):', e.message);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 🧠 V19 — DETERMINISTIC DECISION ENGINE (AUTORIDADE ÚNICA)
 // Valores: false | 'shadow' | true
@@ -11840,24 +11852,38 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         console.log(`🔍 ════════════════════════════════════════════════════\n`);
 
         // 🎯 CHAT FIRST — Avaliar se deve disparar captura inline (OBSERVER ONLY — não altera resposta/intent/CTA)
+        // Autoridade única: Lead Capture Authority (V19.2) quando disponível; senão, score legado.
         let _leadCaptureResult = { shouldCapture: false };
         try {
-            if (_chatFirstEnabled && _leadCaptureScore && conversationId && !req.body.leadId) {
-                _leadCaptureResult = _leadCaptureScore.evaluateCapture({
-                    conversationId: conversationId,
-                    message: message,
-                    dcIntent: inteligencias?.intencao_compra ? 'buy' : (inteligencias?.objecao ? 'objection' : (inteligencias?.curioso ? 'interest' : 'info')),
-                    inteligencias: inteligencias,
-                    ctaCandidate: !!_intCta,
-                    checkoutCandidate: !!(processedPageData?.checkoutLink && inteligencias?.intencao_compra)
-                });
-                console.log(`🎯 [CHAT-FIRST-DEBUG] conv=${conversationId?.substring(0,12)} score=${_leadCaptureResult.score} shouldCapture=${_leadCaptureResult.shouldCapture} signals=[${(_leadCaptureResult.newSignals||[]).join(',')}] msg="${message?.substring(0,40)}"`);
+            if (_chatFirstEnabled && conversationId && !req.body.leadId) {
+                if (_leadCaptureAuthority) {
+                    _leadCaptureResult = _leadCaptureAuthority.resolveLeadCapture({
+                        conversationId: conversationId,
+                        message: message,
+                        dcIntent: inteligencias?.intencao_compra ? 'buy' : (inteligencias?.objecao ? 'objection' : (inteligencias?.curioso ? 'interest' : 'info')),
+                        v13Result: null,
+                        ctaCandidate: !!_intCta,
+                        checkoutCandidate: !!(processedPageData?.checkoutLink && inteligencias?.intencao_compra),
+                        inteligencias: inteligencias,
+                        featureFlagEnabled: !!(featureFlags && featureFlags.FEATURE_LEAD_CAPTURE_AUTHORITY)
+                    });
+                } else if (_leadCaptureScore) {
+                    _leadCaptureResult = _leadCaptureScore.evaluateCapture({
+                        conversationId: conversationId,
+                        message: message,
+                        dcIntent: inteligencias?.intencao_compra ? 'buy' : (inteligencias?.objecao ? 'objection' : (inteligencias?.curioso ? 'interest' : 'info')),
+                        inteligencias: inteligencias,
+                        ctaCandidate: !!_intCta,
+                        checkoutCandidate: !!(processedPageData?.checkoutLink && inteligencias?.intencao_compra)
+                    });
+                }
+                console.log(`🎯 [CHAT-FIRST-DEBUG] conv=${conversationId?.substring(0,12)} score=${_leadCaptureResult.score} shouldCapture=${_leadCaptureResult.shouldCapture} signals=[${(_leadCaptureResult.newSignals||[]).join(',')}] msg="${message?.substring(0,40)}" reason=${_leadCaptureResult.reason || 'legacy'}`);
                 if (_leadCaptureResult.shouldCapture) {
                     console.log(`🎯 [CHAT-FIRST-DEBUG] ✅ CAPTURA DISPARADA! captureMessage="${_leadCaptureResult.captureMessage}" context=${_leadCaptureResult.captureContext}`);
                 }
             }
         } catch (_lcErr) {
-            console.warn('[CHAT-FIRST] Lead Capture Score erro (não crítico):', _lcErr.message);
+            console.warn('[CHAT-FIRST] Lead Capture Authority erro (não crítico):', _lcErr.message);
         }
 
         // ================================================================
