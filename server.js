@@ -224,6 +224,7 @@ const { ShortUrlGenerator } = require('./short-url-generator');
 const { getApiKeyManager } = require('./api-key-manager');
 const assistantConfigHandler = require('./lib/assistant-config-handler');
 const { resolvePublicAssistantMiddleware } = assistantConfigHandler;
+const { simulateConversation } = require('./lib/simulator-engine');
 const {
     redactSecretsFromUrl,
     maskApiKey,
@@ -14246,6 +14247,54 @@ try {
     });
 
     /**
+     * 🎮 Simular conversa com o assistente (Simulador)
+     * POST /api/simulate
+     *
+     * Simula uma mensagem de conversa com o assistente aplicando as
+     * autoridades consolidadas (Estratégia, Intenção, Buyer Stage,
+     * Extração/Conhecimento) sobre o pipeline real (generateAIResponse).
+     * Não expõe a apiKey do tenant.
+     *
+     * Body: { shortId, message, conversationId? }
+     */
+    app.post('/api/simulate', async (req, res) => {
+        try {
+            const { shortId, message, conversationId } = req.body || {};
+            const result = await simulateConversation({
+                shortId,
+                message,
+                conversationId,
+                deps: {
+                    CacheManager,
+                    getCacheClient,
+                    DatabaseHelpers,
+                    ShortUrlGenerator,
+                    validateApiKey,
+                    schedulingManager
+                }
+            });
+            if (!result.ok) {
+                return res.status(result.status || 400).json({
+                    success: false,
+                    error: result.error,
+                    code: result.code
+                });
+            }
+            return res.json({
+                success: true,
+                response: result.response,
+                strategy: result.strategy,
+                pageData: result.pageData,
+                context: result.context,
+                shortId: result.shortId
+            });
+        } catch (error) {
+            logger.error('❌ Erro no simulador:', error);
+            return res.status(500).json({ success: false, error: 'Erro ao simular conversa.' });
+        }
+    });
+
+    /**
      * 📝 Criar Short URL
      * POST /api/create-short-url
      *
@@ -14853,7 +14902,8 @@ try {
 </html>`);
     });
 
-    app.listen(PORT, '0.0.0.0', () => {
+    if (require.main === module) {
+        app.listen(PORT, '0.0.0.0', () => {
         logger.info('Server running on port ' + PORT);
 
         console.log(`🌐 Servidor rodando em http://0.0.0.0:${PORT}`);
@@ -15011,6 +15061,7 @@ try {
             }
         }, 5000); // Aguarda 5s após startup para garantir que tudo está pronto
     });
+    }
 
 })().catch(err => {
     // R3.1: Captura rejeições que escapem dos try/catch internos da IIFE
@@ -15024,4 +15075,4 @@ try {
     process.exit(1);
 });
 
-module.exports = { getLeadSystem, reloadTenantAppointmentsCache };
+module.exports = { getLeadSystem, reloadTenantAppointmentsCache, generateAIResponse };
