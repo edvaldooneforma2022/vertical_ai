@@ -223,6 +223,7 @@ const { structuredLeadsManager } = require('./structured-leads');
 const { ShortUrlGenerator } = require('./short-url-generator');
 const { getApiKeyManager } = require('./api-key-manager');
 const assistantConfigHandler = require('./lib/assistant-config-handler');
+const { resolvePublicAssistantMiddleware } = assistantConfigHandler;
 const {
     redactSecretsFromUrl,
     maskApiKey,
@@ -9376,17 +9377,18 @@ app.get("/api/appointments/:leadId", async (req, res) => {
 
 // ===== ENDPOINT CHAT COM CAPTURA DE LEAD =====
 
-app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (req, res) => {
+app.post("/api/chat-universal", resolvePublicAssistantMiddleware, ...[billingMiddleware].filter(Boolean), async (req, res) => {
     // [FASE 2C.2B-1] Defesa em profundidade — tenant UUID obrigatório
     const tenantId = req.cliente?.id;
     if (!tenantId) {
         return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
+    const effectiveTenantId = req.cliente?.id;
     const apiKey = req._publicAssistantContext?._internalApiKey
         || req.cliente?.apiKey
         || req.session?.validatedApiKey
         || req.body.apiKey;
-    const leadSystem = getLeadSystem(apiKey, tenantId);
+    const leadSystem = getLeadSystem(apiKey, effectiveTenantId);
     analytics.chatRequests++;
     try {
         const body = req.body || {};
@@ -9403,7 +9405,7 @@ app.post("/api/chat-universal", ...[billingMiddleware].filter(Boolean), async (r
         const conversationId = reqConvId || (leadId ? 'lead_' + leadId : 'session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8));
 
         // [FASE 2C.2B-3] Construir identidade canônica UMA ÚNICA VEZ na fronteira autenticada
-        const identityKey = resolveIdentityKey(tenantId, leadId, conversationId);
+        const identityKey = resolveIdentityKey(effectiveTenantId, leadId, conversationId);
 
         // [SALESMODE-FLOW-PATCH] Extrair salesMode e salesPreset do req.body de forma isolada
         let _reqSalesMode   = 'auto';

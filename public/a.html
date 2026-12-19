@@ -223,7 +223,6 @@
         let robotName = 'Assistente IA';
         let salesUrl = '';
         let customInstructions = '';
-        let apiKey = '';
         let conversationId = 'chat_' + Date.now();
 
         // Carregar configuração do assistente
@@ -241,7 +240,8 @@
                 robotName = data.config.robotName || 'Assistente IA';
                 salesUrl = data.config.salesUrl || '';
                 customInstructions = data.config.instructions || '';
-                apiKey = data.config.apiKey || '';
+                // NÃO ler apiKey da configuração pública (credencial nunca é exposta).
+                // O chat usa o shortId (já disponível na URL) para resolver o contexto no backend.
 
                 // Aplicar cor primária se definida
                 if (data.config.primaryColor) {
@@ -312,8 +312,7 @@
                 const response = await fetch('/api/extract', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'X-API-Key': apiKey
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({
                         url: url,
@@ -395,14 +394,14 @@
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-API-Key': apiKey
+                        'X-API-Key': ''
                     },
                     body: JSON.stringify({
                         message: message,
+                        shortId: shortId,
                         pageData: pageData,
                         robotName: robotName,
-                        conversationId: conversationId,
-                        apiKey: apiKey
+                        conversationId: conversationId
                     })
                 });
 

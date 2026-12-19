@@ -40,8 +40,16 @@ test('buildAssistantConfig mapeia campos do contexto', () => {
     assert.strictEqual(cfg.robotName, 'Meu Bot');
     assert.strictEqual(cfg.salesUrl, 'https://loja.com');
     assert.strictEqual(cfg.instructions, 'oi');
-    assert.strictEqual(cfg.apiKey, 'sk_xyz');
+    // NUNCA expor a apiKey interna, mesmo que presente no contexto
+    assert.strictEqual(cfg.apiKey, null);
     assert.strictEqual(cfg.primaryColor, '#3b82f6');
+});
+
+test('buildAssistantConfig não expõe apiKey interna (segurança)', () => {
+    const cfg = buildAssistantConfig({ robotName: 'Bot', _internalApiKey: 'sk_secret_12345' }, null);
+    assert.strictEqual(cfg.apiKey, null);
+    assert.strictEqual(JSON.stringify(cfg).includes('sk_secret_12345'), false);
+    assert.strictEqual(JSON.stringify(cfg).includes('_internalApiKey'), false);
 });
 
 test('buildAssistantConfig aplica defaults', () => {
