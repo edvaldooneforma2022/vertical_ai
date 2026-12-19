@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
 <title>LinkMágico — Painel de Controle</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -297,6 +298,9 @@
       </div>
     </div>
     <div class="lm-header-right">
+      <button class="lm-btn lm-ghost lm-sm lm-logout-btn" id="lm-btnLogout" title="Sair">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+      </button>
       <div class="lm-user-chip" id="lm-userChip">
         <div class="lm-user-avatar" id="lm-userAvatar">U</div>
         <div>
@@ -327,25 +331,25 @@
         <div class="lm-label">Assistentes</div>
         <div class="lm-value" id="lm-statAssistants">-</div>
         <div class="lm-delta lm-up" id="lm-statAssistantsDelta">0 hoje</div>
-        <div class="lm-icon lm-primary">&#x1F916;</div>
+        <div class="lm-icon lm-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18h.01"></path><path d="M12 8a4 4 0 0 0-4 4v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6a4 4 0 0 0-4-4"></path></svg></div>
       </div>
       <div class="lm-stat-card">
         <div class="lm-label">Leads capturados</div>
         <div class="lm-value" id="lm-statLeads">-</div>
         <div class="lm-delta lm-up" id="lm-statLeadsDelta">total</div>
-        <div class="lm-icon lm-success">&#x1F4C8;</div>
+        <div class="lm-icon lm-success"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 7l-8.5 8.5-5-5L2 17"></path><path d="M16 7h6v6"></path></svg></div>
       </div>
       <div class="lm-stat-card">
         <div class="lm-label">Conversas</div>
         <div class="lm-value" id="lm-statConversations">-</div>
         <div class="lm-delta lm-up" id="lm-statConversationsDelta">—</div>
-        <div class="lm-icon lm-info">&#x1F4AC;</div>
+        <div class="lm-icon lm-info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></div>
       </div>
       <div class="lm-stat-card">
         <div class="lm-label">Taxa de conversão</div>
         <div class="lm-value" id="lm-statConversion">-</div>
         <div class="lm-delta lm-up" id="lm-statConversionDelta">—</div>
-        <div class="lm-icon lm-warning">&#x1F3AF;</div>
+        <div class="lm-icon lm-warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="4"></circle></svg></div>
       </div>
     </div>
 
@@ -490,15 +494,40 @@
     document.querySelector('.lm-sidebar').classList.toggle('lm-open');
   });
 
-  /* ---------- API client (usa x-api-key; mesmo header das outras páginas privadas) ---------- */
+  document.getElementById('lm-btnLogout').addEventListener('click', lmLogout);
+
+  /* ---------- API client (usa x-api-key OU cookie de sessão, como index_app.html) ---------- */
   async function lmApi(path, method = 'GET', body) {
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers['x-api-key'] = apiKey;
-    const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(path, { method, headers, credentials: 'include', body: body ? JSON.stringify(body) : undefined });
     let data;
     try { data = await res.json(); } catch { data = {}; }
     if (!res.ok) throw new Error(data.error || 'Erro ' + res.status);
     return data;
+  }
+
+  /* ---------- Bootstrap de sessão: recupera apiKey do cookie (BUG-DASH-003 equivalente) ---------- */
+  async function lmBootstrapSession() {
+    try {
+      const res = await fetch('/api/session/me', { credentials: 'include', redirect: 'manual' });
+      if (!res.ok || res.status >= 400) {
+        return false; // sem sessão (401/403 ou redirect para login)
+      }
+      const data = await res.json();
+      if (data.success && data.apiKey) {
+        apiKey = data.apiKey;
+        localStorage.setItem('lm_api_key', apiKey);
+        const tenant = data.clientData && data.clientData.name;
+        if (tenant) document.getElementById('lm-userName').textContent = tenant;
+        if (data.plan) document.getElementById('lm-sidebar-plan').textContent = 'Plano ' + data.plan;
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('Sessão não recuperada:', err.message);
+      return false;
+    }
   }
 
   function lmToast(msg, kind = 'default') {
@@ -719,11 +748,35 @@
     if (currentView === 'billing') lmLoadBilling();
   };
 
+  /* ---------- Logout ---------- */
+  async function lmLogout() {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch (_) { /* ignora erro de rede: limpar local mesmo assim */ }
+    try {
+      localStorage.removeItem('lm_api_key');
+      localStorage.removeItem('linkmagico_api_key');
+    } catch (_) {}
+    window.location.href = '/';
+  }
+
   /* ---------- Init ---------- */
-  document.getElementById('lm-userName').textContent = 'Usuário';
-  document.getElementById('lm-userTenant').textContent = apiKey ? (apiKey.length > 8 ? apiKey.substring(0,6) + '***' : apiKey) : 'Não autenticado';
-  lmSetActiveNav('dashboard');
-  lmLoadStats();
+  (async function lmInit() {
+    const authed = await lmBootstrapSession();
+    if (!authed) {
+      document.getElementById('lm-userTenant').textContent = 'Sessão inválida';
+      document.getElementById('lm-userName').textContent = 'Sessão expirada';
+      document.getElementById('lm-dashboardBody').innerHTML =
+        '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login para acessar o painel.</p><div style="margin-top:16px;"><a class="lm-btn lm-primary" href="/">Ir para o login</a></div></div>';
+      document.getElementById('lm-sidebar-plan').textContent = 'Sem sessão';
+      document.getElementById('lm-sidebar-plan-sub').textContent = 'Autentique-se';
+      return;
+    }
+    document.getElementById('lm-userName').textContent = 'Usuário';
+    document.getElementById('lm-userTenant').textContent = apiKey ? (apiKey.length > 8 ? apiKey.substring(0,6) + '***' : apiKey) : 'Tenant';
+    lmSetActiveNav('dashboard');
+    lmLoadStats();
+  })();
 </script>
 </body>
 </html>

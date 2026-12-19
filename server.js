@@ -4599,7 +4599,7 @@ app.get("/", (req, res) => {
     const isAuthenticated = !!(req.session && req.session.tenantId);
     logger.info(`[GET /] Session Authenticated: ${isAuthenticated}`);
     if (isAuthenticated) {
-        return res.redirect("/app");
+        return res.redirect("/dashboard.html");
     }
     res.sendFile(path.join(__dirname, "public", "api_key_validation.html"));
 });
