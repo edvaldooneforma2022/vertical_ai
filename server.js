@@ -366,6 +366,13 @@ try {
 } catch (e) {
     console.log('⚠️ [V11.2] Knowledge Builder não disponível (não crítico):', e.message);
 }
+let _knowledgeAuthority = null;
+try {
+    _knowledgeAuthority = require('./lib/knowledge-authority');
+    console.log('✅ [V9.12] Knowledge Authority carregado (autoridade única de conhecimento)');
+} catch (e) {
+    console.log('⚠️ [V9.12] Knowledge Authority não disponível (não crítico):', e.message);
+}
 try {
     const _ccd = require('./lib/checkout-click-discovery');
     _v112ClickDiscovery = _ccd.discoverCheckoutByClick;
@@ -7422,8 +7429,26 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                             ..._v112ExtractContent(p.html)
                         }));
 
-                        // ─── PASSO 3: Construir base de conhecimento (RAG) ───
-                        const _v112RawKnowledge = _v112BuildKnowledge(_v112Extracted);
+                        // ─── PASSO 3: Construir base de conhecimento (RAG) — autoridade única V9.12 ───
+                        let _v112RawKnowledge = null;
+                        try {
+                            if (_knowledgeAuthority) {
+                                const _kRes = _knowledgeAuthority.resolveKnowledgeContext({
+                                    pageData: processedPageData || null,
+                                    extractedPages: _v112Extracted || null,
+                                    featureFlagEnabled: !!(featureFlags && featureFlags.FEATURE_KNOWLEDGE_AUTHORITY)
+                                });
+                                _v112RawKnowledge = _kRes.knowledge || null;
+                                if (_kRes.reason && _kRes.reason !== 'ok') {
+                                    console.log(`[V9.12-KNOWLEDGE] contexto não injetado: ${_kRes.reason} (chars=${_kRes.chars})`);
+                                }
+                            } else if (_v112BuildKnowledge) {
+                                _v112RawKnowledge = _v112BuildKnowledge(_v112Extracted);
+                            }
+                        } catch (_kAuthErr) {
+                            console.warn('[V9.12-KNOWLEDGE] autoridade erro (fallback legado):', _kAuthErr.message);
+                            try { _v112RawKnowledge = _v112BuildKnowledge ? _v112BuildKnowledge(_v112Extracted) : null; } catch (_e2) { _v112RawKnowledge = null; }
+                        }
                         if (_v112RawKnowledge && _v112FormatKnowledgeContext) {
                             _v112KnowledgeContext = _v112FormatKnowledgeContext(_v112RawKnowledge);
                         }
