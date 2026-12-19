@@ -222,6 +222,7 @@ const { createPublicWhitelabelHandler } = require('./lib/whitelabel-public');
 const { structuredLeadsManager } = require('./structured-leads');
 const { ShortUrlGenerator } = require('./short-url-generator');
 const { getApiKeyManager } = require('./api-key-manager');
+const assistantConfigHandler = require('./lib/assistant-config-handler');
 const {
     redactSecretsFromUrl,
     maskApiKey,
@@ -14220,6 +14221,25 @@ try {
         } catch (error) {
             logger.error('❌ Erro no redirect de short URL:', error);
             res.status(500).send('Erro ao processar link');
+        }
+    });
+
+    app.get('/api/assistant-config/:shortId', async (req, res) => {
+        try {
+            const { shortId } = req.params;
+            const result = await assistantConfigHandler.getAssistantConfig(shortId, {
+                CacheManager,
+                getCacheClient,
+                DatabaseHelpers,
+                ShortUrlGenerator,
+                validateApiKey,
+                schedulingManager,
+                whitelabelManager
+            });
+            return res.status(result.status).json(result.body);
+        } catch (error) {
+            logger.error('❌ Erro na config do assistente:', error);
+            return res.status(500).json({ success: false, error: 'Erro ao carregar configuração.' });
         }
     });
 
