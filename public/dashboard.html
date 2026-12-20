@@ -33,11 +33,13 @@
     --warning-soft: #fdf3e3;
     --danger: #ff3b30;
     --danger-soft: #fdecec;
-    --radius: 14px;
-    --radius-sm: 10px;
-    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.04);
-    --shadow-md: 0 4px 12px 0 rgb(0 0 0 / 0.07), 0 1px 3px -1px rgb(0 0 0 / 0.04);
-    --transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    --radius: 16px;
+    --radius-sm: 12px;
+    --radius-pill: 999px;
+    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.06);
+    --shadow-md: 0 4px 12px 0 rgb(0 0 0 / 0.09), 0 1px 3px -1px rgb(0 0 0 / 0.05);
+    --shadow-lg: 0 8px 24px 0 rgb(0 0 0 / 0.10);
+    --transition: 300ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { font-size: 16px; }
@@ -51,16 +53,17 @@
   }
   a { color: inherit; text-decoration: none; }
   button { font: inherit; color: inherit; background: transparent; border: none; cursor: pointer; }
-  input, select, textarea { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 9px 12px; outline: none; }
+  input, select, textarea { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 14px; outline: none; }
   input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(0 113 227 / 0.1); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
   /* ---------- Shell (layout base) ---------- */
   .lm-shell {
     display: grid;
-    grid-template-columns: 260px 1fr;
-    grid-template-rows: 56px 1fr;
+    grid-template-columns: 270px 1fr;
+    grid-template-rows: 60px 1fr;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
   }
   @media (max-width: 900px) { .lm-shell { grid-template-columns: 1fr; } .lm-header, .lm-main { grid-column: 1 / 2; } }
@@ -73,38 +76,38 @@
     display: flex;
     flex-direction: column;
     z-index: 40;
-    border-right: 1px solid var(--line);
+    border-right: 1px solid var(--line-soft);
   }
-  .lm-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 45; opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 200ms ease; }
+  .lm-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 45; opacity: 0; visibility: hidden; transition: opacity 300ms ease, visibility 300ms ease; }
   .lm-backdrop.lm-show { opacity: 1; visibility: visible; }
   @media (min-width: 901px) { .lm-backdrop { display: none !important; } }
-  .lm-sidebar { transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 220ms ease; }
+  .lm-sidebar { transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 300ms ease; }
   @media (max-width: 900px) {
     .lm-sidebar {
-      position: fixed; top: 0; left: 0; bottom: 0; width: min(288px, 88vw);
+      position: fixed; top: 0; left: 0; bottom: 0; width: min(300px, 90vw);
       height: 100vh; height: 100dvh; transform: translateX(-100%);
-      box-shadow: var(--shadow-md); z-index: 60;
+      box-shadow: var(--shadow-lg); z-index: 60;
     }
     .lm-sidebar.lm-open { transform: translateX(0); }
     .lm-sidebar-inner { padding: 16px; }
-    .lm-nav-item { padding: 11px 14px; font-size: 15px; min-height: 46px; }
-    .lm-brand { padding-bottom: 18px; }
-    .lm-sidebar-footer { padding: 18px 12px; }
-    .lm-menu-toggle { width: 44px; height: 44px; }
-    .lm-user-chip { padding: 7px 12px; }
-    .lm-sidebar-logout { display: flex; margin-top: 14px; }
+    .lm-nav-item { padding: 12px 16px; font-size: 15px; min-height: 50px; }
+    .lm-brand { padding-bottom: 24px; }
+    .lm-sidebar-footer { padding: 24px 12px; }
+    .lm-menu-toggle { width: 48px; height: 48px; }
+    .lm-user-chip { padding: 8px 14px; }
+    .lm-sidebar-logout { display: flex; margin-top: 16px; }
   }
-  .lm-sidebar-inner { padding: 26px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
+  .lm-sidebar-inner { padding: 28px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
 
   .lm-header {
     grid-row: 1;
     grid-column: 2 / 3;
     background: var(--bg);
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--line-soft);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 30px;
+    padding: 0 32px;
     z-index: 30;
   }
   @media (max-width: 900px) { .lm-header { padding: 0 16px; } }
@@ -114,79 +117,82 @@
     grid-column: 2 / 3;
     background: var(--surface);
     overflow-y: auto;
-    padding: 32px;
+    padding: 36px;
   }
-  @media (max-width: 900px) { .lm-main { padding: 20px; } }
+  @media (max-width: 900px) { .lm-main { padding: 24px; } }
 
   /* ---------- Brand ---------- */
-  .lm-brand { display: flex; align-items: center; gap: 10px; padding-bottom: 26px; border-bottom: 1px solid var(--line-soft); margin-bottom: 22px; }
-  .lm-brand-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), #0077ed); display: grid; place-items: center; font-weight: 700; font-size: 15px; color: #fff; }
-  .lm-brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.5px; }
+  .lm-brand { display: flex; align-items: center; gap: 12px; padding-bottom: 30px; border-bottom: 1px solid var(--line-soft); margin-bottom: 26px; }
+  .lm-brand-mark { width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), #0077ed); display: grid; place-items: center; font-weight: 700; font-size: 16px; color: #fff; }
+  .lm-brand-name { font-weight: 700; font-size: 19px; letter-spacing: -0.5px; }
   .lm-brand-name .lm-tag { font-weight: 500; font-size: 11px; opacity: 0.5; margin-left: 6px; text-transform: uppercase; letter-spacing: 0.08em; }
 
   /* ---------- Navigation ---------- */
-  .lm-nav { display: flex; flex-direction: column; gap: 3px; margin-bottom: 26px; }
-  .lm-nav-section { font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); padding: 0 10px; margin-top: 18px; margin-bottom: 9px; font-weight: 600; }
-  .lm-nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 13px; border-radius: var(--radius-sm); color: var(--ink-soft); font-size: 14px; font-weight: 500; transition: var(--transition); white-space: nowrap; cursor: pointer; border: 1px solid transparent; }
+  .lm-nav { display: flex; flex-direction: column; gap: 4px; margin-bottom: 30px; }
+  .lm-nav-section { font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; color: var(--muted); padding: 0 12px; margin-top: 22px; margin-bottom: 10px; font-weight: 700; }
+  .lm-nav-item { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: var(--radius-sm); color: var(--ink-soft); font-size: 14.5px; font-weight: 500; transition: var(--transition); white-space: nowrap; cursor: pointer; border: 1px solid transparent; }
   .lm-nav-item:hover { background: var(--surface-hover); color: var(--ink); border-color: transparent; }
-  .lm-nav-item.lm-active { background: var(--accent-soft); color: var(--accent); border-color: rgb(0 113 227 / 0.2); }
-  .lm-nav-item svg { width: 18px; height: 18px; flex-shrink: 0; color: inherit; }
+  .lm-nav-item.lm-active { background: var(--accent-soft); color: var(--accent); border-color: rgb(0 113 227 / 0.15); box-shadow: inset 0 0 0 1px rgb(0 113 227 / 0.2); }
+  .lm-nav-item svg { width: 19px; height: 19px; flex-shrink: 0; color: inherit; }
   .lm-nav-item .lm-label { flex: 1; }
-  .lm-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--line); color: var(--ink-soft); font-size: 10px; font-weight: 600; flex-shrink: 0; }
+  .lm-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--line); color: var(--ink-soft); font-size: 10px; font-weight: 600; flex-shrink: 0; }
 
-  .lm-sidebar-footer { margin-top: auto; padding: 22px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; line-height: 1.5; }
-  .lm-sidebar-footer .lm-plan { font-weight: 600; color: var(--ink); display: block; margin-bottom: 4px; }
+  .lm-sidebar-footer { margin-top: auto; padding: 26px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .lm-sidebar-footer .lm-plan { font-weight: 700; color: var(--ink); display: block; margin-bottom: 4px; }
 
   /* ---------- Header content ---------- */
-  .lm-menu-toggle { display: none; width: 38px; height: 38px; border-radius: var(--radius-sm); background: var(--surface); align-items: center; justify-content: center; color: var(--ink-soft); border: 1px solid var(--line); }
+  .lm-menu-toggle { display: none; width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--surface); align-items: center; justify-content: center; color: var(--ink-soft); border: 1px solid var(--line); }
   @media (max-width: 900px) { .lm-menu-toggle { display: flex; } }
   .lm-menu-toggle svg { width: 20px; height: 20px; }
-  .lm-page-title { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
-  .lm-page-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .lm-page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; }
+  .lm-page-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
 
-  .lm-user-chip { display: flex; align-items: center; gap: 9px; padding: 7px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--ink-soft); transition: var(--transition); }
+  .lm-user-chip { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; color: var(--ink-soft); transition: var(--transition); }
   .lm-user-chip:hover { border-color: var(--accent); background: var(--bg); }
-  .lm-user-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex-shrink: 0; border: 1px solid rgb(0 113 227 / 0.15); }
+  .lm-user-avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 15px; flex-shrink: 0; border: 1px solid rgb(0 113 227 / 0.15); }
 
   /* ---------- Main content ---------- */
-  .lm-main-header { margin-bottom: 28px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .lm-main-title { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
-  .lm-main-desc { color: var(--muted); font-size: 14.5px; margin-top: 5px; }
-  .lm-toolbar { display: flex; align-items: center; gap: 10px; }
+  .lm-main-header { margin-bottom: 32px; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .lm-main-title { font-size: 26px; font-weight: 700; letter-spacing: -0.6px; }
+  .lm-main-desc { color: var(--muted); font-size: 15px; margin-top: 6px; }
+  .lm-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 20px; }
+  .lm-toolbar-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
   /* ---------- Components: Stat card ---------- */
-  .lm-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-bottom: 28px; }
+  .lm-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 32px; }
   @media (max-width: 900px) { .lm-stat-grid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) { .lm-stat-grid { grid-template-columns: 1fr; } }
-  .lm-stat-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); transition: var(--transition); }
+  .lm-stat-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); transition: var(--transition); }
   .lm-stat-card:hover { box-shadow: var(--shadow-md); border-color: rgb(0 113 227 / 0.15); }
-  .lm-stat-card .lm-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-  .lm-stat-card .lm-value { font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.5px; }
-  .lm-stat-card .lm-delta { font-size: 12px; font-weight: 600; margin-top: 3px; }
+  .lm-stat-card .lm-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+  .lm-stat-card .lm-value { font-size: 30px; font-weight: 700; color: var(--ink); letter-spacing: -0.6px; }
+  .lm-stat-card .lm-delta { font-size: 12.5px; font-weight: 600; margin-top: 4px; }
   .lm-stat-card .lm-delta.lm-up { color: var(--success); }
   .lm-stat-card .lm-delta.lm-down { color: var(--danger); }
-  .lm-stat-card .lm-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 18px; margin-top: 6px; align-self: flex-start; }
+  .lm-stat-card .lm-icon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; margin-top: 8px; align-self: flex-start; }
   .lm-icon.lm-primary { background: var(--accent-soft); color: var(--accent); }
   .lm-icon.lm-success { background: var(--success-soft); color: var(--success); }
   .lm-icon.lm-warning { background: var(--warning-soft); color: var(--warning); }
   .lm-icon.lm-info { background: var(--surface); color: var(--muted); }
 
   /* ---------- Components: Section card ---------- */
-  .lm-section-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; box-shadow: var(--shadow); margin-bottom: 24px; }
-  .lm-section-card > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
-  .lm-section-title { font-size: 16px; font-weight: 700; color: var(--ink); letter-spacing: -0.3px; }
-  .lm-section-sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .lm-section-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); margin-bottom: 28px; }
+  .lm-section-card > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .lm-section-title { font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -0.3px; }
+  .lm-section-sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
   .lm-action-group { display: flex; align-items: center; gap: 10px; }
 
   /* ---------- Components: Buttons ---------- */
-  .lm-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: var(--radius-sm); font-size: 13.5px; font-weight: 600; transition: var(--transition); white-space: nowrap; border: 1px solid transparent; }
+  .lm-btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; transition: var(--transition); white-space: nowrap; border: 1px solid transparent; }
   .lm-btn.lm-primary { background: var(--primary); color: #fff; }
   .lm-btn.lm-primary:hover { background: var(--primary-hover); }
   .lm-btn.lm-secondary { background: var(--surface); color: var(--ink-soft); border-color: var(--line); }
   .lm-btn.lm-secondary:hover { background: var(--surface-hover); color: var(--ink); border-color: var(--line); }
   .lm-btn.lm-ghost { color: var(--muted); }
   .lm-btn.lm-ghost:hover { color: var(--ink); background: var(--surface); }
-  .lm-btn.lm-sm { padding: 7px 12px; font-size: 12.5px; }
+  .lm-btn.lm-sm { padding: 8px 14px; font-size: 13px; }
+  .lm-btn.lm-danger { background: var(--danger); color: #fff; }
+  .lm-btn.lm-danger:hover { background: #dc2626; }
   .lm-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
   /* ---------- Components: Table ---------- */
@@ -199,161 +205,204 @@
   .lm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
   /* ---------- Components: Status / badges ---------- */
-  .lm-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .lm-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 600; }
   .lm-status.lm-active { background: var(--success-soft); color: var(--success); }
   .lm-status.lm-inactive { background: var(--danger-soft); color: var(--danger); }
   .lm-status.lm-pending { background: var(--warning-soft); color: var(--warning); }
 
-  .lm-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted); background: #fff; }
+  .lm-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: 11px; color: var(--muted); background: #fff; }
 
   /* ---------- Components: Empty / loading ---------- */
-  .lm-empty { text-align: center; padding: 56px 24px; color: var(--muted); }
-  .lm-empty h3 { font-size: 16px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
-  .lm-loader { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .lm-loader span { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: lm-spin 0.8s linear infinite; }
+  .lm-empty { text-align: center; padding: 72px 32px; color: var(--muted); }
+  .lm-empty h3 { font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 10px; letter-spacing: -0.3px; }
+  .lm-empty p { font-size: 14px; color: var(--ink-soft); margin-bottom: 20px; line-height: 1.6; }
+  .lm-loader { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+  .lm-loader span { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: lm-spin 0.8s linear infinite; }
   @keyframes lm-spin { to { transform: rotate(360deg); } }
 
   /* ---------- Components: Toast ---------- */
-  .lm-toast { position: fixed; bottom: 26px; right: 26px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-md); display: none; z-index: 100; }
-  .lm-toast.lm-show { display: block; animation: lm-toast-in 220ms ease; }
+  .lm-toast { position: fixed; bottom: 28px; right: 28px; padding: 14px 20px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 13.5px; font-weight: 500; box-shadow: var(--shadow-lg); display: none; z-index: 100; }
+  .lm-toast.lm-show { display: block; animation: lm-toast-in 300ms ease; }
   @keyframes lm-toast-in { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
   .lm-toast.lm-success { background: var(--success); }
 
   /* ---------- Components: Modal ---------- */
-  .lm-modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); display: none; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(4px); }
-  .lm-modal-overlay.lm-open { display: flex; animation: lm-fade-in 220ms ease; }
-  .lm-modal { background: #fff; border-radius: var(--radius); padding: 28px; width: min(560px, 92vw); max-height: 85vh; overflow-y: auto; box-shadow: var(--shadow-md); animation: lm-slide-up 260ms ease; }
-  @keyframes lm-slide-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+  .lm-modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); display: none; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(8px); }
+  .lm-modal-overlay.lm-open { display: flex; animation: lm-fade-in 300ms ease; }
+  .lm-modal { background: #fff; border-radius: var(--radius); padding: 32px; width: min(600px, 94vw); max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-lg); animation: lm-slide-up 300ms ease; }
+  @keyframes lm-slide-up { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
   @keyframes lm-fade-in { from { opacity: 0; } to { opacity: 1; } }
-  .lm-modal > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-  .lm-modal-title { font-size: 17px; font-weight: 700; }
-  .lm-modal-close { padding: 8px; color: var(--muted); border-radius: var(--radius-sm); line-height: 1; }
+  .lm-modal > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  .lm-modal-title { font-size: 18px; font-weight: 700; }
+  .lm-modal-close { padding: 10px; color: var(--muted); border-radius: var(--radius-sm); line-height: 1; }
   .lm-modal-close:hover { color: var(--ink); background: var(--surface); }
-  .lm-modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+  .lm-modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 28px; }
 
   /* ---------- Components: Link box ---------- */
   .lm-link-box { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .lm-link-box input { flex: 1; font-size: 12px; font-family: ui-monospace, SFMono-Regular, monospace; }
 
   /* ---------- Components: Tabs ---------- */
-  .lm-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
-  .lm-tab { padding: 11px 18px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; transition: var(--transition); }
+  .lm-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .lm-tab { padding: 12px 20px; font-size: 13.5px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; transition: var(--transition); }
   .lm-tab:hover { color: var(--ink); background: var(--surface); }
   .lm-tab.lm-active { color: var(--accent); border-bottom-color: var(--accent); background: var(--accent-soft); }
 
   /* ---------- Components: Grid ---------- */
-  .lm-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .lm-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
   @media (max-width: 900px) { .lm-grid-3 { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) { .lm-grid-3 { grid-template-columns: 1fr; } }
+
+  .lm-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  @media (max-width: 900px) { .lm-grid-2 { grid-template-columns: 1fr; } }
+  @media (max-width: 520px) { .lm-grid-2 { grid-template-columns: 1fr; } }
 
 .lm-hidden { display: none !important; }
 
   /* ---------- Account chip dropdown ---------- */
   .lm-user-wrap { position: relative; }
   .lm-user-chip { cursor: pointer; }
-  .lm-user-menu { position: absolute; right: 0; top: calc(100% + 10px); min-width: 240px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-md); padding: 8px; z-index: 70; display: none; }
-  .lm-user-menu.lm-open { display: block; animation: lm-fade-in 180ms ease; }
-  .lm-user-menu .lm-menu-head { padding: 10px 12px 11px; border-bottom: 1px solid var(--line-soft); margin-bottom: 5px; }
-  .lm-user-menu .lm-menu-name { font-weight: 600; font-size: 14px; }
-  .lm-user-menu .lm-menu-sub { font-size: 11.5px; color: var(--muted); }
-  .lm-user-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 11px 14px; border-radius: var(--radius-sm); font-size: 13.5px; color: var(--ink-soft); min-height: 44px; transition: var(--transition); }
+  .lm-user-menu { position: absolute; right: 0; top: calc(100% + 12px); min-width: 250px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 10px; z-index: 70; display: none; }
+  .lm-user-menu.lm-open { display: block; animation: lm-fade-in 200ms ease; }
+  .lm-user-menu .lm-menu-head { padding: 12px 14px 14px; border-bottom: 1px solid var(--line-soft); margin-bottom: 6px; }
+  .lm-user-menu .lm-menu-name { font-weight: 600; font-size: 14.5px; }
+  .lm-user-menu .lm-menu-sub { font-size: 12px; color: var(--muted); }
+  .lm-user-menu button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 16px; border-radius: var(--radius-sm); font-size: 14px; color: var(--ink-soft); min-height: 48px; transition: var(--transition); }
   .lm-user-menu button:hover { background: var(--surface-hover); color: var(--ink); }
   .lm-user-menu button.lm-danger { color: var(--danger); }
   .lm-user-menu button.lm-danger:hover { background: var(--danger-soft); }
 
   /* ---------- Create Chat-Vendedor modal ---------- */
-  .lm-form { display: flex; flex-direction: column; gap: 16px; }
-  .lm-field { display: flex; flex-direction: column; gap: 7px; }
-  .lm-field label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-  .lm-field input, .lm-field textarea { width: 100%; padding: 11px 14px; font-size: 14px; }
-  .lm-field textarea { resize: vertical; min-height: 92px; }
+  .lm-form { display: flex; flex-direction: column; gap: 18px; }
+  .lm-field { display: flex; flex-direction: column; gap: 8px; }
+  .lm-field label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+  .lm-field input, .lm-field textarea { width: 100%; padding: 12px 16px; font-size: 14px; }
+  .lm-field textarea { resize: vertical; min-height: 100px; }
   .lm-field .lm-hint { font-size: 12px; color: var(--muted); }
-  .lm-form-error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgb(255 59 48 / 0.15); border-radius: var(--radius-sm); padding: 11px 14px; font-size: 13px; }
-  .lm-form-success { background: var(--success-soft); color: var(--success); border: 1px solid rgb(52 199 89 / 0.15); border-radius: var(--radius-sm); padding: 14px; font-size: 13px; }
-  .lm-modal-wide { width: min(600px, 92vw); }
+  .lm-form-error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgb(255 59 48 / 0.15); border-radius: var(--radius-sm); padding: 12px 16px; font-size: 13px; }
+  .lm-form-success { background: var(--success-soft); color: var(--success); border: 1px solid rgb(52 199 89 / 0.15); border-radius: var(--radius-sm); padding: 16px; font-size: 13px; }
+  .lm-modal-wide { width: min(640px, 94vw); }
   .lm-block { width: 100%; justify-content: center; }
   .lm-sidebar-logout { display: none; }
   @media (max-width: 520px) {
-    .lm-modal { padding: 20px; border-radius: 16px; }
+    .lm-modal { padding: 24px; border-radius: 20px; }
     .lm-modal-footer { flex-direction: column-reverse; gap: 10px; }
     .lm-modal-footer .lm-btn { width: 100%; justify-content: center; }
   }
 
   /* ---------- Toolbar / responsive lists ---------- */
-  .lm-toolbar { flex-wrap: wrap; }
-  @media (max-width: 520px) {
-    .lm-main-header { align-items: flex-start; }
-    .lm-toolbar { width: 100%; }
-    .lm-action-group { flex-wrap: wrap; }
-  }
-  .lm-card-list { display: grid; grid-template-columns: 1fr; gap: 14px; }
-  .lm-assistant-card { display: flex; flex-direction: column; gap: 12px; }
-  .lm-assistant-card .lm-assistant-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-  .lm-assistant-card .lm-assistant-meta { font-size: 12px; color: var(--muted); word-break: break-all; }
-  .lm-assistant-card .lm-assistant-actions { display: flex; gap: 9px; flex-wrap: wrap; }
+  .lm-card-list { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  .lm-assistant-card { display: flex; flex-direction: column; gap: 14px; }
+  .lm-assistant-card .lm-assistant-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .lm-assistant-card .lm-assistant-meta { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+  .lm-assistant-card .lm-assistant-actions { display: flex; gap: 10px; flex-wrap: wrap; }
   @media (min-width: 641px) { .lm-card-list { grid-template-columns: 1fr 1fr; } }
 
   /* ---------- CRM integrado (kanban + cards) ---------- */
-  .lm-crm-toolbar { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 16px; box-shadow: var(--shadow); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .lm-pill-count { background: var(--surface); color: var(--ink-soft); padding: 7px 14px; border-radius: var(--radius-pill); font-size: 0.8rem; font-weight: 700; border: 1px solid var(--line); }
-  .lm-kanban-board { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 18px; align-items: flex-start; }
-  .lm-kanban-column { min-width: 260px; max-width: 320px; flex: 1 0 260px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; max-height: 72vh; }
-  .lm-kanban-column-header { padding: 12px 16px; border-bottom: 1px solid var(--line-soft); background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; display: flex; align-items: center; justify-content: space-between; }
-  .lm-stage-name { font-weight: 700; font-size: 0.92rem; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-  .lm-stage-dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.05); }
-  .lm-stage-count { font-size: 0.82rem; color: var(--muted); background: rgba(0,0,0,0.04); padding: 2px 9px; border-radius: var(--radius-pill); }
-  .lm-kanban-cards { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
-  .lm-kanban-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; box-shadow: var(--shadow); transition: var(--transition); }
+  .lm-crm-toolbar { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px 18px; margin-bottom: 20px; box-shadow: var(--shadow); display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .lm-pill-count { background: var(--surface); color: var(--ink-soft); padding: 8px 16px; border-radius: var(--radius-pill); font-size: 0.82rem; font-weight: 700; border: 1px solid var(--line); }
+  .lm-kanban-board { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 20px; align-items: flex-start; }
+  .lm-kanban-column { min-width: 280px; max-width: 340px; flex: 1 0 280px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; max-height: 72vh; }
+  .lm-kanban-column-header { padding: 14px 18px; border-bottom: 1px solid var(--line-soft); background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; display: flex; align-items: center; justify-content: space-between; }
+  .lm-stage-name { font-weight: 700; font-size: 0.95rem; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .lm-stage-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.05); }
+  .lm-stage-count { font-size: 0.85rem; color: var(--muted); background: rgba(0,0,0,0.04); padding: 2px 10px; border-radius: var(--radius-pill); }
+  .lm-kanban-cards { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+  .lm-kanban-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); transition: var(--transition); }
   .lm-kanban-card:hover { box-shadow: var(--shadow-md); border-color: rgb(0 113 227 / 0.15); }
-  .lm-kanban-card-head { display: flex; flex-direction: column; gap: 5px; }
-  .lm-kanban-card-head div:first-child { font-weight: 600; font-size: 0.96rem; color: var(--ink); }
-  .lm-kanban-card-head div:last-child { font-size: 0.85rem; color: var(--muted); }
-@media (max-width: 900px) { .lm-kanban-board { padding-bottom: 10px; } .lm-kanban-column { min-width: 230px; max-width: 280px; max-height: 64vh; } }
+  .lm-kanban-card-head { display: flex; flex-direction: column; gap: 6px; }
+  .lm-kanban-card-head div:first-child { font-weight: 600; font-size: 1rem; color: var(--ink); }
+  .lm-kanban-card-head div:last-child { font-size: 0.88rem; color: var(--muted); }
+@media (max-width: 900px) { .lm-kanban-board { padding-bottom: 12px; } .lm-kanban-column { min-width: 250px; max-width: 300px; max-height: 64vh; } }
 
 /* ---------- CRM V2.0: pipeline moves, leads actions, conversations, history, appointments ---------- */
-.lm-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:0 0 16px; }
-.lm-toolbar-group { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-.lm-btn-sm { padding:8px 14px; font-size:13px; }
+.lm-toolbar { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; margin:0 0 20px; }
+.lm-toolbar-group { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.lm-btn-sm { padding:9px 16px; font-size:13.5px; }
 .lm-btn .lm-icon-btn { display:inline-flex; align-items:center; gap:6px; }
-.lm-icon-btn { background:none; border:none; cursor:pointer; color:var(--muted); padding:4px 6px; border-radius:6px; line-height:1; }
+.lm-icon-btn { background:none; border:none; cursor:pointer; color:var(--muted); padding:6px 8px; border-radius:8px; line-height:1; }
 .lm-icon-btn:hover { background:var(--surface-hover); color:var(--ink); }
 .lm-icon-btn.danger:hover { color:#dc2626; background:rgba(220,38,38,0.08); }
 .lm-kanban-card { cursor:pointer; }
-.lm-kanban-card .lm-kanban-actions { display:flex; gap:6px; margin-top:8px; opacity:0; transition:var(--transition); }
+.lm-kanban-card .lm-kanban-actions { display:flex; gap:8px; margin-top:10px; opacity:0; transition:var(--transition); }
 .lm-kanban-card:hover .lm-kanban-actions { opacity:1; }
-.lm-kanban-card .lm-kanban-actions button { font-size:11px; }
-.lm-chip-stage { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:600; }
-.lm-conv-list { display:flex; flex-direction:column; gap:10px; }
-.lm-conv-item { display:flex; gap:14px; align-items:flex-start; padding:14px 16px; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); cursor:pointer; transition:var(--transition); }
+.lm-kanban-card .lm-kanban-actions button { font-size:11.5px; }
+.lm-chip-stage { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600; }
+.lm-conv-list { display:flex; flex-direction:column; gap:12px; }
+.lm-conv-item { display:flex; gap:16px; align-items:flex-start; padding:16px 18px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); cursor:pointer; transition:var(--transition); }
 .lm-conv-item:hover { border-color:rgb(0 113 227 / 0.25); box-shadow:var(--shadow-md); }
-.lm-conv-avatar { width:42px; height:42px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0; }
+.lm-conv-avatar { width:46px; height:46px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0; }
 .lm-conv-main { flex:1; min-width:0; }
-.lm-conv-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.lm-conv-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .lm-conv-name { font-weight:600; color:var(--ink); }
-.lm-conv-preview { font-size:13px; color:var(--muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.lm-conv-meta { display:flex; gap:10px; margin-top:6px; font-size:11px; color:var(--muted); flex-wrap:wrap; }
-.lm-conv-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0; }
+.lm-conv-preview { font-size:13.5px; color:var(--muted); margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lm-conv-meta { display:flex; gap:12px; margin-top:8px; font-size:11.5px; color:var(--muted); flex-wrap:wrap; }
+.lm-conv-side { display:flex; flex-direction:column; align-items:flex-end; gap:8px; flex-shrink:0; }
 .lm-timeline { display:flex; flex-direction:column; gap:0; }
-.lm-tl-item { position:relative; padding:0 0 18px 22px; border-left:2px solid var(--line); margin-left:6px; }
+.lm-tl-item { position:relative; padding:0 0 22px 24px; border-left:2px solid var(--line); margin-left:6px; }
 .lm-tl-item:last-child { border-left-color:transparent; padding-bottom:0; }
-.lm-tl-dot { position:absolute; left:-7px; top:3px; width:12px; height:12px; border-radius:50%; background:var(--accent); border:2px solid #fff; box-shadow:0 0 0 1px var(--line); }
-.lm-tl-body { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-.lm-tl-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
-.lm-tl-type { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent); }
-.lm-tl-desc { font-size:13px; color:var(--ink-soft); }
-.lm-tl-time { font-size:11px; color:var(--muted); }
-.lm-detail-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:16px; }
-.lm-detail-card { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-.lm-detail-card .lm-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px; }
-.lm-detail-card .lm-value { font-size:14px; font-weight:600; color:var(--ink); word-break:break-word; }
-.lm-msg-thread { display:flex; flex-direction:column; gap:10px; max-height:320px; overflow-y:auto; padding:12px; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
-.lm-msg { max-width:80%; padding:10px 13px; border-radius:14px; font-size:13px; line-height:1.4; }
+.lm-tl-dot { position:absolute; left:-8px; top:4px; width:14px; height:14px; border-radius:50%; background:var(--accent); border:2px solid #fff; box-shadow:0 0 0 1px var(--line); }
+.lm-tl-body { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+.lm-tl-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+.lm-tl-type { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--accent); }
+.lm-tl-desc { font-size:14px; color:var(--ink-soft); }
+.lm-tl-time { font-size:11.5px; color:var(--muted); }
+.lm-detail-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-bottom:20px; }
+.lm-detail-card { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+.lm-detail-card .lm-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.1em; margin-bottom:5px; }
+.lm-detail-card .lm-value { font-size:15px; font-weight:600; color:var(--ink); word-break:break-word; }
+.lm-msg-thread { display:flex; flex-direction:column; gap:12px; max-height:340px; overflow-y:auto; padding:14px; background:var(--bg); border:1px solid var(--line); border-radius:14px; }
+.lm-msg { max-width:80%; padding:12px 16px; border-radius:16px; font-size:14px; line-height:1.5; }
 .lm-msg.in { align-self:flex-start; background:#fff; border:1px solid var(--line); }
 .lm-msg.out { align-self:flex-end; background:var(--accent); color:#fff; }
-.lm-msg-time { font-size:10px; opacity:0.7; margin-top:4px; }
-.lm-form-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.lm-msg-time { font-size:11px; opacity:0.7; margin-top:5px; }
+.lm-form-row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .lm-form-row .full { grid-column:1 / -1; }
 @media (max-width: 640px) { .lm-form-row { grid-template-columns:1fr; } .lm-conv-item { flex-direction:column; } .lm-conv-side { align-items:flex-start; flex-direction:row; } }
+
+  /* ---------- Analytics / CRM grids ---------- */
+  .lm-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  @media (max-width: 900px) { .lm-grid-2 { grid-template-columns: 1fr; } }
+  @media (max-width: 520px) { .lm-grid-2 { grid-template-columns: 1fr; } }
+
+  /* ---------- Knowledge Base ---------- */
+  .lm-kb-list { display: flex; flex-direction: column; gap: 14px; }
+  .lm-kb-item { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .lm-kb-question { font-weight: 600; color: var(--ink); margin-bottom: 8px; font-size: 14.5px; }
+  .lm-kb-answer { color: var(--ink-soft); font-size: 13.5px; line-height: 1.6; margin-bottom: 12px; }
+  .lm-kb-actions { display: flex; gap: 10px; }
+
+  /* ---------- Webhooks ---------- */
+  .lm-wh-list { display: flex; flex-direction: column; gap: 12px; }
+  .lm-wh-item { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+  .lm-wh-info { flex: 1; min-width: 0; }
+  .lm-wh-event { font-weight: 600; color: var(--ink); font-size: 13.5px; margin-bottom: 6px; }
+  .lm-wh-url { color: var(--ink-soft); font-size: 12.5px; word-break: break-all; }
+  .lm-wh-actions { display: flex; gap: 10px; flex-shrink: 0; }
+
+  /* ---------- Whitelabel ---------- */
+  .lm-wl-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+  .lm-wl-header { margin-bottom: 24px; }
+  .lm-wl-title { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 6px; }
+  .lm-wl-sub { font-size: 13.5px; color: var(--ink-soft); }
+  .lm-wl-fields { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
+  .lm-wl-field { display: flex; flex-direction: column; gap: 8px; }
+  .lm-wl-field label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+  .lm-wl-field input, .lm-wl-field textarea { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font: inherit; color: inherit; outline: none; }
+  .lm-wl-field input:focus, .lm-wl-field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(0 113 227 / 0.1); }
+  .lm-wl-actions { display: flex; gap: 12px; }
+  .lm-wl-preview { background: #f5f5f7; border-radius: 14px; padding: 20px; }
+  .lm-wl-preview-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 12px; }
+  .lm-wl-preview-content { display: flex; justify-content: center; padding: 14px; }
+
+  /* ---------- Widget ---------- */
+  .lm-widget-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+  .lm-widget-header { margin-bottom: 24px; }
+  .lm-widget-title { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 6px; }
+  .lm-widget-sub { font-size: 13.5px; color: var(--ink-soft); }
+  .lm-widget-code-container { background: #0f172a; border-radius: 12px; padding: 16px; overflow: auto; max-height: 240px; margin-bottom: 20px; }
+  .lm-widget-actions { display: flex; gap: 12px; }
+
 </style>
 </head>
 <body>
@@ -369,35 +418,27 @@
         <div class="lm-brand-name">LinkMágico <span class="lm-tag">V2.0</span></div>
       </div>
       <nav class="lm-nav">
-        <div class="lm-nav-section">Navegação</div>
+        <div class="lm-nav-section">Visão Geral</div>
         <button class="lm-nav-item lm-active" id="lm-nav-dashboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" ry="1"></rect><rect x="14" y="3" width="7" height="7" rx="1" ry="1"></rect><rect x="14" y="14" width="7" height="7" rx="1" ry="1"></rect><rect x="3" y="14" width="7" height="7" rx="1" ry="1"></rect></svg>
           <span class="lm-label">Dashboard</span>
         </button>
+        <button class="lm-nav-item" id="lm-nav-analytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+          <span class="lm-label">Analytics</span>
+        </button>
+        <div class="lm-nav-section">Chat-Vendedor</div>
         <button class="lm-nav-item" id="lm-nav-assistants">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
           <span class="lm-label">Assistentes</span>
-        </button>
-        <button class="lm-nav-item" id="lm-nav-crm">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-          <span class="lm-label">CRM</span>
-        </button>
-        <button class="lm-nav-item" id="lm-nav-leads">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
-          <span class="lm-label">Leads</span>
-          <span class="lm-badge" id="lm-leads-badge">-</span>
         </button>
         <button class="lm-nav-item" id="lm-nav-conversations">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
           <span class="lm-label">Conversas</span>
         </button>
-        <button class="lm-nav-item" id="lm-nav-history">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
-          <span class="lm-label">Histórico</span>
-        </button>
-        <button class="lm-nav-item" id="lm-nav-scheduling">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-          <span class="lm-label">Agendamentos</span>
+        <button class="lm-nav-item" id="lm-nav-widget">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+          <span class="lm-label">Widget</span>
         </button>
         <button class="lm-nav-item" id="lm-nav-publish">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
@@ -407,11 +448,50 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="12" rx="2" ry="2"></rect><line x1="3.5" y1="12" x2="20.5" y2="12"></line></svg>
           <span class="lm-label">Simulador</span>
         </button>
+        <div class="lm-nav-section">Relacionamento</div>
+        <button class="lm-nav-item" id="lm-nav-crm">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span class="lm-label">CRM</span>
+        </button>
+        <button class="lm-nav-item" id="lm-nav-leads">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span class="lm-label">Leads</span>
+          <span class="lm-badge" id="lm-leads-badge">-</span>
+        </button>
+        <button class="lm-nav-item" id="lm-nav-history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
+          <span class="lm-label">Histórico</span>
+        </button>
+        <button class="lm-nav-item" id="lm-nav-scheduling">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          <span class="lm-label">Agendamentos</span>
+        </button>
+        <div class="lm-nav-section">Inteligência e Integrações</div>
+        <button class="lm-nav-item" id="lm-nav-knowledge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path></svg>
+          <span class="lm-label">Knowledge Base</span>
+        </button>
+        <button class="lm-nav-item" id="lm-nav-llm">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>
+          <span class="lm-label">Otimização LLM</span>
+        </button>
+        <button class="lm-nav-item" id="lm-nav-webhooks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12H14"></path><path d="M12 5v7"></path><path d="M5 12L12 17L5 22"></path><path d="M5 12L12 7L5 2"></path></svg>
+          <span class="lm-label">Webhooks</span>
+        </button>
         <button class="lm-nav-item" id="lm-nav-whatsapp">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12c0-4.714-3.82-8.536-8.536-8.536S4.936 7.286 4.936 12c0 3.271 1.97 6.14 4.797 7.695L1 21l2.237-2.237A8.46 8.46 0 0 0 4.936 22c4.714 0 8.536-3.822 8.536-8.536z"></path><line x1="12" y1="15" x2="12.01" y2="15"></line><polyline points="22 12 18 12 15 15 15 10 18 10"></polyline><path d="M5.5 10.152c-.648-.803-1.012-1.807-1.012-2.848 0-1.177.45-2.273 1.268-3.076.818-.802 2.044-.978 3.304-.582 1.259.396 2.272 1.435 2.272 2.721 0 1.113-.529 2.113-1.426 2.807-.897.694-1.794 1.452-2.366 2.052z"></path>
           <span class="lm-label">WhatsApp</span>
         </button>
-        <div class="lm-nav-section">Configurações</div>
+        <button class="lm-nav-item" id="lm-nav-chatgpt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><circle cx="12" cy="12" r="4"></circle></svg>
+          <span class="lm-label">ChatGPT</span>
+        </button>
+        <div class="lm-nav-section">Administração</div>
+        <button class="lm-nav-item" id="lm-nav-whitelabel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18V3H3zm2 2h14v14H5V5z"></path></svg>
+          <span class="lm-label">Whitelabel</span>
+        </button>
         <button class="lm-nav-item" id="lm-nav-billing">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
           <span class="lm-label">Billing</span>
@@ -624,6 +704,74 @@
       </header>
       <div id="lm-whatsappBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando WhatsApp...</div></div></div>
     </section>
+
+    <section id="lm-view-analytics" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Analytics</div><div class="lm-section-sub">Métricas de conversa, leads e engajamento por período.</div></div>
+      </header>
+      <div id="lm-analyticsBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando analytics...</div></div></div>
+    </section>
+
+    <section id="lm-view-knowledge" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Knowledge Base</div><div class="lm-section-sub">Perguntas frequentes e documentos de treinamento do seu assistente.</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadKnowledgeBase()">Atualizar</button>
+        </div>
+      </header>
+      <div id="lm-knowledgeBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando Knowledge Base...</div></div></div>
+    </section>
+
+    <section id="lm-view-llm" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Otimização LLM</div><div class="lm-section-sub">Estatísticas de uso, custo e desempenho dos modelos de linguagem.</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadLLMOptimization()">Atualizar</button>
+        </div>
+      </header>
+      <div id="lm-llmBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando otimização LLM...</div></div></div>
+    </section>
+
+    <section id="lm-view-webhooks" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Webhooks</div><div class="lm-section-sub">Integrações automáticas para eventos do seu assistente.</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadWebhooks()">Atualizar</button>
+        </div>
+      </header>
+      <div id="lm-webhooksBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando webhooks...</div></div></div>
+    </section>
+
+    <section id="lm-view-chatgpt" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">ChatGPT</div><div class="lm-section-sub">Integração com OpenAI — configure sua própria chave API.</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadChatGPT()">Atualizar</button>
+        </div>
+      </header>
+      <div id="lm-chatgptBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando ChatGPT...</div></div></div>
+    </section>
+
+    <section id="lm-view-whitelabel" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Whitelabel</div><div class="lm-section-sub">Personalize a identidade visual do seu chatbot (cores, logo, nome da empresa).</div></div>
+      </header>
+      <div id="lm-whitelabelBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando Whitelabel...</div></div></div>
+    </section>
+
+    <section id="lm-view-widget" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Widget</div><div class="lm-section-sub">Gere o código do widget para incorporar em qualquer site.</div></div>
+      </header>
+      <div id="lm-widgetBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando Widget...</div></div></div>
+    </section>
+
+    <section id="lm-view-settings" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Configurações</div><div class="lm-section-sub">Preferências da conta e do tenant.</div></div>
+      </header>
+      <div id="lm-settingsBody"><div class="lm-empty"><h3>Configurações</h3><p>Em breve.</p></div></div>
+    </section>
   </main>
 </div>
 
@@ -649,6 +797,7 @@
 
   const VIEWS = {
     dashboard: 'lm-view-dashboard',
+    analytics: 'lm-view-analytics',
     assistants: 'lm-view-assistants',
     crm: 'lm-view-crm',
     leads: 'lm-view-leads',
@@ -659,7 +808,13 @@
     simulator: 'lm-view-simulator',
     billing: 'lm-view-billing',
     settings: 'lm-view-settings',
-    whatsapp: 'lm-view-whatsapp'
+    whatsapp: 'lm-view-whatsapp',
+    knowledge: 'lm-view-knowledge',
+    llm: 'lm-view-llm',
+    webhooks: 'lm-view-webhooks',
+    chatgpt: 'lm-view-chatgpt',
+    whitelabel: 'lm-view-whitelabel',
+    widget: 'lm-view-widget'
   };
 
   function lmNavId(view) { return 'lm-nav-' + view; }
@@ -673,9 +828,10 @@
     if (target) target.classList.remove('lm-hidden');
     currentView = view;
     const titles = {
-      dashboard: 'Dashboard', assistants: 'Assistentes', crm: 'CRM', leads: 'Leads',
-      conversations: 'Conversas', scheduling: 'Agendamentos',
-      publish: 'Publicação', simulator: 'Simulador', billing: 'Billing', settings: 'Configurações', whatsapp: 'WhatsApp'
+      dashboard: 'Dashboard', analytics: 'Analytics', assistants: 'Assistentes', crm: 'CRM', leads: 'Leads',
+      conversations: 'Conversas', history: 'Histórico', scheduling: 'Agendamentos',
+      publish: 'Publicação', simulator: 'Simulador', billing: 'Billing', settings: 'Configurações', whatsapp: 'WhatsApp',
+      knowledge: 'Knowledge Base', llm: 'Otimização LLM', webhooks: 'Webhooks', chatgpt: 'ChatGPT', whitelabel: 'Whitelabel', widget: 'Widget'
     };
     const t = titles[view] || view;
     document.getElementById('lm-pageTitle').textContent = t;
@@ -687,6 +843,7 @@
       const view = el.id.replace('lm-nav-', '');
       lmSetActiveNav(view);
       if (view === 'dashboard') lmLoadStats();
+      if (view === 'analytics') lmLoadAnalytics();
       if (view === 'assistants') lmLoadAssistants();
       if (view === 'crm') lmLoadPipeline();
       if (view === 'leads') lmLoadLeads();
@@ -694,8 +851,16 @@
       if (view === 'history') lmLoadHistory();
       if (view === 'scheduling') lmLoadAppointments();
       if (view === 'publish') lmLoadPublish();
+      if (view === 'simulator') lmLoadSimulator();
       if (view === 'billing') lmLoadBilling();
       if (view === 'whatsapp') lmLoadWhatsApp();
+      if (view === 'settings') lmLoadSettings();
+      if (view === 'knowledge') lmLoadKnowledgeBase();
+      if (view === 'llm') lmLoadLLMOptimization();
+      if (view === 'webhooks') lmLoadWebhooks();
+      if (view === 'chatgpt') lmLoadChatGPT();
+      if (view === 'whitelabel') lmLoadWhitelabel();
+      if (view === 'widget') lmLoadWidget();
     });
   });
 
@@ -1592,7 +1757,322 @@
   function lmOpenPublish() { lmSetActiveNav('publish'); lmLoadPublish(); }
   function lmOpenCRM() { lmSetActiveNav('crm'); lmLoadPipeline(); }
   function lmCopyText(text) { navigator.clipboard.writeText(text).then(() => lmToast('Link copiado.')); }
-  function lmEscapeHtml(s) { if (!s) return ''; return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;" }[c])); }
+  /* ---------- Analytics ---------- */
+  async function lmLoadAnalytics() {
+    const el = document.getElementById('lm-analyticsBody');
+    lmShowLoading('lm-analyticsBody');
+    try {
+      const data = await lmApi('/api/analytics/tenant?days=30');
+      const metrics = data && data.metrics ? data.metrics : {};
+      const series = data && data.series ? data.series : {};
+      const daily = Array.isArray(series.daily) ? series.daily : [];
+      const totalMessages = metrics.totalMessages || 0;
+      const activeLeads = metrics.activeLeads || 0;
+      const leadsCaptured = metrics.leadsCaptured || 0;
+      const successRate = metrics.successRate || 0;
+      const totalDaysMessages = daily.reduce((sum, d) => sum + (d.messages || 0), 0);
+      el.innerHTML =
+        '<div class="lm-grid-3">' +
+        '<div class="lm-stat-card"><div class="lm-label">Mensagens totais</div><div class="lm-value">' + lmFmt(totalMessages) + '</div><div class="lm-delta lm-up">período</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Leads ativos</div><div class="lm-value">' + lmFmt(activeLeads) + '</div><div class="lm-delta lm-up">Conversando</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Leads capturados</div><div class="lm-value">' + lmFmt(leadsCaptured) + '</div><div class="lm-delta lm-up">Total</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Taxa de sucesso</div><div class="lm-value">' + successRate + '%</div><div class="lm-delta lm-up">Conversão</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Mensagens (30d)</div><div class="lm-value">' + lmFmt(totalDaysMessages) + '</div><div class="lm-delta lm-up">Série diária</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Período</div><div class="lm-value">30d</div><div class="lm-delta lm-up">Últimos dias</div></div>' +
+        '</div>' +
+        '<div class="lm-section-card" style="margin-top:16px;"><div class="lm-section-title" style="font-size:14px;margin-bottom:10px;">Atividade por dia</div>' +
+        (daily.length ? daily.map(d => '<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:13px;"><span>' + lmEscapeHtml(d.date) + '</span><span style="color:var(--muted);">' + lmFmt(d.messages || 0) + ' msg · ' + lmFmt(d.leadsCaptured || 0) + ' leads</span></div>').join('') : '<p style="color:var(--muted);font-size:13px;">Sem dados.</p>') +
+        '</div>';
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar analytics</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  /* ---------- Knowledge Base ---------- */
+  async function lmLoadKnowledgeBase() {
+    const el = document.getElementById('lm-knowledgeBody');
+    lmShowLoading('lm-knowledgeBody');
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        el.innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente para acessar a Knowledge Base.</p></div>';
+        return;
+      }
+      const data = await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId));
+      const faqs = (data && data.knowledgeBase && data.knowledgeBase.faqs) ? data.knowledgeBase.faqs : [];
+      if (!faqs.length) {
+        el.innerHTML = '<div class="lm-empty"><h3>Nenhuma FAQ cadastrada</h3><p>Adicione perguntas frequentes para treinar seu assistente.</p></div>';
+        return;
+      }
+      let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + faqs.length + ' itens</div></div></div>';
+      html += '<div class="lm-kb-list">';
+      for (const faq of faqs) {
+        html += '<div class="lm-kb-item"><div class="lm-kb-question">' + lmEscapeHtml(faq.question) + '</div><div class="lm-kb-answer">' + lmEscapeHtml(faq.answer) + '</div><div class="lm-kb-actions"><button class="lm-btn lm-danger lm-sm" onclick="lmDeleteFAQ(\'' + encodeURIComponent(faq.id) + '\')">Excluir</button></div></div>';
+      }
+      html += '</div>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar Knowledge Base</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  async function lmDeleteFAQ(faqId) {
+    if (!confirm('Excluir esta FAQ?')) return;
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!chatbotId) return;
+      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/faq/' + encodeURIComponent(faqId), 'DELETE');
+      lmLoadKnowledgeBase();
+    } catch (err) {
+      lmToast('Erro: ' + err.message);
+    }
+  }
+
+  /* ---------- Otimização LLM ---------- */
+  async function lmLoadLLMOptimization() {
+    const el = document.getElementById('lm-llmBody');
+    lmShowLoading('lm-llmBody');
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        el.innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente.</p></div>';
+        return;
+      }
+      const data = await lmApi('/api/llm/stats/' + encodeURIComponent(chatbotId));
+      const stats = data && data.stats ? data.stats : data;
+      el.innerHTML =
+        '<div class="lm-grid-3">' +
+        '<div class="lm-stat-card"><div class="lm-label">Requisições LLM</div><div class="lm-value">' + lmFmt(stats.totalRequests || 0) + '</div><div class="lm-delta lm-up">Total</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Tokens usados</div><div class="lm-value">' + lmFmt(stats.totalTokens || 0) + '</div><div class="lm-delta lm-up">Entrada + saída</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Custo estimado</div><div class="lm-value">R$ ' + lmFmt(stats.estimatedCost || 0) + '</div><div class="lm-delta lm-up">Período</div></div>' +
+        '</div>' +
+        '<div class="lm-section-card" style="margin-top:16px;"><div class="lm-section-title" style="font-size:14px;margin-bottom:10px;">Por modelo</div>' +
+        (stats.byModel ? Object.entries(stats.byModel).map(([model, m]) => '<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:13px;"><span>' + lmEscapeHtml(model) + '</span><span style="color:var(--muted);">' + lmFmt(m.requests || 0) + ' req · ' + lmFmt(m.tokens || 0) + ' tok</span></div>').join('') : '<p style="color:var(--muted);font-size:13px;">Sem dados por modelo.</p>') +
+        '</div>';
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar LLM</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  /* ---------- Webhooks ---------- */
+  async function lmLoadWebhooks() {
+    const el = document.getElementById('lm-webhooksBody');
+    lmShowLoading('lm-webhooksBody');
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        el.innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente.</p></div>';
+        return;
+      }
+      const data = await lmApi('/api/webhooks/' + encodeURIComponent(chatbotId));
+      const webhooks = (data && data.webhooks) ? data.webhooks : [];
+      if (!webhooks.length) {
+        el.innerHTML = '<div class="lm-empty"><h3>Nenhum webhook configurado</h3><p>Adicione webhooks para integrar com serviços externos.</p></div>';
+        return;
+      }
+      let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + webhooks.length + ' ativos</div></div></div>';
+      html += '<div class="lm-wh-list">';
+      for (const wh of webhooks) {
+        html += '<div class="lm-wh-item"><div class="lm-wh-info"><div class="lm-wh-event">' + lmEscapeHtml(wh.eventType || 'event') + '</div><div class="lm-wh-url" title="' + lmEscapeHtml(wh.url || '') + '">' + lmEscapeHtml((wh.url || '').length > 50 ? (wh.url || '').substring(0, 50) + '...' : (wh.url || '—')) + '</div></div><div class="lm-wh-actions"><button class="lm-btn lm-secondary lm-sm" onclick="lmTestWebhook(\'' + encodeURIComponent(wh.id) + '\')">Testar</button><button class="lm-btn lm-danger lm-sm" onclick="lmDeleteWebhook(\'' + encodeURIComponent(wh.id) + '\')">Excluir</button></div></div>';
+      }
+      html += '</div>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar webhooks</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  async function lmTestWebhook(webhookId) {
+    try {
+      await lmApi('/api/webhooks/' + encodeURIComponent(webhookId) + '/test', 'POST');
+      lmToast('Webhook testado com sucesso.', 'success');
+    } catch (err) {
+      lmToast('Erro ao testar webhook: ' + err.message);
+    }
+  }
+
+  async function lmDeleteWebhook(webhookId) {
+    if (!confirm('Excluir este webhook?')) return;
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!chatbotId) return;
+      await lmApi('/api/webhooks/' + encodeURIComponent(chatbotId) + '/' + encodeURIComponent(webhookId), 'DELETE');
+      lmLoadWebhooks();
+    } catch (err) {
+      lmToast('Erro: ' + err.message);
+    }
+  }
+
+  /* ---------- ChatGPT ---------- */
+  async function lmLoadChatGPT() {
+    const el = document.getElementById('lm-chatgptBody');
+    lmShowLoading('lm-chatgptBody');
+    try {
+      const data = await lmApi('/api/chatgpt/status');
+      const configured = data && data.configured;
+      if (configured) {
+        el.innerHTML =
+          '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:12px;">Status da Integração</div>' +
+          '<div style="color:var(--success); font-weight:600;">ChatGPT configurado</div>' +
+          '<div style="font-size:12px;color:var(--muted); margin-top:8px;">Modelo: ' + lmEscapeHtml(data.settings && data.settings.defaultModel ? data.settings.defaultModel : 'gpt-4-turbo') + '</div>' +
+          '</div>';
+      } else {
+        el.innerHTML =
+          '<div class="lm-empty"><h3>ChatGPT nao configurado</h3><p>Adicione sua chave da OpenAI para usar integracao avançada.</p>' +
+          '<div style="font-size:12px;color:var(--muted); margin-top:8px;">Endpoint: GET /api/chatgpt/status</div>' +
+          '</div>';
+      }
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar ChatGPT</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  /* ---------- Whitelabel ---------- */
+  async function lmLoadWhitelabel() {
+    const el = document.getElementById('lm-whitelabelBody');
+    lmShowLoading('lm-whitelabelBody');
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        el.innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente.</p></div>';
+        return;
+      }
+      const data = await lmApi('/api/whitelabel/' + encodeURIComponent(chatbotId));
+      const config = (data && data.config && data.config.settings) ? data.config.settings : (data && data.config ? data.config : {});
+      el.innerHTML =
+        '<div class="lm-wl-card">' +
+        '<div class="lm-wl-header"><div class="lm-wl-title">Configuração da Marca</div><div class="lm-wl-sub">Identidade visual aplicada ao botão flutuante e header do chat.</div></div>' +
+        '<div class="lm-wl-fields">' +
+        '<div class="lm-wl-field"><label>Nome da Empresa</label><input type="text" id="wl-company" value="' + lmEscapeHtml(config.companyName || '') + '" placeholder="Ex: Minha Empresa LTDA"></div>' +
+        '<div class="lm-wl-field"><label>URL do Logo</label><input type="url" id="wl-logo" value="' + lmEscapeHtml(config.logoUrl || '') + '" placeholder="https://seusite.com/logo.png"></div>' +
+        '<div class="lm-wl-field"><label>Cor Primária</label><input type="color" id="wl-primary" value="' + lmEscapeHtml(config.primaryColor || '#3b82f6') + '"></div>' +
+        '<div class="lm-wl-field"><label>Cor Secundária</label><input type="color" id="wl-secondary" value="' + lmEscapeHtml(config.secondaryColor || '#8b5cf6') + '"></div>' +
+        '<div class="lm-wl-field"><label>Mensagem de Saudação</label><textarea id="wl-welcome" rows="2" placeholder="Olá! Como posso ajudar?">' + lmEscapeHtml(config.welcomeMessage || '') + '</textarea></div>' +
+        '</div>' +
+        '<div class="lm-wl-actions"><button class="lm-btn lm-primary lm-sm" onclick="lmSaveWhitelabel()">Salvar Configuração</button></div>' +
+        '<div id="wl-status" style="margin-top:12px;font-size:13px;text-align:center;"></div>' +
+        '</div>' +
+        '<div class="lm-wl-preview" style="margin-top:24px;"><div class="lm-wl-preview-title">Preview</div><div class="lm-wl-preview-content"><div style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:24px;background:linear-gradient(135deg,' + lmEscapeHtml(config.primaryColor || '#3b82f6') + ',' + lmEscapeHtml(config.secondaryColor || '#8b5cf6') + ');color:#fff;font-weight:600;font-size:14px;"><span id="wl-preview-text">' + lmEscapeHtml(config.companyName || 'Fale Conosco') + '</span></div></div></div>' +
+        '</div>';
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar Whitelabel</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  async function lmSaveWhitelabel() {
+    const config = {
+      companyName: document.getElementById('wl-company').value,
+      logoUrl: document.getElementById('wl-logo').value,
+      primaryColor: document.getElementById('wl-primary').value,
+      secondaryColor: document.getElementById('wl-secondary').value,
+      welcomeMessage: document.getElementById('wl-welcome').value
+    };
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        document.getElementById('wl-status').innerHTML = '<span style="color:var(--danger);">Sessão expirada.</span>';
+        return;
+      }
+      const res = await lmApi('/api/whitelabel/' + encodeURIComponent(chatbotId), 'POST', config);
+      const statusEl = document.getElementById('wl-status');
+      if (res.success) {
+        statusEl.innerHTML = '<span style="color:var(--success);">Configuração salva com sucesso!</span>';
+        setTimeout(() => { statusEl.innerHTML = ''; }, 3000);
+        lmLoadWhitelabel();
+      } else {
+        statusEl.innerHTML = '<span style="color:var(--danger);">Erro: ' + lmEscapeHtml(res.error || 'Desconhecido') + '</span>';
+      }
+    } catch (err) {
+      document.getElementById('wl-status').innerHTML = '<span style="color:var(--danger);">Erro ao salvar: ' + lmEscapeHtml(err.message) + '</span>';
+    }
+  }
+
+  /* ---------- Widget ---------- */
+  async function lmLoadWidget() {
+    const el = document.getElementById('lm-widgetBody');
+    lmShowLoading('lm-widgetBody');
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        el.innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente.</p></div>';
+        return;
+      }
+      el.innerHTML =
+        '<div class="lm-widget-card">' +
+        '<div class="lm-widget-header"><div class="lm-widget-title">Gerador de Widget</div><div class="lm-widget-sub">Copie e cole este código antes de &lt;/body&gt; no seu site.</div></div>' +
+        '<div class="lm-widget-code-container" id="lm-widget-code-container">Gerando código...</div>' +
+        '<div class="lm-widget-actions" style="margin-top:16px;"><button class="lm-btn lm-primary lm-sm" onclick="lmCopyWidgetCode()">Copiar Código</button><button class="lm-btn lm-secondary lm-sm" onclick="lmLoadWidget()">Regenerar</button></div>' +
+        '</div>';
+      try {
+        const assistantsRes = await lmApi('/api/assistants');
+        const assistants = assistantsRes && assistantsRes.assistants ? assistantsRes.assistants : [];
+        const active = assistants.find(a => a.status === 'active') || assistants[0];
+        if (active) {
+          const assistantId = active.shortUrl || active.id;
+          const codeParts = [
+            "<script>",
+            "(function() {",
+            "  var lm = document.createElement('script');",
+            "  lm.src = '/public/widget.js?assistant=" + assistantId + "';",
+            "  document.body.appendChild(lm);",
+            "})();",
+            "<" + "/script>"
+          ];
+          const code = codeParts.join("\n");
+          document.getElementById('lm-widget-code-container').innerHTML = '<pre style="background:#0f172a;color:#06d6a0;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;overflow:auto;max-height:200px;">' + lmEscapeHtml(code) + '</pre>';
+        } else {
+          document.getElementById('lm-widget-code-container').innerHTML = '<p style="color:var(--muted);font-size:13px;">Nenhum assistente ativo. Crie um assistente primeiro.</p>';
+        }
+      } catch (err) {
+        document.getElementById('lm-widget-code-container').innerHTML = '<p style="color:var(--muted);font-size:13px;">Erro ao gerar código: ' + lmEscapeHtml(err.message) + '</p>';
+      }
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar Widget</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  async function lmCopyWidgetCode() {
+    const container = document.getElementById('lm-widget-code-container');
+    const pre = container ? container.querySelector('pre') : null;
+    if (!pre) return;
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      lmToast('Código copiado para a área de transferência.', 'success');
+    } catch (err) {
+      lmToast('Erro ao copiar: ' + err.message);
+    }
+  }
+
+  /* ---------- Simulador ---------- */
+  async function lmLoadSimulator() {
+    const el = document.getElementById('lm-simulatorBody');
+    el.innerHTML = '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:12px;">Simulador de Conversa</div><div style="font-size:13px;color:var(--muted);">Acesse o simulador dedicado para testar seu assistente em tempo real.</div><a class="lm-btn lm-primary lm-sm" href="/public/simulator.html" target="_blank" rel="noopener">Abrir Simulador</a></div>';
+  }
+
+  /* ---------- Configurações ---------- */
+  async function lmLoadSettings() {
+    const el = document.getElementById('lm-settingsBody');
+    el.innerHTML = '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:12px;">Configurações do Sistema</div><div style="font-size:13px;color:var(--muted);">Preferências da conta e do tenant.</div><div style="margin-top:16px;"><button class="lm-btn lm-secondary lm-sm" onclick="lmLoadStats()">Voltar ao Dashboard</button></div></div>';
+  }
+
+  function lmEscapeHtml(s) { if (!s) return ''; return String(s).replace(/[&<>"']/g, c => 
+({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;" }[c])); }
   function lmEscapeJs(s) { return String(s || '').replace(/'/g, "\\'"); }
 
   document.getElementById('lm-btnRefresh').onclick = () => {
