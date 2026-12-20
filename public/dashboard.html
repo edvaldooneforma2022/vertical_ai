@@ -360,6 +360,16 @@
 .lm-form-row .full { grid-column:1 / -1; }
 @media (max-width: 640px) { .lm-form-row { grid-template-columns:1fr; } .lm-conv-item { flex-direction:column; } .lm-conv-side { align-items:flex-start; flex-direction:row; } }
 
+/* ---------- Simulador ---------- */
+.lm-sim-selector { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.lm-sim-selector .lm-field-label { font-size:12px;font-weight:600;color:var(--muted);margin-right:6px;white-space:nowrap; }
+.lm-sim-selector .lm-field-select { padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-size:13px;min-width:200px; }
+.lm-sim-selector .lm-field-select:focus { outline:none;border-color:var(--accent); }
+.lm-sim-msg { max-width:75%;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;white-space:pre-wrap; }
+.lm-sim-msg.lm-sim-user { align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px; }
+.lm-sim-msg.lm-sim-bot { align-self:flex-start;background:#fff;border:1px solid var(--line);color:var(--ink);border-bottom-left-radius:4px; }
+.lm-sim-msg.lm-sim-bot .lm-sim-bot-name { font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;display:block; }
+
   /* ---------- Analytics / CRM grids ---------- */
   .lm-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
   @media (max-width: 900px) { .lm-grid-2 { grid-template-columns: 1fr; } }
@@ -645,10 +655,36 @@
       <header>
         <div><div class="lm-section-title">Simulador</div><div class="lm-section-sub">Simule conversas com seu assistente antes de publicar.</div></div>
         <div class="lm-action-group">
-          <a class="lm-btn lm-primary" href="/public/simulator.html" target="_blank" rel="noopener">Abrir simulador</a>
+          <a class="lm-btn lm-secondary lm-sm" href="/public/simulator.html" target="_blank" rel="noopener">Abrir em nova aba</a>
         </div>
       </header>
-      <div id="lm-simulatorBody"><div class="lm-empty"><h3>Simulador</h3><p>Acesse o simulador para testar seu assistente em tempo real.</p></div></div>
+      <div id="lm-simulatorBody">
+        <div class="lm-sim-selector">
+          <label class="lm-field-label">Assistente</label>
+          <select id="lm-sim-assistant" class="lm-field-select"></select>
+          <button class="lm-btn lm-primary lm-sm" id="lm-sim-connect">Conectar</button>
+        </div>
+        <div id="lm-sim-config" class="lm-hidden" style="margin-top:12px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+            <div>
+              <div style="font-weight:600;font-size:13px;color:var(--ink);" id="lm-sim-robotName">Assistente IA</div>
+              <div style="font-size:11px;color:var(--muted);" id="lm-sim-shortId"></div>
+            </div>
+            <div style="font-size:11px;color:var(--muted);text-align:right;">
+              <div id="lm-sim-strategy">Estratégia: —</div>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px;" id="lm-sim-instructions"></div>
+        </div>
+        <div id="lm-sim-chat" class="lm-hidden">
+          <div id="lm-sim-error" style="background:var(--danger-soft);color:var(--danger);padding:8px 12px;border-radius:8px;font-size:12px;margin-bottom:12px;display:none;"></div>
+          <div id="lm-sim-messages" style="background:var(--bg);border:1px solid var(--line);border-radius:12px;height:300px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;margin-bottom:12px;"></div>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="lm-sim-input" placeholder="Escreva sua mensagem..." disabled style="flex:1;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;">
+            <button class="lm-btn lm-primary lm-sm" id="lm-sim-send" disabled>Enviar</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="lm-view-billing" class="lm-section-card lm-hidden">
@@ -764,13 +800,6 @@
         <div><div class="lm-section-title">Widget</div><div class="lm-section-sub">Gere o código do widget para incorporar em qualquer site.</div></div>
       </header>
       <div id="lm-widgetBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando Widget...</div></div></div>
-    </section>
-
-    <section id="lm-view-settings" class="lm-section-card lm-hidden">
-      <header>
-        <div><div class="lm-section-title">Configurações</div><div class="lm-section-sub">Preferências da conta e do tenant.</div></div>
-      </header>
-      <div id="lm-settingsBody"><div class="lm-empty"><h3>Configurações</h3><p>Em breve.</p></div></div>
     </section>
   </main>
 </div>
@@ -1212,6 +1241,7 @@
 
   function lmShowLoading(containerId) {
     const el = document.getElementById(containerId);
+    if (!el) return;
     el.innerHTML = '<div class="lm-empty"><div class="lm-loader"><span></span> Carregando...</div></div>';
   }
 
@@ -1242,6 +1272,7 @@
 
   function lmRenderDashboardBody(list) {
     const el = document.getElementById('lm-dashboardBody');
+    if (!el) return;
     if (!list || list.length === 0) {
       el.innerHTML = '<div class="lm-empty"><h3>Nenhum assistente ainda</h3><p>Crie seu primeiro assistente no painel de publicação para começar.</p><div style="margin-top:16px;"><a class="lm-btn lm-primary" href="/public/publicacao.html" target="_blank" rel="noopener">Criar assistente</a></div></div>';
       return;
@@ -1299,6 +1330,7 @@
 
   function lmRenderAssistantsBody(list) {
     const el = document.getElementById('lm-assistantsBody');
+    if (!el) return;
     if (!list || list.length === 0) {
       el.innerHTML = '<div class="lm-empty"><h3>Nenhum assistente</h3><p>Crie seu primeiro assistente para começar a publicar.</p><div style="margin-top:16px;"><button class="lm-btn lm-primary" type="button" onclick="lmOpenCreateAssistant()">+ Criar Chat-Vendedor</button></div></div>';
       return;
@@ -1375,6 +1407,7 @@
 
   function lmRenderLeadsBody(list) {
     const el = document.getElementById('lm-leadsBody');
+    if (!el) return;
     if (!list || list.length === 0) {
       el.innerHTML = '<div class="lm-empty"><h3>Nenhum lead capturado</h3><p>Os leads capturados pelo widget aparecerão aqui.</p></div>';
       return;
@@ -1608,6 +1641,10 @@
   /* ---------- Pipeline CRM (fonte: crm_leads via /api/crm/leads?view=kanban) ---------- */
   async function lmLoadPipeline() {
     const el = document.getElementById('lm-crmBody');
+    if (!el) {
+      console.error('[CRM] Elemento lm-crmBody não encontrado');
+      return;
+    }
     lmShowLoading('lm-crmBody');
     try {
       const data = await lmApi('/api/crm/leads?view=kanban');
@@ -1643,6 +1680,7 @@
 
   function lmRenderPipeline(stages) {
     const el = document.getElementById('lm-crmBody');
+    if (!el) return;
     if (!stages || stages.length === 0) {
       el.innerHTML = '<div class="lm-empty"><h3>Nenhum lead no pipeline</h3><p>Leads capturados pelo widget e sincronizados aparecerão aqui.</p></div>';
       return;
@@ -1940,6 +1978,10 @@
   /* ---------- Whitelabel ---------- */
   async function lmLoadWhitelabel() {
     const el = document.getElementById('lm-whitelabelBody');
+    if (!el) {
+      console.error('[Whitelabel] Elemento lm-whitelabelBody não encontrado');
+      return;
+    }
     lmShowLoading('lm-whitelabelBody');
     try {
       const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
@@ -2004,6 +2046,10 @@
   /* ---------- Widget ---------- */
   async function lmLoadWidget() {
     const el = document.getElementById('lm-widgetBody');
+    if (!el) {
+      console.error('[Widget] Elemento lm-widgetBody não encontrado');
+      return;
+    }
     lmShowLoading('lm-widgetBody');
     try {
       const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
@@ -2060,15 +2106,241 @@
   }
 
   /* ---------- Simulador ---------- */
+  let simConnected = false;
+  let simShortId = '';
+  let simRobotName = 'Assistente IA';
+
   async function lmLoadSimulator() {
-    const el = document.getElementById('lm-simulatorBody');
-    el.innerHTML = '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:12px;">Simulador de Conversa</div><div style="font-size:13px;color:var(--muted);">Acesse o simulador dedicado para testar seu assistente em tempo real.</div><a class="lm-btn lm-primary lm-sm" href="/public/simulator.html" target="_blank" rel="noopener">Abrir Simulador</a></div>';
+    const sel = document.getElementById('lm-sim-assistant');
+    const btnConnect = document.getElementById('lm-sim-connect');
+    const btnSend = document.getElementById('lm-sim-send');
+    const input = document.getElementById('lm-sim-input');
+    const messages = document.getElementById('lm-sim-messages');
+    const configEl = document.getElementById('lm-sim-config');
+    const chatEl = document.getElementById('lm-sim-chat');
+    const robotNameEl = document.getElementById('lm-sim-robotName');
+    const shortIdEl = document.getElementById('lm-sim-shortId');
+    const strategyEl = document.getElementById('lm-sim-strategy');
+    const instructionsEl = document.getElementById('lm-sim-instructions');
+    const errorEl = document.getElementById('lm-sim-error');
+
+    if (!sel || !btnConnect || !btnSend || !input || !messages || !configEl || !chatEl ||
+        !robotNameEl || !shortIdEl || !strategyEl || !instructionsEl || !errorEl) {
+      console.error('[Simulator] Elementos DOM não encontrados');
+      return;
+    }
+
+    try {
+      const data = await lmApi('/api/assistants');
+      const assistants = (data && data.assistants) ? data.assistants : [];
+      sel.innerHTML = '<option value="">Selecione um assistente</option>' +
+        assistants.map(a => '<option value="' + lmEscapeJs(a.shortCode) + '">' + lmEscapeHtml(a.name || a.shortCode) + '</option>').join('');
+    } catch (err) {
+      sel.innerHTML = '<option value="">Erro ao carregar assistentes</option>';
+    }
+
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+    }
+    function hideError() { errorEl.style.display = 'none'; }
+
+    function setConnected(state, name, sid) {
+      simConnected = state;
+      simShortId = sid || '';
+      simRobotName = name || 'Assistente IA';
+      robotNameEl.textContent = simRobotName;
+      shortIdEl.textContent = sid ? 'Short ID: ' + sid : '';
+      configEl.classList.toggle('lm-hidden', !state);
+      chatEl.classList.toggle('lm-hidden', !state);
+      btnConnect.disabled = state;
+      btnConnect.textContent = state ? 'Conectado' : 'Conectar';
+      input.disabled = !state;
+      btnSend.disabled = !state;
+      if (state) input.focus();
+      if (!state) { messages.innerHTML = ''; strategyEl.textContent = 'Estratégia: —'; instructionsEl.textContent = ''; }
+    }
+
+    function addMessage(text, isUser) {
+      const div = document.createElement('div');
+      div.className = 'lm-sim-msg ' + (isUser ? 'lm-sim-user' : 'lm-sim-bot');
+      if (isUser) {
+        div.textContent = text;
+      } else {
+        div.innerHTML = '<span class="lm-sim-bot-name">' + lmEscapeHtml(simRobotName) + '</span>' + lmEscapeHtml(text);
+      }
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    btnConnect.onclick = async () => {
+      hideError();
+      const sid = sel.value;
+      if (!sid) { showError('Selecione um assistente.'); return; }
+      btnConnect.disabled = true;
+      btnConnect.textContent = 'Conectando...';
+      try {
+        const data = await lmApi('/api/assistant-config/' + encodeURIComponent(sid));
+        if (!data.success) {
+          showError(data.error || 'Assistente não encontrado.');
+          btnConnect.disabled = false;
+          btnConnect.textContent = 'Conectar';
+          return;
+        }
+        const cfg = data.config || {};
+        setConnected(true, cfg.robotName || 'Assistente IA', sid);
+        if (cfg.instructions) {
+          instructionsEl.textContent = 'Instruções: ' + lmEscapeHtml(String(cfg.instructions).slice(0, 200));
+        }
+        strategyEl.textContent = 'Estratégia: aguardando primeira mensagem';
+      } catch (err) {
+        showError('Erro ao conectar: ' + err.message);
+        btnConnect.disabled = false;
+        btnConnect.textContent = 'Conectar';
+      }
+    };
+
+    btnSend.onclick = async () => {
+      const text = input.value.trim();
+      if (!text || !simConnected) return;
+      hideError();
+      input.disabled = true;
+      btnSend.disabled = true;
+      input.value = '';
+      addMessage(text, true);
+      try {
+        const res = await lmApi('/api/simulate', 'POST', {
+          shortId: simShortId,
+          message: text,
+          conversationId: 'sim_' + simShortId + '_' + Date.now()
+        });
+        if (res.strategy) {
+          strategyEl.textContent = 'Estratégia: ' + (res.strategy.personality || '—') + ' · ' + (res.strategy.approach || '—');
+        }
+        addMessage(res.response || 'Sem resposta.', false);
+      } catch (err) {
+        showError('Erro ao simular: ' + err.message);
+        input.disabled = false;
+        btnSend.disabled = false;
+        return;
+      }
+      input.disabled = false;
+      btnSend.disabled = false;
+      input.focus();
+    };
+
+    input.onkeypress = function(e) { if (e.key === 'Enter') btnSend.onclick(); };
   }
 
   /* ---------- Configurações ---------- */
   async function lmLoadSettings() {
     const el = document.getElementById('lm-settingsBody');
-    el.innerHTML = '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:12px;">Configurações do Sistema</div><div style="font-size:13px;color:var(--muted);">Preferências da conta e do tenant.</div><div style="margin-top:16px;"><button class="lm-btn lm-secondary lm-sm" onclick="lmLoadStats()">Voltar ao Dashboard</button></div></div>';
+    if (!el) {
+      console.error('[Settings] Elemento lm-settingsBody não encontrado');
+      return;
+    }
+    try {
+      const [sessionData, assistantsData] = await Promise.all([
+        lmApi('/api/session/me'),
+        lmApi('/api/assistants')
+      ]);
+
+      const plan = sessionData.plan || 'basic';
+      const status = sessionData.status || 'active';
+      const tenantId = sessionData.tenantId || '';
+      const apiKeyMasked = (sessionData.apiKey || '')
+        ? (sessionData.apiKey.length > 8 ? sessionData.apiKey.substring(0, 6) + '***' : sessionData.apiKey)
+        : '—';
+      const assistants = (assistantsData && assistantsData.assistants) ? assistantsData.assistants : [];
+
+      let html =
+        '<div class="lm-grid-2" style="margin-bottom:24px;">' +
+        '<div class="lm-section-card"><div class="lm-section-title" style="font-size:13px;margin-bottom:8px;">Conta</div>' +
+        '<div style="font-size:13px;color:var(--muted);margin-bottom:8px;">ID do tenant</div>' +
+        '<div style="font-size:13px;color:var(--ink);word-break:break-all;">' + lmEscapeHtml(tenantId) + '</div>' +
+        '<div style="font-size:13px;color:var(--muted);margin-top:12px;">Plano</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--ink);">' + lmEscapeHtml(plan) + '</div>' +
+        '<div style="font-size:13px;color:var(--muted);margin-top:8px;">Status</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--success);">' + lmEscapeHtml(status) + '</div>' +
+        '<div style="font-size:13px;color:var(--muted);margin-top:12px;">API Key</div>' +
+        '<div style="font-size:13px;font-family:monospace;color:var(--muted);word-break:break-all;">' + lmEscapeHtml(apiKeyMasked) + '</div>' +
+        '</div>' +
+        '<div class="lm-section-card"><div class="lm-section-title" style="font-size:13px;margin-bottom:8px;">Assistentes (' + assistants.length + ')</div>' +
+        '<div style="font-size:12px;color:var(--muted);margin-bottom:12px;">Edite nome, URL de vendas e instruções. Alterar o status publica/despublica o assistente.</div>' +
+        (assistants.length ? '' : '<p style="color:var(--muted);font-size:13px;">Nenhum assistente encontrado.</p>');
+
+      for (const a of assistants) {
+        html +=
+          '<div style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;">' +
+          '<div>' +
+          '<div style="font-weight:600;font-size:14px;color:var(--ink);">' + lmEscapeHtml(a.name || 'Assistente') + '</div>' +
+          '<div style="font-size:11px;color:var(--muted);font-family:monospace;">' + lmEscapeHtml(a.shortCode || '') + '</div>' +
+          '</div>' +
+          '<div style="font-size:11px;padding:4px 8px;border-radius:6px;background:' + (a.status === 'active' ? 'var(--success-soft)' : 'var(--danger-soft)') + ';color:' + (a.status === 'active' ? 'var(--success)' : 'var(--danger)') + ';">' + lmEscapeHtml(a.status) + '</div>' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<div style="display:flex;flex-direction:column;gap:4px;">' +
+          '<label style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Nome</label>' +
+          '<input type="text" id="lm-set-name-' + lmEscapeJs(a.shortCode) + '" value="' + lmEscapeHtml(a.name || '') + '" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;width:100%;">' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:4px;">' +
+          '<label style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">URL de vendas</label>' +
+          '<input type="url" id="lm-set-salesUrl-' + lmEscapeJs(a.shortCode) + '" value="' + lmEscapeHtml(a.salesUrl || '') + '" placeholder="https://exemplo.com" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;width:100%;">' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:4px;">' +
+          '<label style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Instruções</label>' +
+          '<textarea id="lm-set-instructions-' + lmEscapeJs(a.shortCode) + '" rows="2" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;width:100%;">' + lmEscapeHtml(a.instructions || '') + '</textarea>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;align-items:center;">' +
+          '<button class="lm-btn lm-primary lm-sm" onclick="lmSaveAssistant(\'' + lmEscapeJs(a.shortCode) + '\')">Salvar</button>' +
+          '<button class="lm-btn lm-secondary lm-sm" onclick="lmToggleAssistantStatus(\'' + lmEscapeJs(a.shortCode) + '\', \'' + lmEscapeJs(a.status === 'active' ? 'inactive' : 'active') + '\')">' + (a.status === 'active' ? 'Desativar' : 'Ativar') + '</button>' +
+          '<span id="lm-set-status-' + lmEscapeJs(a.shortCode) + '" style="font-size:11px;color:var(--muted);margin-left:8px;"></span>' +
+          '</div>' +
+          '</div>' +
+          '</div>';
+      }
+
+      html += '</div></div>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar configurações</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  async function lmSaveAssistant(shortCode) {
+    const nameEl = document.getElementById('lm-set-name-' + lmEscapeJs(shortCode));
+    const salesUrlEl = document.getElementById('lm-set-salesUrl-' + lmEscapeJs(shortCode));
+    const instructionsEl = document.getElementById('lm-set-instructions-' + lmEscapeJs(shortCode));
+    const statusEl = document.getElementById('lm-set-status-' + lmEscapeJs(shortCode));
+    if (!nameEl || !salesUrlEl || !instructionsEl) return;
+    const body = {
+      robotName: nameEl.value.trim() || undefined,
+      salesUrl: salesUrlEl.value.trim() || undefined,
+      instructions: instructionsEl.value.trim() || undefined
+    };
+    try {
+      const res = await lmApi('/api/assistants/' + encodeURIComponent(shortCode), 'PUT', body);
+      statusEl.textContent = 'Salvo com sucesso.';
+      statusEl.style.color = 'var(--success)';
+      setTimeout(() => { statusEl.textContent = ''; }, 2000);
+    } catch (err) {
+      statusEl.textContent = 'Erro ao salvar.';
+      statusEl.style.color = 'var(--danger)';
+      lmToast('Erro ao salvar assistente: ' + err.message);
+    }
+  }
+
+  async function lmToggleAssistantStatus(shortCode, newStatus) {
+    const statusEl = document.getElementById('lm-set-status-' + lmEscapeJs(shortCode));
+    try {
+      const res = await lmApi('/api/assistants/' + encodeURIComponent(shortCode) + '/status', 'PATCH', { status: newStatus });
+      lmToast('Assistente ' + (newStatus === 'active' ? 'publicado' : 'desativado') + '.', 'success');
+      lmLoadSettings();
+    } catch (err) {
+      lmToast('Erro ao alterar status: ' + err.message);
+      if (statusEl) { statusEl.textContent = 'Erro.'; statusEl.style.color = 'var(--danger)'; }
+    }
   }
 
   function lmEscapeHtml(s) { if (!s) return ''; return String(s).replace(/[&<>"']/g, c => 
