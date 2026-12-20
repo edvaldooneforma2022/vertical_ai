@@ -14,30 +14,30 @@
      Simulador, Publicação, Knowledge Base, Unified Brain.
      ========================================================= */
   :root {
-    --ink: #0b0c10;
-    --ink-soft: #1f2937;
-    --muted: #64748b;
-    --line: #e2e8f0;
-    --line-soft: #f1f5f9;
+    --ink: #1d1d1f;
+    --ink-soft: #86868b;
+    --muted: #6e6e73;
+    --line: #d2d2d7;
+    --line-soft: #f5f5f7;
     --bg: #ffffff;
-    --surface: #f8fafc;
-    --surface-hover: #f1f5f9;
-    --primary: #111827;
-    --primary-hover: #030712;
-    --accent: #2563eb;
-    --accent-hover: #1d4ed8;
-    --accent-soft: #eff6ff;
-    --success: #15803d;
-    --success-soft: #f0fdf4;
-    --warning: #b45309;
-    --warning-soft: #fffbeb;
-    --danger: #dc2626;
-    --danger-soft: #fef2f2;
-    --radius: 12px;
-    --radius-sm: 8px;
-    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.04);
-    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.06), 0 2px 4px -2px rgb(0 0 0 / 0.04);
-    --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    --surface: #f5f5f7;
+    --surface-hover: #eaeaec;
+    --primary: #1d1d1f;
+    --primary-hover: #000000;
+    --accent: #0071e3;
+    --accent-hover: #0077ed;
+    --accent-soft: #e3f2fd;
+    --success: #34c759;
+    --success-soft: #e9f7ef;
+    --warning: #ff9f0a;
+    --warning-soft: #fdf3e3;
+    --danger: #ff3b30;
+    --danger-soft: #fdecec;
+    --radius: 14px;
+    --radius-sm: 10px;
+    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.04);
+    --shadow-md: 0 4px 12px 0 rgb(0 0 0 / 0.07), 0 1px 3px -1px rgb(0 0 0 / 0.04);
+    --transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { font-size: 16px; }
@@ -47,18 +47,19 @@
     background: var(--surface);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   a { color: inherit; text-decoration: none; }
   button { font: inherit; color: inherit; background: transparent; border: none; cursor: pointer; }
-  input, select, textarea { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px; outline: none; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(37 99 235 / 0.1); }
+  input, select, textarea { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 9px 12px; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(0 113 227 / 0.1); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
   /* ---------- Shell (layout base) ---------- */
   .lm-shell {
     display: grid;
     grid-template-columns: 260px 1fr;
-    grid-template-rows: 60px 1fr;
+    grid-template-rows: 56px 1fr;
     height: 100vh;
     overflow: hidden;
   }
@@ -67,42 +68,43 @@
   .lm-sidebar {
     grid-row: 1 / 3;
     grid-column: 1 / 2;
-    background: var(--ink);
-    color: #fff;
+    background: var(--bg);
+    color: var(--ink);
     display: flex;
     flex-direction: column;
     z-index: 40;
+    border-right: 1px solid var(--line);
   }
-  .lm-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); z-index: 45; opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 200ms ease; }
+  .lm-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 45; opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 200ms ease; }
   .lm-backdrop.lm-show { opacity: 1; visibility: visible; }
   @media (min-width: 901px) { .lm-backdrop { display: none !important; } }
   .lm-sidebar { transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 220ms ease; }
   @media (max-width: 900px) {
     .lm-sidebar {
-      position: fixed; top: 0; left: 0; bottom: 0; width: min(288px, 86vw);
+      position: fixed; top: 0; left: 0; bottom: 0; width: min(288px, 88vw);
       height: 100vh; height: 100dvh; transform: translateX(-100%);
       box-shadow: var(--shadow-md); z-index: 60;
     }
     .lm-sidebar.lm-open { transform: translateX(0); }
     .lm-sidebar-inner { padding: 16px; }
-    .lm-nav-item { padding: 12px 14px; font-size: 15px; min-height: 44px; }
-    .lm-brand { padding-bottom: 16px; }
-    .lm-sidebar-footer { padding: 16px 12px; }
+    .lm-nav-item { padding: 11px 14px; font-size: 15px; min-height: 46px; }
+    .lm-brand { padding-bottom: 18px; }
+    .lm-sidebar-footer { padding: 18px 12px; }
     .lm-menu-toggle { width: 44px; height: 44px; }
-    .lm-user-chip { padding: 6px 10px; }
-    .lm-sidebar-logout { display: flex; margin-top: 12px; }
+    .lm-user-chip { padding: 7px 12px; }
+    .lm-sidebar-logout { display: flex; margin-top: 14px; }
   }
-  .lm-sidebar-inner { padding: 24px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+  .lm-sidebar-inner { padding: 26px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
 
   .lm-header {
     grid-row: 1;
     grid-column: 2 / 3;
-    background: #fff;
+    background: var(--bg);
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 28px;
+    padding: 0 30px;
     z-index: 30;
   }
   @media (max-width: 900px) { .lm-header { padding: 0 16px; } }
@@ -112,130 +114,135 @@
     grid-column: 2 / 3;
     background: var(--surface);
     overflow-y: auto;
-    padding: 28px;
+    padding: 32px;
   }
-  @media (max-width: 900px) { .lm-main { padding: 16px; } }
+  @media (max-width: 900px) { .lm-main { padding: 20px; } }
 
   /* ---------- Brand ---------- */
-  .lm-brand { display: flex; align-items: center; gap: 10px; padding-bottom: 24px; border-bottom: 1px solid rgb(255 255 255 / 0.06); margin-bottom: 20px; }
-  .lm-brand-mark { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #2563eb, #1d4ed8); display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff; }
-  .lm-brand-name { font-weight: 700; font-size: 17px; letter-spacing: -0.5px; }
-  .lm-brand-name .lm-tag { font-weight: 400; font-size: 11px; opacity: 0.6; margin-left: 6px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .lm-brand { display: flex; align-items: center; gap: 10px; padding-bottom: 26px; border-bottom: 1px solid var(--line-soft); margin-bottom: 22px; }
+  .lm-brand-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), #0077ed); display: grid; place-items: center; font-weight: 700; font-size: 15px; color: #fff; }
+  .lm-brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.5px; }
+  .lm-brand-name .lm-tag { font-weight: 500; font-size: 11px; opacity: 0.5; margin-left: 6px; text-transform: uppercase; letter-spacing: 0.08em; }
 
   /* ---------- Navigation ---------- */
-  .lm-nav { display: flex; flex-direction: column; gap: 2px; margin-bottom: 24px; }
-  .lm-nav-section { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: rgb(156 163 175); padding: 0 10px; margin-top: 16px; margin-bottom: 8px; font-weight: 600; }
-  .lm-nav-item { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: var(--radius-sm); color: rgb(209 213 219); font-size: 14px; font-weight: 500; transition: var(--transition); white-space: nowrap; cursor: pointer; }
-  .lm-nav-item:hover { background: rgb(255 255 255 / 0.05); color: #fff; }
-  .lm-nav-item.lm-active { background: var(--accent-soft); color: var(--accent); }
-  .lm-nav-item svg { width: 18px; height: 18px; flex-shrink: 0; }
+  .lm-nav { display: flex; flex-direction: column; gap: 3px; margin-bottom: 26px; }
+  .lm-nav-section { font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); padding: 0 10px; margin-top: 18px; margin-bottom: 9px; font-weight: 600; }
+  .lm-nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 13px; border-radius: var(--radius-sm); color: var(--ink-soft); font-size: 14px; font-weight: 500; transition: var(--transition); white-space: nowrap; cursor: pointer; border: 1px solid transparent; }
+  .lm-nav-item:hover { background: var(--surface-hover); color: var(--ink); border-color: transparent; }
+  .lm-nav-item.lm-active { background: var(--accent-soft); color: var(--accent); border-color: rgb(0 113 227 / 0.2); }
+  .lm-nav-item svg { width: 18px; height: 18px; flex-shrink: 0; color: inherit; }
   .lm-nav-item .lm-label { flex: 1; }
-  .lm-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: rgb(255 255 255 / 0.1); color: #fff; font-size: 10px; font-weight: 600; flex-shrink: 0; }
+  .lm-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--line); color: var(--ink-soft); font-size: 10px; font-weight: 600; flex-shrink: 0; }
 
-  .lm-sidebar-footer { margin-top: auto; padding: 20px 12px; border-top: 1px solid rgb(255 255 255 / 0.06); color: rgb(156 163 175); font-size: 12px; line-height: 1.5; }
-  .lm-sidebar-footer .lm-plan { font-weight: 600; color: #fff; display: block; margin-bottom: 4px; }
+  .lm-sidebar-footer { margin-top: auto; padding: 22px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .lm-sidebar-footer .lm-plan { font-weight: 600; color: var(--ink); display: block; margin-bottom: 4px; }
 
   /* ---------- Header content ---------- */
-  .lm-menu-toggle { display: none; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--surface); align-items: center; justify-content: center; color: var(--ink-soft); }
+  .lm-menu-toggle { display: none; width: 38px; height: 38px; border-radius: var(--radius-sm); background: var(--surface); align-items: center; justify-content: center; color: var(--ink-soft); border: 1px solid var(--line); }
   @media (max-width: 900px) { .lm-menu-toggle { display: flex; } }
   .lm-menu-toggle svg { width: 20px; height: 20px; }
-  .lm-page-title { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
-  .lm-page-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .lm-page-title { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+  .lm-page-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
 
-  .lm-user-chip { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--ink-soft); }
-  .lm-user-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+  .lm-user-chip { display: flex; align-items: center; gap: 9px; padding: 7px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--ink-soft); transition: var(--transition); }
+  .lm-user-chip:hover { border-color: var(--accent); background: var(--bg); }
+  .lm-user-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex-shrink: 0; border: 1px solid rgb(0 113 227 / 0.15); }
 
   /* ---------- Main content ---------- */
-  .lm-main-header { margin-bottom: 24px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .lm-main-title { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
-  .lm-main-desc { color: var(--muted); font-size: 14px; margin-top: 4px; }
-  .lm-toolbar { display: flex; align-items: center; gap: 8px; }
+  .lm-main-header { margin-bottom: 28px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .lm-main-title { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
+  .lm-main-desc { color: var(--muted); font-size: 14.5px; margin-top: 5px; }
+  .lm-toolbar { display: flex; align-items: center; gap: 10px; }
 
   /* ---------- Components: Stat card ---------- */
-  .lm-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+  .lm-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-bottom: 28px; }
   @media (max-width: 900px) { .lm-stat-grid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) { .lm-stat-grid { grid-template-columns: 1fr; } }
-  .lm-stat-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); }
-  .lm-stat-card .lm-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-  .lm-stat-card .lm-value { font-size: 26px; font-weight: 700; color: var(--ink); letter-spacing: -0.5px; }
-  .lm-stat-card .lm-delta { font-size: 12px; font-weight: 600; margin-top: 2px; }
+  .lm-stat-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); transition: var(--transition); }
+  .lm-stat-card:hover { box-shadow: var(--shadow-md); border-color: rgb(0 113 227 / 0.15); }
+  .lm-stat-card .lm-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .lm-stat-card .lm-value { font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.5px; }
+  .lm-stat-card .lm-delta { font-size: 12px; font-weight: 600; margin-top: 3px; }
   .lm-stat-card .lm-delta.lm-up { color: var(--success); }
   .lm-stat-card .lm-delta.lm-down { color: var(--danger); }
-  .lm-stat-card .lm-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 18px; margin-top: 6px; align-self: flex-start; }
+  .lm-stat-card .lm-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 18px; margin-top: 6px; align-self: flex-start; }
   .lm-icon.lm-primary { background: var(--accent-soft); color: var(--accent); }
   .lm-icon.lm-success { background: var(--success-soft); color: var(--success); }
   .lm-icon.lm-warning { background: var(--warning-soft); color: var(--warning); }
   .lm-icon.lm-info { background: var(--surface); color: var(--muted); }
 
   /* ---------- Components: Section card ---------- */
-  .lm-section-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px; box-shadow: var(--shadow); margin-bottom: 20px; }
-  .lm-section-card > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-  .lm-section-title { font-size: 15px; font-weight: 700; color: var(--ink); letter-spacing: -0.3px; }
-  .lm-section-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .lm-action-group { display: flex; align-items: center; gap: 8px; }
+  .lm-section-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; box-shadow: var(--shadow); margin-bottom: 24px; }
+  .lm-section-card > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .lm-section-title { font-size: 16px; font-weight: 700; color: var(--ink); letter-spacing: -0.3px; }
+  .lm-section-sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .lm-action-group { display: flex; align-items: center; gap: 10px; }
 
   /* ---------- Components: Buttons ---------- */
-  .lm-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; transition: var(--transition); white-space: nowrap; border: 1px solid transparent; }
+  .lm-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: var(--radius-sm); font-size: 13.5px; font-weight: 600; transition: var(--transition); white-space: nowrap; border: 1px solid transparent; }
   .lm-btn.lm-primary { background: var(--primary); color: #fff; }
   .lm-btn.lm-primary:hover { background: var(--primary-hover); }
   .lm-btn.lm-secondary { background: var(--surface); color: var(--ink-soft); border-color: var(--line); }
-  .lm-btn.lm-secondary:hover { background: var(--surface-hover); color: var(--ink); }
+  .lm-btn.lm-secondary:hover { background: var(--surface-hover); color: var(--ink); border-color: var(--line); }
   .lm-btn.lm-ghost { color: var(--muted); }
   .lm-btn.lm-ghost:hover { color: var(--ink); background: var(--surface); }
-  .lm-btn.lm-sm { padding: 6px 10px; font-size: 12px; }
-  .lm-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .lm-btn.lm-sm { padding: 7px 12px; font-size: 12.5px; }
+  .lm-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
   /* ---------- Components: Table ---------- */
   .lm-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
   .lm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .lm-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); background: var(--surface); }
-  .lm-table td { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); color: var(--ink-soft); vertical-align: middle; }
+  .lm-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); background: var(--surface); }
+  .lm-table td { padding: 14px 16px; border-bottom: 1px solid var(--line-soft); color: var(--ink-soft); vertical-align: middle; }
   .lm-table tr:last-child td { border-bottom: none; }
   .lm-table tr:hover td { background: var(--surface-hover); }
   .lm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
   /* ---------- Components: Status / badges ---------- */
-  .lm-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .lm-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 600; }
   .lm-status.lm-active { background: var(--success-soft); color: var(--success); }
   .lm-status.lm-inactive { background: var(--danger-soft); color: var(--danger); }
   .lm-status.lm-pending { background: var(--warning-soft); color: var(--warning); }
 
-  .lm-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted); background: #fff; }
+  .lm-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted); background: #fff; }
 
   /* ---------- Components: Empty / loading ---------- */
-  .lm-empty { text-align: center; padding: 48px 24px; color: var(--muted); }
-  .lm-empty h3 { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+  .lm-empty { text-align: center; padding: 56px 24px; color: var(--muted); }
+  .lm-empty h3 { font-size: 16px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   .lm-loader { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
   .lm-loader span { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: lm-spin 0.8s linear infinite; }
   @keyframes lm-spin { to { transform: rotate(360deg); } }
 
   /* ---------- Components: Toast ---------- */
-  .lm-toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 16px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-md); display: none; z-index: 100; }
-  .lm-toast.lm-show { display: block; }
+  .lm-toast { position: fixed; bottom: 26px; right: 26px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-md); display: none; z-index: 100; }
+  .lm-toast.lm-show { display: block; animation: lm-toast-in 220ms ease; }
+  @keyframes lm-toast-in { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
   .lm-toast.lm-success { background: var(--success); }
 
   /* ---------- Components: Modal ---------- */
-  .lm-modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); display: none; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(2px); }
-  .lm-modal-overlay.lm-open { display: flex; }
-  .lm-modal { background: #fff; border-radius: 16px; padding: 24px; width: min(520px, 90vw); max-height: 85vh; overflow-y: auto; box-shadow: var(--shadow-md); }
-  .lm-modal > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-  .lm-modal-title { font-size: 16px; font-weight: 700; }
-  .lm-modal-close { padding: 6px; color: var(--muted); border-radius: var(--radius-sm); line-height: 1; }
+  .lm-modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); display: none; align-items: center; justify-content: center; z-index: 90; backdrop-filter: blur(4px); }
+  .lm-modal-overlay.lm-open { display: flex; animation: lm-fade-in 220ms ease; }
+  .lm-modal { background: #fff; border-radius: var(--radius); padding: 28px; width: min(560px, 92vw); max-height: 85vh; overflow-y: auto; box-shadow: var(--shadow-md); animation: lm-slide-up 260ms ease; }
+  @keyframes lm-slide-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes lm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  .lm-modal > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .lm-modal-title { font-size: 17px; font-weight: 700; }
+  .lm-modal-close { padding: 8px; color: var(--muted); border-radius: var(--radius-sm); line-height: 1; }
   .lm-modal-close:hover { color: var(--ink); background: var(--surface); }
-  .lm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .lm-modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 
   /* ---------- Components: Link box ---------- */
-  .lm-link-box { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .lm-link-box { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .lm-link-box input { flex: 1; font-size: 12px; font-family: ui-monospace, SFMono-Regular, monospace; }
 
   /* ---------- Components: Tabs ---------- */
-  .lm-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
-  .lm-tab { padding: 10px 16px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; transition: var(--transition); }
+  .lm-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .lm-tab { padding: 11px 18px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; transition: var(--transition); }
   .lm-tab:hover { color: var(--ink); background: var(--surface); }
-  .lm-tab.lm-active { color: var(--primary); border-bottom-color: var(--primary); background: var(--accent-soft); }
+  .lm-tab.lm-active { color: var(--accent); border-bottom-color: var(--accent); background: var(--accent-soft); }
 
   /* ---------- Components: Grid ---------- */
-  .lm-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .lm-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
   @media (max-width: 900px) { .lm-grid-3 { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) { .lm-grid-3 { grid-template-columns: 1fr; } }
 
@@ -244,31 +251,31 @@
   /* ---------- Account chip dropdown ---------- */
   .lm-user-wrap { position: relative; }
   .lm-user-chip { cursor: pointer; }
-  .lm-user-menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 232px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md); padding: 6px; z-index: 70; display: none; }
-  .lm-user-menu.lm-open { display: block; }
-  .lm-user-menu .lm-menu-head { padding: 8px 10px 10px; border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
-  .lm-user-menu .lm-menu-name { font-weight: 600; font-size: 13px; }
-  .lm-user-menu .lm-menu-sub { font-size: 11px; color: var(--muted); }
-  .lm-user-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-soft); min-height: 40px; }
+  .lm-user-menu { position: absolute; right: 0; top: calc(100% + 10px); min-width: 240px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-md); padding: 8px; z-index: 70; display: none; }
+  .lm-user-menu.lm-open { display: block; animation: lm-fade-in 180ms ease; }
+  .lm-user-menu .lm-menu-head { padding: 10px 12px 11px; border-bottom: 1px solid var(--line-soft); margin-bottom: 5px; }
+  .lm-user-menu .lm-menu-name { font-weight: 600; font-size: 14px; }
+  .lm-user-menu .lm-menu-sub { font-size: 11.5px; color: var(--muted); }
+  .lm-user-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 11px 14px; border-radius: var(--radius-sm); font-size: 13.5px; color: var(--ink-soft); min-height: 44px; transition: var(--transition); }
   .lm-user-menu button:hover { background: var(--surface-hover); color: var(--ink); }
   .lm-user-menu button.lm-danger { color: var(--danger); }
   .lm-user-menu button.lm-danger:hover { background: var(--danger-soft); }
 
   /* ---------- Create Chat-Vendedor modal ---------- */
-  .lm-form { display: flex; flex-direction: column; gap: 14px; }
-  .lm-field { display: flex; flex-direction: column; gap: 6px; }
-  .lm-field label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-  .lm-field input, .lm-field textarea { width: 100%; padding: 10px 12px; font-size: 14px; }
-  .lm-field textarea { resize: vertical; min-height: 84px; }
+  .lm-form { display: flex; flex-direction: column; gap: 16px; }
+  .lm-field { display: flex; flex-direction: column; gap: 7px; }
+  .lm-field label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .lm-field input, .lm-field textarea { width: 100%; padding: 11px 14px; font-size: 14px; }
+  .lm-field textarea { resize: vertical; min-height: 92px; }
   .lm-field .lm-hint { font-size: 12px; color: var(--muted); }
-  .lm-form-error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgb(220 38 38 / 0.2); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; }
-  .lm-form-success { background: var(--success-soft); color: var(--success); border: 1px solid rgb(21 128 61 / 0.2); border-radius: var(--radius-sm); padding: 12px; font-size: 13px; }
-  .lm-modal-wide { width: min(560px, 92vw); }
+  .lm-form-error { background: var(--danger-soft); color: var(--danger); border: 1px solid rgb(255 59 48 / 0.15); border-radius: var(--radius-sm); padding: 11px 14px; font-size: 13px; }
+  .lm-form-success { background: var(--success-soft); color: var(--success); border: 1px solid rgb(52 199 89 / 0.15); border-radius: var(--radius-sm); padding: 14px; font-size: 13px; }
+  .lm-modal-wide { width: min(600px, 92vw); }
   .lm-block { width: 100%; justify-content: center; }
   .lm-sidebar-logout { display: none; }
   @media (max-width: 520px) {
-    .lm-modal { padding: 18px; border-radius: 14px; }
-    .lm-modal-footer { flex-direction: column-reverse; }
+    .lm-modal { padding: 20px; border-radius: 16px; }
+    .lm-modal-footer { flex-direction: column-reverse; gap: 10px; }
     .lm-modal-footer .lm-btn { width: 100%; justify-content: center; }
   }
 
@@ -279,13 +286,74 @@
     .lm-toolbar { width: 100%; }
     .lm-action-group { flex-wrap: wrap; }
   }
-  .lm-card-list { display: grid; grid-template-columns: 1fr; gap: 12px; }
-  .lm-assistant-card { display: flex; flex-direction: column; gap: 10px; }
-  .lm-assistant-card .lm-assistant-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .lm-card-list { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .lm-assistant-card { display: flex; flex-direction: column; gap: 12px; }
+  .lm-assistant-card .lm-assistant-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
   .lm-assistant-card .lm-assistant-meta { font-size: 12px; color: var(--muted); word-break: break-all; }
-  .lm-assistant-card .lm-assistant-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .lm-assistant-card .lm-assistant-actions { display: flex; gap: 9px; flex-wrap: wrap; }
   @media (min-width: 641px) { .lm-card-list { grid-template-columns: 1fr 1fr; } }
-  </style>
+
+  /* ---------- CRM integrado (kanban + cards) ---------- */
+  .lm-crm-toolbar { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 16px; box-shadow: var(--shadow); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .lm-pill-count { background: var(--surface); color: var(--ink-soft); padding: 7px 14px; border-radius: var(--radius-pill); font-size: 0.8rem; font-weight: 700; border: 1px solid var(--line); }
+  .lm-kanban-board { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 18px; align-items: flex-start; }
+  .lm-kanban-column { min-width: 260px; max-width: 320px; flex: 1 0 260px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; max-height: 72vh; }
+  .lm-kanban-column-header { padding: 12px 16px; border-bottom: 1px solid var(--line-soft); background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; display: flex; align-items: center; justify-content: space-between; }
+  .lm-stage-name { font-weight: 700; font-size: 0.92rem; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .lm-stage-dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,0.05); }
+  .lm-stage-count { font-size: 0.82rem; color: var(--muted); background: rgba(0,0,0,0.04); padding: 2px 9px; border-radius: var(--radius-pill); }
+  .lm-kanban-cards { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .lm-kanban-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; box-shadow: var(--shadow); transition: var(--transition); }
+  .lm-kanban-card:hover { box-shadow: var(--shadow-md); border-color: rgb(0 113 227 / 0.15); }
+  .lm-kanban-card-head { display: flex; flex-direction: column; gap: 5px; }
+  .lm-kanban-card-head div:first-child { font-weight: 600; font-size: 0.96rem; color: var(--ink); }
+  .lm-kanban-card-head div:last-child { font-size: 0.85rem; color: var(--muted); }
+@media (max-width: 900px) { .lm-kanban-board { padding-bottom: 10px; } .lm-kanban-column { min-width: 230px; max-width: 280px; max-height: 64vh; } }
+
+/* ---------- CRM V2.0: pipeline moves, leads actions, conversations, history, appointments ---------- */
+.lm-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:0 0 16px; }
+.lm-toolbar-group { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.lm-btn-sm { padding:8px 14px; font-size:13px; }
+.lm-btn .lm-icon-btn { display:inline-flex; align-items:center; gap:6px; }
+.lm-icon-btn { background:none; border:none; cursor:pointer; color:var(--muted); padding:4px 6px; border-radius:6px; line-height:1; }
+.lm-icon-btn:hover { background:var(--surface-hover); color:var(--ink); }
+.lm-icon-btn.danger:hover { color:#dc2626; background:rgba(220,38,38,0.08); }
+.lm-kanban-card { cursor:pointer; }
+.lm-kanban-card .lm-kanban-actions { display:flex; gap:6px; margin-top:8px; opacity:0; transition:var(--transition); }
+.lm-kanban-card:hover .lm-kanban-actions { opacity:1; }
+.lm-kanban-card .lm-kanban-actions button { font-size:11px; }
+.lm-chip-stage { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:600; }
+.lm-conv-list { display:flex; flex-direction:column; gap:10px; }
+.lm-conv-item { display:flex; gap:14px; align-items:flex-start; padding:14px 16px; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); cursor:pointer; transition:var(--transition); }
+.lm-conv-item:hover { border-color:rgb(0 113 227 / 0.25); box-shadow:var(--shadow-md); }
+.lm-conv-avatar { width:42px; height:42px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0; }
+.lm-conv-main { flex:1; min-width:0; }
+.lm-conv-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.lm-conv-name { font-weight:600; color:var(--ink); }
+.lm-conv-preview { font-size:13px; color:var(--muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lm-conv-meta { display:flex; gap:10px; margin-top:6px; font-size:11px; color:var(--muted); flex-wrap:wrap; }
+.lm-conv-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0; }
+.lm-timeline { display:flex; flex-direction:column; gap:0; }
+.lm-tl-item { position:relative; padding:0 0 18px 22px; border-left:2px solid var(--line); margin-left:6px; }
+.lm-tl-item:last-child { border-left-color:transparent; padding-bottom:0; }
+.lm-tl-dot { position:absolute; left:-7px; top:3px; width:12px; height:12px; border-radius:50%; background:var(--accent); border:2px solid #fff; box-shadow:0 0 0 1px var(--line); }
+.lm-tl-body { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+.lm-tl-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+.lm-tl-type { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent); }
+.lm-tl-desc { font-size:13px; color:var(--ink-soft); }
+.lm-tl-time { font-size:11px; color:var(--muted); }
+.lm-detail-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:16px; }
+.lm-detail-card { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+.lm-detail-card .lm-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px; }
+.lm-detail-card .lm-value { font-size:14px; font-weight:600; color:var(--ink); word-break:break-word; }
+.lm-msg-thread { display:flex; flex-direction:column; gap:10px; max-height:320px; overflow-y:auto; padding:12px; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
+.lm-msg { max-width:80%; padding:10px 13px; border-radius:14px; font-size:13px; line-height:1.4; }
+.lm-msg.in { align-self:flex-start; background:#fff; border:1px solid var(--line); }
+.lm-msg.out { align-self:flex-end; background:var(--accent); color:#fff; }
+.lm-msg-time { font-size:10px; opacity:0.7; margin-top:4px; }
+.lm-form-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.lm-form-row .full { grid-column:1 / -1; }
+@media (max-width: 640px) { .lm-form-row { grid-template-columns:1fr; } .lm-conv-item { flex-direction:column; } .lm-conv-side { align-items:flex-start; flex-direction:row; } }
 </head>
 <body>
 
@@ -322,6 +390,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
           <span class="lm-label">Conversas</span>
         </button>
+        <button class="lm-nav-item" id="lm-nav-history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
+          <span class="lm-label">Histórico</span>
+        </button>
         <button class="lm-nav-item" id="lm-nav-scheduling">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
           <span class="lm-label">Agendamentos</span>
@@ -333,6 +405,10 @@
         <button class="lm-nav-item" id="lm-nav-simulator">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="12" rx="2" ry="2"></rect><line x1="3.5" y1="12" x2="20.5" y2="12"></line></svg>
           <span class="lm-label">Simulador</span>
+        </button>
+        <button class="lm-nav-item" id="lm-nav-whatsapp">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12c0-4.714-3.82-8.536-8.536-8.536S4.936 7.286 4.936 12c0 3.271 1.97 6.14 4.797 7.695L1 21l2.237-2.237A8.46 8.46 0 0 0 4.936 22c4.714 0 8.536-3.822 8.536-8.536z"></path><line x1="12" y1="15" x2="12.01" y2="15"></line><polyline points="22 12 18 12 15 15 15 10 18 10"></polyline><path d="M5.5 10.152c-.648-.803-1.012-1.807-1.012-2.848 0-1.177.45-2.273 1.268-3.076.818-.802 2.044-.978 3.304-.582 1.259.396 2.272 1.435 2.272 2.721 0 1.113-.529 2.113-1.426 2.807-.897.694-1.794 1.452-2.366 2.052z"></path>
+          <span class="lm-label">WhatsApp</span>
         </button>
         <div class="lm-nav-section">Configurações</div>
         <button class="lm-nav-item" id="lm-nav-billing">
@@ -455,18 +531,19 @@
 
     <section id="lm-view-crm" class="lm-section-card lm-hidden">
       <header>
-        <div><div class="lm-section-title">CRM</div><div class="lm-section-sub">Pipeline, leads, follow-ups e deals.</div></div>
+        <div><div class="lm-section-title">Pipeline</div><div class="lm-section-sub">Kanban do pipeline CRM. Use os botões para mover leads entre estágios.</div></div>
         <div class="lm-action-group">
-          <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenCRM()">Abrir CRM</button>
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadPipeline()">Atualizar</button>
         </div>
       </header>
-      <div id="lm-crmBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando CRM...</div></div></div>
+      <div id="lm-crmBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando pipeline...</div></div></div>
     </section>
 
     <section id="lm-view-leads" class="lm-section-card lm-hidden">
       <header>
-        <div><div class="lm-section-title">Leads</div><div class="section-sub">Leads capturados pelo widget de chat.</div></div>
+        <div><div class="lm-section-title">Leads</div><div class="section-sub">Leads do pipeline CRM (crm_leads). Visualize, crie, edite e consulte detalhes.</div></div>
         <div class="lm-action-group">
+          <button class="lm-btn lm-primary lm-sm" onclick="lmOpenLeadCreate()">+ Novo lead</button>
           <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadLeads()">Atualizar</button>
         </div>
       </header>
@@ -510,16 +587,41 @@
 
     <section id="lm-view-conversations" class="lm-section-card lm-hidden">
       <header>
-        <div><div class="lm-section-title">Conversas</div><div class="lm-section-sub">Histórico de conversas com seus assistentes.</div></div>
+        <div><div class="lm-section-title">Conversas</div><div class="lm-section-sub">Conversas reais com seus assistentes (widget e Chat-Vendedor).</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadConversations()">Atualizar</button>
+        </div>
       </header>
-      <div id="lm-conversationsBody"><div class="lm-empty"><h3>Conversas</h3><p>Em breve — integração com o histórico de conversas.</p></div></div>
+      <div id="lm-conversationsBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando conversas...</div></div></div>
+      <div id="lm-conversationDetail" class="lm-hidden" style="margin-top:16px;"></div>
+    </section>
+
+    <section id="lm-view-history" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">Histórico</div><div class="lm-section-sub">Atividades e interações unificadas do CRM.</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadHistory()">Atualizar</button>
+        </div>
+      </header>
+      <div id="lm-historyBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando histórico...</div></div></div>
     </section>
 
     <section id="lm-view-scheduling" class="lm-section-card lm-hidden">
       <header>
         <div><div class="lm-section-title">Agendamentos</div><div class="lm-section-sub">Consultas e compromissos agendados.</div></div>
+        <div class="lm-action-group">
+          <button class="lm-btn lm-primary lm-sm" onclick="lmOpenAppointmentCreate()">+ Novo agendamento</button>
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadAppointments()">Atualizar</button>
+        </div>
       </header>
-      <div id="lm-schedulingBody"><div class="lm-empty"><h3>Agendamentos</h3><p>Em breve — integração com o agendamento.</p></div></div>
+      <div id="lm-schedulingBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando agendamentos...</div></div></div>
+    </section>
+
+    <section id="lm-view-whatsapp" class="lm-section-card lm-hidden">
+      <header>
+        <div><div class="lm-section-title">WhatsApp</div><div class="lm-section-sub">Canal de mensageria — conecte, configure e acompanhe conversas.</div></div>
+      </header>
+      <div id="lm-whatsappBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando WhatsApp...</div></div></div>
     </section>
   </main>
 </div>
@@ -550,11 +652,13 @@
     crm: 'lm-view-crm',
     leads: 'lm-view-leads',
     conversations: 'lm-view-conversations',
+    history: 'lm-view-history',
     scheduling: 'lm-view-scheduling',
     publish: 'lm-view-publish',
     simulator: 'lm-view-simulator',
     billing: 'lm-view-billing',
-    settings: 'lm-view-settings'
+    settings: 'lm-view-settings',
+    whatsapp: 'lm-view-whatsapp'
   };
 
   function lmNavId(view) { return 'lm-nav-' + view; }
@@ -570,7 +674,7 @@
     const titles = {
       dashboard: 'Dashboard', assistants: 'Assistentes', crm: 'CRM', leads: 'Leads',
       conversations: 'Conversas', scheduling: 'Agendamentos',
-      publish: 'Publicação', simulator: 'Simulador', billing: 'Billing', settings: 'Configurações'
+      publish: 'Publicação', simulator: 'Simulador', billing: 'Billing', settings: 'Configurações', whatsapp: 'WhatsApp'
     };
     const t = titles[view] || view;
     document.getElementById('lm-pageTitle').textContent = t;
@@ -583,9 +687,14 @@
       lmSetActiveNav(view);
       if (view === 'dashboard') lmLoadStats();
       if (view === 'assistants') lmLoadAssistants();
+      if (view === 'crm') lmLoadPipeline();
       if (view === 'leads') lmLoadLeads();
+      if (view === 'conversations') lmLoadConversations();
+      if (view === 'history') lmLoadHistory();
+      if (view === 'scheduling') lmLoadAppointments();
       if (view === 'publish') lmLoadPublish();
       if (view === 'billing') lmLoadBilling();
+      if (view === 'whatsapp') lmLoadWhatsApp();
     });
   });
 
@@ -661,6 +770,239 @@
     try { data = await res.json(); } catch { data = {}; }
     if (!res.ok) throw new Error(data.error || 'Erro ' + res.status);
     return data;
+  }
+
+  /* ---------- Conversas, Histórico e Agendamentos (via /api/crm/*) ---------- */
+  async function lmLoadConversations() {
+    const el = document.getElementById('lm-conversationsBody');
+    const detail = document.getElementById('lm-conversationDetail');
+    lmShowLoading('lm-conversationsBody');
+    if (detail) detail.classList.add('lm-hidden');
+    try {
+      const data = await lmApi('/api/crm/conversations');
+      const convos = (data && data.conversations) ? data.conversations : [];
+      const total = data && data.total !== undefined ? data.total : convos.length;
+      const active = data && data.activeCount !== undefined ? data.activeCount : 0;
+      if (!convos.length) {
+        el.innerHTML = '<div class="lm-empty"><h3>Nenhuma conversa</h3><p>Conversas do widget e do Chat-Vendedor aparecerão aqui.</p></div>';
+        return;
+      }
+      let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + total + ' conversas</div><span class="lm-chip">' + active + ' ativas</span></div></div>';
+      html += '<div class="lm-conv-list">';
+      for (const c of convos.slice(0, 100)) {
+        const initial = ((c.nome || c.name || '?').charAt(0) || '?').toUpperCase();
+        const isClosed = c.conversation_status === 'closed';
+        html += '<div class="lm-conv-item" onclick="lmOpenConversationDetail(\'' + encodeURIComponent(c.lead_id || c.crm_lead_id || '') + '\', this)">' +
+          '<div class="lm-conv-avatar">' + lmEscapeHtml(initial) + '</div>' +
+          '<div class="lm-conv-main">' +
+            '<div class="lm-conv-top"><span class="lm-conv-name">' + lmEscapeHtml(c.nome || c.name || 'Visitante') + '</span>' +
+            '<span class="lm-chip">' + lmEscapeHtml(c.channel || 'web') + '</span>' +
+            '<span class="lm-chip">' + lmEscapeHtml(c.stage_name || 'Sem estágio') + '</span>' +
+            (isClosed ? '<span class="lm-chip">fechada</span>' : '') +
+            '</div>' +
+            '<div class="lm-conv-preview">' + lmEscapeHtml((c.last_message || c.message || '').slice(0, 140) || 'Sem mensagens') + '</div>' +
+            '<div class="lm-conv-meta">' +
+              '<span>' + lmEscapeHtml(c.email || c.email || '—') + '</span>' +
+              '<span>' + lmEscapeHtml(c.telefone || c.phone || '—') + '</span>' +
+              '<span>' + lmEscapeHtml(c.source || '—') + '</span>' +
+              '<span>' + (c.message_count || 0) + ' msgs</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="lm-conv-side">' +
+            '<span class="lm-chip">' + lmEscapeHtml(c.temperature || 'cold') + '</span>' +
+            '<span style="font-size:11px;color:var(--muted);">' + lmEscapeHtml(c.last_interaction ? new Date(c.last_interaction).toLocaleString() : '—') + '</span>' +
+          '</div>' +
+        '</div>';
+      }
+      html += '</div>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar conversas</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  async function lmOpenConversationDetail(leadId, anchorEl) {
+    const detail = document.getElementById('lm-conversationDetail');
+    if (!detail) return;
+    detail.classList.remove('lm-hidden');
+    detail.innerHTML = '<div class="lm-section-card"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando conversa...</div></div></div>';
+    if (!leadId) { detail.innerHTML = '<div class="lm-section-card"><div class="lm-empty"><h3>Lead inválido</h3></div></div>'; return; }
+    try {
+      const data = await lmApi('/api/crm/leads/' + encodeURIComponent(leadId) + '?include=full');
+      const d = data && data.lead ? data.lead : data;
+      const convos = (d && d.conversations) ? d.conversations : [];
+      let html = '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<div><div class="lm-section-title" style="font-size:16px;">Conversas de ' + lmEscapeHtml((d && (d.name || d.nome)) || 'Visitante') + '</div>' +
+        '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml((d && (d.email || '—')) + ' · ' + (d && (d.phone || d.telefone || '—'))) + '</div></div>' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="document.getElementById(\'lm-conversationDetail\').classList.add(\'lm-hidden\')">Fechar</button></div>';
+      if (!convos.length) {
+        html += '<div class="lm-empty"><h3>Sem mensagens</h3><p>Esta lead ainda não possui conversas registradas.</p></div>';
+      } else {
+        html += '<div class="lm-msg-thread">';
+        convos.slice(0, 100).forEach(m => {
+          const isUser = m.isUser || m.is_user;
+          html += '<div class="lm-msg ' + (isUser ? 'out' : 'in') + '">' + lmEscapeHtml(m.message || m.text || '') +
+            '<div class="lm-msg-time">' + lmEscapeHtml(m.timestamp ? new Date(m.timestamp).toLocaleString() : '') + '</div></div>';
+        });
+        html += '</div>';
+      }
+      detail.innerHTML = '<div class="lm-section-card">' + html + '</div>';
+    } catch (err) {
+      detail.innerHTML = '<div class="lm-section-card"><div class="lm-empty"><h3>Erro ao carregar conversa</h3><p>' + lmEscapeHtml(err.message) + '</p></div></div>';
+    }
+  }
+
+  async function lmLoadHistory() {
+    const el = document.getElementById('lm-historyBody');
+    lmShowLoading('lm-historyBody');
+    try {
+      const data = await lmApi('/api/crm/history');
+      const history = (data && data.history) ? data.history : [];
+      const total = data && data.total !== undefined ? data.total : history.length;
+      if (!history.length) {
+        el.innerHTML = '<div class="lm-empty"><h3>Nenhum histórico</h3><p>Atividades e interações aparecerão aqui.</p></div>';
+        return;
+      }
+      let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + total + ' eventos</div></div></div>';
+      html += '<div class="lm-section-card"><div class="lm-timeline">';
+      for (const h of history.slice(0, 200)) {
+        html += '<div class="lm-tl-item"><div class="lm-tl-dot"></div><div class="lm-tl-body">' +
+          '<div class="lm-tl-head"><span class="lm-tl-type">' + lmEscapeHtml(h.event_type || h.type || 'evento') + '</span>' +
+          '<span class="lm-tl-time">' + lmEscapeHtml(h.created_at ? new Date(h.created_at).toLocaleString() : '—') + '</span></div>' +
+          '<div class="lm-tl-desc">' + lmEscapeHtml(h.description || h.event_type || '') + '</div>' +
+          (h.lead_name ? '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Lead: ' + lmEscapeHtml(h.lead_name) + '</div>' : '') +
+          '</div></div>';
+      }
+      html += '</div></div>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar histórico</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  let lmAppointmentEditId = null;
+  async function lmLoadAppointments() {
+    const el = document.getElementById('lm-schedulingBody');
+    lmShowLoading('lm-schedulingBody');
+    try {
+      const data = await lmApi('/api/crm/appointments');
+      const appts = (data && data.appointments) ? data.appointments : [];
+      if (!appts.length) {
+        el.innerHTML = '<div class="lm-empty"><h3>Nenhum agendamento</h3><p>Clique em "+ Novo agendamento" para criar o primeiro.</p></div>';
+        return;
+      }
+      let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + appts.length + ' agendamentos</div></div></div>';
+      html += '<div class="lm-table-wrap"><table class="lm-table"><thead><tr><th>Lead</th><th>Quando</th><th>Status</th><th>Observação</th><th>Ações</th></tr></thead><tbody>';
+      for (const a of appts) {
+        html += '<tr><td>' + lmEscapeHtml(a.lead_id ? String(a.lead_id).slice(0, 8) + '…' : '—') + '</td>' +
+          '<td>' + lmEscapeHtml(a.datetime || a.scheduled_at || '—') + '</td>' +
+          '<td><span class="lm-chip">' + lmEscapeHtml(a.status || 'pendente') + '</span></td>' +
+          '<td>' + lmEscapeHtml((a.notes || '').slice(0, 80) || '—') + '</td>' +
+          '<td><div style="display:flex;gap:6px;">' +
+            '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAppointmentEdit(\'' + encodeURIComponent(a.id) + '\')">Editar</button>' +
+            '<button class="lm-btn lm-secondary lm-sm" onclick="lmDeleteAppointment(\'' + encodeURIComponent(a.id) + '\')">Excluir</button>' +
+          '</div></td></tr>';
+      }
+      html += '</tbody></table></div>';
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar agendamentos</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  function lmAppointmentForm(a) {
+    return `
+      <div class="lm-form">
+        <div class="lm-form-row">
+          <div><label for="lm_ap_lead">Lead id</label><input type="text" id="lm_ap_lead" value="${a && a.lead_id ? lmEscapeHtml(a.lead_id) : ''}"></div>
+          <div><label for="lm_ap_datetime">Quando</label><input type="datetime-local" id="lm_ap_datetime" value="${a && a.datetime ? lmEscapeHtml(String(a.datetime).replace('Z','')).slice(0,16) : ''}"></div>
+          <div><label for="lm_ap_status">Status</label><select id="lm_ap_status">
+            <option value="pendente" ${a && a.status === 'pendente' ? 'selected' : ''}>pendente</option>
+            <option value="confirmado" ${a && a.status === 'confirmado' ? 'selected' : ''}>confirmado</option>
+            <option value="concluido" ${a && a.status === 'concluido' ? 'selected' : ''}>concluído</option>
+            <option value="cancelado" ${a && a.status === 'cancelado' ? 'selected' : ''}>cancelado</option>
+          </select></div>
+          <div class="full"><label for="lm_ap_notes">Observação</label><textarea id="lm_ap_notes" rows="2">${a && a.notes ? lmEscapeHtml(a.notes) : ''}</textarea></div>
+        </div>
+        <div id="lm_ap_error" class="lm-form-error" style="display:none;"></div>
+      </div>
+    `;
+  }
+
+  function lmShowAppointmentError(msg) {
+    const box = document.getElementById('lm_ap_error');
+    if (box) { box.textContent = msg; box.style.display = 'block'; }
+  }
+
+  function lmOpenAppointmentCreate() {
+    lmAppointmentEditId = null;
+    document.getElementById('lm-modalTitle').textContent = 'Novo agendamento';
+    document.getElementById('lm-modalBody').innerHTML = lmAppointmentForm(null);
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalCancel">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalSave">Salvar</button>
+    `;
+    document.getElementById('lm_modalCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalSave').onclick = lmSaveAppointment;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+  }
+
+  async function lmOpenAppointmentEdit(id) {
+    lmAppointmentEditId = id;
+    document.getElementById('lm-modalTitle').textContent = 'Editar agendamento';
+    document.getElementById('lm-modalBody').innerHTML = '<div class="lm-empty"><div class="lm-loader"><span></span> Carregando...</div></div>';
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalCancel">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalSave">Salvar</button>
+    `;
+    document.getElementById('lm_modalCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalSave').onclick = lmSaveAppointment;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    try {
+      const data = await lmApi('/api/crm/appointments');
+      const appts = (data && data.appointments) ? data.appointments : [];
+      const a = appts.find(x => x.id === id) || null;
+      if (a) document.getElementById('lm-modalBody').innerHTML = lmAppointmentForm(a);
+    } catch (_) { /* segue com formulário vazio */ }
+  }
+
+  async function lmSaveAppointment() {
+    const btn = document.getElementById('lm_modalSave');
+    if (btn) btn.disabled = true;
+    const errBox = document.getElementById('lm_ap_error');
+    if (errBox) errBox.style.display = 'none';
+    const payload = {
+      lead_id: (document.getElementById('lm_ap_lead').value || '').trim() || null,
+      datetime: (document.getElementById('lm_ap_datetime').value || '').trim() || null,
+      status: document.getElementById('lm_ap_status').value,
+      notes: (document.getElementById('lm_ap_notes').value || '').trim() || null
+    };
+    if (!payload.lead_id) { lmShowAppointmentError('Lead id é obrigatório.'); if (btn) btn.disabled = false; return; }
+    try {
+      if (lmAppointmentEditId) {
+        await lmApi('/api/crm/appointments/' + encodeURIComponent(lmAppointmentEditId), 'PUT', payload);
+        lmToast('Agendamento atualizado.', 'success');
+      } else {
+        await lmApi('/api/crm/appointments', 'POST', payload);
+        lmToast('Agendamento criado.', 'success');
+      }
+      lmCloseModal();
+      lmLoadAppointments();
+    } catch (err) {
+      lmShowAppointmentError(err.message);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function lmDeleteAppointment(id) {
+    if (!confirm('Excluir este agendamento?')) return;
+    try {
+      await lmApi('/api/crm/appointments/' + encodeURIComponent(id), 'DELETE');
+      lmToast('Agendamento excluído.', 'success');
+      lmLoadAppointments();
+    } catch (err) {
+      lmToast('Erro ao excluir: ' + err.message);
+    }
   }
 
   /* ---------- Bootstrap de sessão: recupera apiKey do cookie (BUG-DASH-003 equivalente) ---------- */
@@ -839,15 +1181,29 @@
     }
   }
 
+  function lmLeadStageName(l) {
+    if (l.stage_name) return l.stage_name;
+    if (l.stage_id) {
+      // Não temos o nome do estágio por id aqui; fallback para id curto
+      const short = String(l.stage_id).slice(0, 8);
+      return 'Estágio ' + (short || '?');
+    }
+    return 'Novo';
+  }
+
   function lmLeadCardHtml(l) {
     return '<div class="lm-stat-card lm-assistant-card">' +
       '<div class="lm-assistant-head">' +
         '<div><div style="font-weight:600;">' + lmEscapeHtml(l.name || l.nome || '—') + '</div>' +
         '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(l.email || '—') + '</div></div>' +
-        '<span class="lm-chip">' + lmEscapeHtml(l.stage || 'Novo') + '</span>' +
+        '<span class="lm-chip">' + lmEscapeHtml(lmLeadStageName(l)) + '</span>' +
       '</div>' +
       '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(l.phone || l.telefone || '—') + '</div>' +
       '<div style="margin-top:4px;"><span class="lm-chip">Fonte: ' + lmEscapeHtml(l.source || 'widget') + '</span></div>' +
+      '<div style="margin-top:8px;display:flex;gap:8px;">' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenLeadEdit(\'' + encodeURIComponent(l.id) + '\')">Editar</button>' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenLeadDetails(\'' + encodeURIComponent(l.id) + '\')">Detalhes</button>' +
+      '</div>' +
     '</div>';
   }
 
@@ -861,12 +1217,185 @@
       el.innerHTML = '<div class="lm-card-list">' + list.map(lmLeadCardHtml).join('') + '</div>';
       return;
     }
-    let html = '<div class="lm-table-wrap"><table class="lm-table"><thead><tr><th>Nome</th><th>Email</th><th>Telefone</th><th>Fonte</th><th>Estágio</th></tr></thead><tbody>';
+    let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + list.length + ' leads</div></div></div>';
+    html += '<div class="lm-table-wrap"><table class="lm-table"><thead><tr><th>Nome</th><th>Email</th><th>Telefone</th><th>Fonte</th><th>Estágio</th><th>Ações</th></tr></thead><tbody>';
     for (const l of list) {
-      html += `<tr><td>${lmEscapeHtml(l.name || l.nome || '—')}</td><td>${lmEscapeHtml(l.email || '—')}</td><td>${lmEscapeHtml(l.phone || l.telefone || '—')}</td><td><span class="lm-chip">${lmEscapeHtml(l.source || 'widget')}</span></td><td><span class="lm-chip">${lmEscapeHtml(l.stage || 'Novo')}</span></td></tr>`;
+      html += '<tr><td>' + lmEscapeHtml(l.name || l.nome || '—') + '</td>' +
+        '<td>' + lmEscapeHtml(l.email || '—') + '</td>' +
+        '<td>' + lmEscapeHtml(l.phone || l.telefone || '—') + '</td>' +
+        '<td><span class="lm-chip">' + lmEscapeHtml(l.source || 'widget') + '</span></td>' +
+        '<td><span class="lm-chip">' + lmEscapeHtml(lmLeadStageName(l)) + '</span></td>' +
+        '<td><div style="display:flex;gap:6px;">' +
+          '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenLeadEdit(\'' + encodeURIComponent(l.id) + '\')">Editar</button>' +
+          '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenLeadDetails(\'' + encodeURIComponent(l.id) + '\')">Detalhes</button>' +
+        '</div></td></tr>';
     }
     html += '</tbody></table></div>';
     el.innerHTML = html;
+  }
+
+  /* ---------- Leads: criar / editar / detalhes (via /api/crm/leads) ---------- */
+  let lmLeadEditId = null;
+
+  async function lmOpenLeadCreate() {
+    lmLeadEditId = null;
+    document.getElementById('lm-modalTitle').textContent = 'Novo lead';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form">
+        <div class="lm-form-row">
+          <div><label for="lm_l_name">Nome *</label><input type="text" id="lm_l_name" required></div>
+          <div><label for="lm_l_email">Email *</label><input type="email" id="lm_l_email" required></div>
+          <div><label for="lm_l_phone">Telefone</label><input type="text" id="lm_l_phone"></div>
+          <div><label for="lm_l_source">Fonte</label><input type="text" id="lm_l_source" value="manual"></div>
+          <div><label for="lm_l_stage">Estágio (id)</label><input type="text" id="lm_l_stage" placeholder="opcional"></div>
+          <div><label for="lm_l_value">Valor estimado</label><input type="number" id="lm_l_value" min="0" step="0.01"></div>
+        </div>
+        <div id="lm_l_error" class="lm-form-error" style="display:none;"></div>
+      </div>
+    `;
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalCancel">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalSave">Salvar lead</button>
+    `;
+    document.getElementById('lm_modalCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalSave').onclick = lmSaveLead;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+  }
+
+  async function lmOpenLeadEdit(id) {
+    lmLeadEditId = id;
+    document.getElementById('lm-modalTitle').textContent = 'Editar lead';
+    document.getElementById('lm-modalBody').innerHTML = '<div class="lm-empty"><div class="lm-loader"><span></span> Carregando...</div></div>';
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalCancel">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalSave">Salvar</button>
+    `;
+    document.getElementById('lm_modalCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalSave').onclick = lmSaveLeadEdit;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    try {
+      const data = await lmApi('/api/crm/leads/' + encodeURIComponent(id) + '?include=full');
+      const l = data && (data.lead || data);
+      document.getElementById('lm-modalBody').innerHTML = `
+        <div class="lm-form">
+          <div class="lm-form-row">
+            <div><label for="lm_l_name">Nome *</label><input type="text" id="lm_l_name" required value="${lmEscapeHtml(l.name || l.nome || '')}"></div>
+            <div><label for="lm_l_email">Email *</label><input type="email" id="lm_l_email" required value="${lmEscapeHtml(l.email || '')}"></div>
+            <div><label for="lm_l_phone">Telefone</label><input type="text" id="lm_l_phone" value="${lmEscapeHtml(l.phone || l.telefone || '')}"></div>
+            <div><label for="lm_l_source">Fonte</label><input type="text" id="lm_l_source" value="${lmEscapeHtml(l.source || 'manual')}"></div>
+            <div><label for="lm_l_stage">Estágio (id)</label><input type="text" id="lm_l_stage" value="${lmEscapeHtml(l.stage_id || '')}"></div>
+            <div><label for="lm_l_value">Valor estimado</label><input type="number" id="lm_l_value" min="0" step="0.01" value="${l.estimated_value !== undefined ? l.estimated_value : ''}"></div>
+          </div>
+          <div id="lm_l_error" class="lm-form-error" style="display:none;"></div>
+        </div>
+      `;
+    } catch (err) {
+      document.getElementById('lm-modalBody').innerHTML = '<div class="lm-empty"><h3>Erro ao carregar lead</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  function lmReadLeadForm() {
+    return {
+      name: (document.getElementById('lm_l_name').value || '').trim(),
+      email: (document.getElementById('lm_l_email').value || '').trim(),
+      phone: (document.getElementById('lm_l_phone').value || '').trim(),
+      source: (document.getElementById('lm_l_source').value || 'manual').trim(),
+      stage_id: (document.getElementById('lm_l_stage').value || '').trim() || null,
+      estimated_value: parseFloat(document.getElementById('lm_l_value').value) || 0
+    };
+  }
+
+  function lmShowLeadError(msg) {
+    const box = document.getElementById('lm_l_error');
+    if (box) { box.textContent = msg; box.style.display = 'block'; }
+  }
+
+  async function lmSaveLead() {
+    const btn = document.getElementById('lm_modalSave');
+    if (btn) btn.disabled = true;
+    const errBox = document.getElementById('lm_l_error');
+    if (errBox) errBox.style.display = 'none';
+    const payload = lmReadLeadForm();
+    if (!payload.name || !payload.email) { lmShowLeadError('Nome e email são obrigatórios.'); if (btn) btn.disabled = false; return; }
+    try {
+      const data = await lmApi('/api/crm/leads', 'POST', payload);
+      lmCloseModal();
+      lmToast('Lead criado com sucesso.', 'success');
+      lmLoadLeads();
+    } catch (err) {
+      lmShowLeadError(err.message);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function lmSaveLeadEdit() {
+    const btn = document.getElementById('lm_modalSave');
+    if (btn) btn.disabled = true;
+    const errBox = document.getElementById('lm_l_error');
+    if (errBox) errBox.style.display = 'none';
+    if (!lmLeadEditId) { lmCloseModal(); return; }
+    const payload = lmReadLeadForm();
+    if (!payload.name || !payload.email) { lmShowLeadError('Nome e email são obrigatórios.'); if (btn) btn.disabled = false; return; }
+    try {
+      await lmApi('/api/crm/leads/' + encodeURIComponent(lmLeadEditId), 'PUT', payload);
+      lmCloseModal();
+      lmToast('Lead atualizado.', 'success');
+      lmLoadLeads();
+      lmLoadPipeline();
+    } catch (err) {
+      lmShowLeadError(err.message);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function lmOpenLeadDetails(id) {
+    document.getElementById('lm-modalTitle').textContent = 'Detalhes do lead';
+    document.getElementById('lm-modalBody').innerHTML = '<div class="lm-empty"><div class="lm-loader"><span></span> Carregando detalhes...</div></div>';
+    document.getElementById('lm-modalFooter').innerHTML = '<button class="lm-btn lm-secondary" id="lm_modalClose2">Fechar</button>';
+    document.getElementById('lm_modalClose2').onclick = lmCloseModal;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    try {
+      const data = await lmApi('/api/crm/leads/' + encodeURIComponent(id) + '?include=full');
+      const d = data && data.lead ? data.lead : data;
+      const activities = (d && d.activities) ? d.activities : [];
+      const appointments = (d && d.appointments) ? d.appointments : [];
+      const convos = (d && d.conversations) ? d.conversations : [];
+      const deals = (d && d.deals) ? d.deals : [];
+      const stageName = d.stage_name || (d.stage_id ? 'Estágio ' + String(d.stage_id).slice(0, 8) : 'Novo');
+      let html = '<div class="lm-detail-grid">' +
+        '<div class="lm-detail-card"><div class="lm-label">Nome</div><div class="lm-value">' + lmEscapeHtml(d.name || d.nome || '—') + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Email</div><div class="lm-value">' + lmEscapeHtml(d.email || '—') + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Telefone</div><div class="lm-value">' + lmEscapeHtml(d.phone || d.telefone || '—') + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Fonte</div><div class="lm-value">' + lmEscapeHtml(d.source || '—') + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Estágio</div><div class="lm-value">' + lmEscapeHtml(stageName) + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Temperatura</div><div class="lm-value">' + lmEscapeHtml(d.temperature || '—') + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Score</div><div class="lm-value">' + lmEscapeHtml(String(d.score !== undefined ? d.score : '—')) + '</div></div>' +
+        '<div class="lm-detail-card"><div class="lm-label">Valor estimado</div><div class="lm-value">R$ ' + lmFmt(d.estimated_value !== undefined && d.estimated_value !== null ? Number(d.estimated_value).toFixed(2) : '0,00') + '</div></div>' +
+      '</div>';
+      if (convos.length) {
+        html += '<div class="lm-section-title" style="font-size:14px;margin:16px 0 8px;">Conversas</div><div class="lm-conv-list">' +
+          convos.slice(0, 10).map(c => '<div class="lm-conv-item"><div class="lm-conv-avatar">' + lmEscapeHtml((c.nome || c.name || '?').charAt(0).toUpperCase()) + '</div><div class="lm-conv-main"><div class="lm-conv-top"><span class="lm-conv-name">' + lmEscapeHtml(c.nome || c.name || 'Visitante') + '</span><span class="lm-chip">' + lmEscapeHtml(c.channel || 'web') + '</span></div><div class="lm-conv-preview">' + lmEscapeHtml((c.last_message || c.message || '').slice(0, 120)) + '</div></div></div>').join('') +
+          '</div>';
+      }
+      if (deals.length) {
+        html += '<div class="lm-section-title" style="font-size:14px;margin:16px 0 8px;">Deals</div><div class="lm-table-wrap"><table class="lm-table"><thead><tr><th>Valor</th><th>Status</th><th>Probabilidade</th></tr></thead><tbody>' +
+          deals.map(dl => '<tr><td>R$ ' + lmFmt(dl.value !== undefined ? Number(dl.value).toFixed(2) : '0,00') + '</td><td>' + lmEscapeHtml(dl.status || '—') + '</td><td>' + lmEscapeHtml(dl.probability !== undefined ? dl.probability + '%' : '—') + '</td></tr>').join('') +
+          '</tbody></table></div>';
+      }
+      if (appointments.length) {
+        html += '<div class="lm-section-title" style="font-size:14px;margin:16px 0 8px;">Agendamentos</div><div class="lm-table-wrap"><table class="lm-table"><thead><tr><th>Quando</th><th>Status</th></tr></thead><tbody>' +
+          appointments.map(ap => '<tr><td>' + lmEscapeHtml(ap.datetime || ap.scheduled_at || '—') + '</td><td>' + lmEscapeHtml(ap.status || '—') + '</td></tr>').join('') +
+          '</tbody></table></div>';
+      }
+      if (activities.length) {
+        html += '<div class="lm-section-title" style="font-size:14px;margin:16px 0 8px;">Atividades</div><div class="lm-timeline">' +
+          activities.slice(0, 20).map(a => '<div class="lm-tl-item"><div class="lm-tl-dot"></div><div class="lm-tl-body"><div class="lm-tl-head"><span class="lm-tl-type">' + lmEscapeHtml(a.type || a.event_type || 'atividade') + '</span><span class="lm-tl-time">' + lmEscapeHtml(a.created_at || new Date().toISOString()) + '</span></div><div class="lm-tl-desc">' + lmEscapeHtml(a.description || '') + '</div></div></div>').join('') +
+          '</div>';
+      }
+      document.getElementById('lm-modalBody').innerHTML = html;
+    } catch (err) {
+      document.getElementById('lm-modalBody').innerHTML = '<div class="lm-empty"><h3>Erro ao carregar detalhes</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
   }
 
   async function lmLoadBilling() {
@@ -879,12 +1408,133 @@
     }
   }
 
+  /* ---------- WhatsApp canal (APIs existentes: /api/whatsapp/*) ---------- */
+  async function lmLoadWhatsApp() {
+    const el = document.getElementById('lm-whatsappBody');
+    lmShowLoading('lm-whatsappBody');
+    try {
+      const [settingsRes, statusRes] = await Promise.all([
+        lmApi('/api/whatsapp/settings').catch(() => ({ configured: false, operational: false })),
+        lmApi('/api/whatsapp/saas/status').catch(() => ({ status: 'unknown', operational: false }))
+      ]);
+      const configured = settingsRes && settingsRes.configured === true;
+      const operational = settingsRes && settingsRes.operational !== false;
+      const status = statusRes && statusRes.status ? statusRes.status : 'not_configured';
+      const provider = settingsRes && settingsRes.settings ? settingsRes.settings.provider : null;
+      const phone = statusRes && statusRes.phone ? statusRes.phone : null;
+      const pushName = statusRes && statusRes.pushName ? statusRes.pushName : null;
+
+      let html = '';
+      if (!operational) {
+        html = '<div class="lm-empty"><h3>WhatsApp indisponível</h3><p>O canal WhatsApp está temporariamente desativado nesta plataforma. Quando ativado, você poderá conectar uma conta Business via Twilio, Evolution API ou Meta Cloud API.</p></div>';
+      } else if (!configured) {
+        html = '<div class="lm-section-card"><div style="display:flex;flex-direction:column;gap:16px;"><div><div style="font-weight:700;font-size:16px;color:var(--ink);margin-bottom:6px;">Conectar WhatsApp Business</div><p style="color:var(--muted);font-size:13px;">Escolha um provedor e configure as credenciais para começar a receber mensagens pelo WhatsApp.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap;"><button class="lm-btn lm-secondary lm-sm" onclick="lmToast(\'Configuração Twilio: em breve.\')">Twilio</button><button class="lm-btn lm-secondary lm-sm" onclick="lmToast(\'Configuração Evolution API: em breve.\')">Evolution API</button><button class="lm-btn lm-secondary lm-sm" onclick="lmToast(\'Configuração Meta Cloud API: em breve.\')">Meta</button></div><div style="font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;">Cada cliente utiliza sua própria conta Meta Business/WABA e assume os custos da Meta. URLs de webhook são geradas por tenant.</div></div></div>';
+      } else {
+        const connected = status === 'connected';
+        html = '<div class="lm-grid-3"><div class="lm-stat-card"><div class="lm-label">Status da conexão</div><div class="lm-value">' + (connected ? 'Conectado' : 'Desconectado') + '</div><div class="lm-delta lm-' + (connected ? 'up' : 'down') + '">' + (connected ? 'Operacional' : 'Precisa de reconexão') + '</div></div><div class="lm-stat-card"><div class="lm-label">Provedor</div><div class="lm-value">' + (provider || '—') + '</div><div class="lm-delta lm-up">Canal ativo</div></div><div class="lm-stat-card"><div class="lm-label">Número</div><div class="lm-value">' + (phone || '—') + '</div><div class="lm-delta lm-up">' + (pushName ? pushName : '—') + '</div></div></div><div class="lm-section-card" style="margin-top:16px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px;"><div><div style="font-weight:700;font-size:16px;color:var(--ink);margin-bottom:4px;">Gerenciar canal</div><p style="color:var(--muted);font-size:13px;">Acompanhe o estado da conexão e as mensagens recebidas.</p></div><div style="display:flex;gap:8px;"><button class="lm-btn lm-secondary lm-sm" onclick="lmToast(\'Atualizar status: em breve.\')">Atualizar status</button><button class="lm-btn lm-primary lm-sm" onclick="lmToast(\'Desconectar: em breve.\')">Desconectar</button></div></div></div>';
+      }
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>WhatsApp indisponível</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  /* ---------- Pipeline CRM (fonte: crm_leads via /api/crm/leads?view=kanban) ---------- */
+  async function lmLoadPipeline() {
+    const el = document.getElementById('lm-crmBody');
+    lmShowLoading('lm-crmBody');
+    try {
+      const data = await lmApi('/api/crm/leads?view=kanban');
+      const stages = (data && data.stages) ? data.stages : [];
+      lmRenderPipeline(stages);
+    } catch (err) {
+      el.innerHTML = '<div class="lm-empty"><h3>Pipeline indisponível</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+    }
+  }
+
+  function lmStageColor(stage) {
+    const map = {
+      'Novo': 'var(--ink-soft)',
+      'Em Andamento': 'var(--info)',
+      'Proposta': 'var(--warning)',
+      'Fechado': 'var(--success)',
+      'Perdido': 'var(--danger)'
+    };
+    return map[stage] || 'var(--muted)';
+  }
+
+  async function lmMoveLead(leadId, stageId, btnEl) {
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Movendo...'; }
+    try {
+      await lmApi('/api/crm/leads/' + encodeURIComponent(leadId) + '/stage', 'PUT', { stage_id: stageId });
+      lmToast('Lead movido para o novo estágio.', 'success');
+      lmLoadPipeline();
+    } catch (err) {
+      lmToast('Erro ao mover lead: ' + err.message);
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Mover'; }
+    }
+  }
+
+  function lmRenderPipeline(stages) {
+    const el = document.getElementById('lm-crmBody');
+    if (!stages || stages.length === 0) {
+      el.innerHTML = '<div class="lm-empty"><h3>Nenhum lead no pipeline</h3><p>Leads capturados pelo widget e sincronizados aparecerão aqui.</p></div>';
+      return;
+    }
+    let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' +
+      stages.reduce((a, s) => a + (s.leads ? s.leads.length : 0), 0) + ' leads</div>' +
+      '<span style="font-size:12px;color:var(--muted);">Use "Mover" em cada lead para trocar de estágio.</span></div></div>';
+    html += '<div class="lm-kanban-board">';
+    for (let si = 0; si < stages.length; si++) {
+      const s = stages[si];
+      const items = s.leads || [];
+      const nextStage = stages[si + 1] || null;
+      const color = lmStageColor(s.name);
+      html += '<div class="lm-kanban-column"><div class="lm-kanban-column-header"><div class="lm-stage-name"><span class="lm-stage-dot" style="background:' + color + '"></span>' + lmEscapeHtml(s.name) + '</div><span class="lm-stage-count">' + items.length + '</span></div><div class="lm-kanban-cards">';
+      for (const l of items) {
+        html += '<div class="lm-kanban-card"><div class="lm-kanban-card-head"><div style="font-weight:600;">' + lmEscapeHtml(l.name || l.nome || 'Lead') + '</div><div style="font-size:11px;color:var(--muted);">' + lmEscapeHtml(l.email || l.phone || l.telefone || '—') + '</div></div>';
+        if (l.score !== undefined && l.score !== null) {
+          html += '<div style="font-size:11px;color:var(--muted);margin-top:4px;">Score: ' + lmEscapeHtml(String(l.score)) + ' · Temp: ' + lmEscapeHtml(l.temperature || '—') + '</div>';
+        }
+        if (nextStage) {
+          html += '<div class="lm-kanban-actions"><button class="lm-btn lm-secondary lm-sm" onclick="lmMoveLead(\'' + encodeURIComponent(l.id) + '\', \'' + encodeURIComponent(nextStage.id) + '\', this)">Mover para ' + lmEscapeHtml(nextStage.name) + '</button></div>';
+        } else {
+          html += '<div class="lm-kanban-actions"><button class="lm-btn lm-secondary lm-sm" disabled>Último estágio</button></div>';
+        }
+        html += '</div>';
+      }
+      html += '</div></div>';
+    }
+    html += '</div>';
+    el.innerHTML = html;
+  }
+
   function lmRenderBillingBody(data) {
     const el = document.getElementById('lm-billingBody');
-    const deals = data && data.deals ? data.deals : {};
-    const followup = data && data.followup ? data.followup : {};
-    const totalFollowup = Object.values(followup).reduce((a, b) => a + b, 0);
-    el.innerHTML = '<div class="lm-grid-3"><div class="lm-stat-card"><div class="lm-label">Receita estimada</div><div class="lm-value">R$ ' + lmFmt(deals.totalValue ? deals.totalValue.toFixed(2) : '0,00') + '</div><div class="lm-delta lm-up">Pendente</div></div><div class="lm-stat-card"><div class="lm-label">Deals abertos</div><div class="lm-value">' + lmFmt(deals.totalDeals) + '</div><div class="lm-delta lm-up">Ativos</div></div><div class="lm-stat-card"><div class="lm-label">Seguimentos</div><div class="lm-value">' + lmFmt(totalFollowup) + '</div><div class="lm-delta lm-up">Agendados</div></div></div>';
+    // A API /api/crm/analytics retorna { success, analytics: {...} }
+    const a = (data && data.analytics) ? data.analytics : (data && data.deals ? data : {});
+    const deals = a.deals || {};
+    const followup = a.followup || {};
+    const byStage = a.byStage || [];
+    const byTemperature = a.byTemperature || {};
+    const totalLeads = a.totalLeads !== undefined ? a.totalLeads : 0;
+    const totalFollowup = Object.values(followup).reduce((x, y) => x + (y || 0), 0);
+    const revenue = (a.deals && a.deals.totalValue) ? Number(a.deals.totalValue).toFixed(2) : '0,00';
+    const convRate = byStage.length ? Math.round((byStage[byStage.length - 1] && byStage[byStage.length - 1].count ? byStage[byStage.length - 1].count : 0)) : null;
+    el.innerHTML =
+      '<div class="lm-grid-3">' +
+        '<div class="lm-stat-card"><div class="lm-label">Receita estimada (deals abertos)</div><div class="lm-value">R$ ' + revenue + '</div><div class="lm-delta lm-up">' + lmFmt(deals.totalDeals || 0) + ' deals abertos</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Leads no pipeline</div><div class="lm-value">' + lmFmt(totalLeads) + '</div><div class="lm-delta lm-up">Total</div></div>' +
+        '<div class="lm-stat-card"><div class="lm-label">Follow-ups</div><div class="lm-value">' + lmFmt(totalFollowup) + '</div><div class="lm-delta lm-up">' + lmFmt(followup.pending || 0) + ' pendentes</div></div>' +
+      '</div>' +
+      '<div class="lm-grid-2" style="margin-top:16px;">' +
+        '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:10px;">Leads por estágio</div>' +
+          (byStage.length ? byStage.map(s => '<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:13px;"><span>' + lmEscapeHtml(s.name || s.stage || '—') + '</span><span style="color:var(--muted);">' + lmFmt(s.count || 0) + (s.conversionRate !== undefined ? ' · ' + s.conversionRate + '%' : '') + '</span></div>').join('') : '<p style="color:var(--muted);font-size:13px;">Sem dados.</p>') +
+        '</div>' +
+        '<div class="lm-section-card"><div class="lm-section-title" style="font-size:14px;margin-bottom:10px;">Leads por temperatura</div>' +
+          Object.keys(byTemperature).map(k => '<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:13px;"><span>' + lmEscapeHtml(k) + '</span><span style="color:var(--muted);">' + lmFmt(byTemperature[k]) + '</span></div>').join('') +
+        '</div>' +
+      '</div>';
   }
 
   async function lmToggleAssistant(shortCode, toActive) {
@@ -939,7 +1589,7 @@
   document.getElementById('lm-modalOverlay').addEventListener('click', e => { if (e.target === document.getElementById('lm-modalOverlay')) lmCloseModal(); });
 
   function lmOpenPublish() { lmSetActiveNav('publish'); lmLoadPublish(); }
-  function lmOpenCRM() { window.open('/crm.html', '_blank'); }
+  function lmOpenCRM() { lmSetActiveNav('crm'); lmLoadPipeline(); }
   function lmCopyText(text) { navigator.clipboard.writeText(text).then(() => lmToast('Link copiado.')); }
   function lmEscapeHtml(s) { if (!s) return ''; return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;" }[c])); }
   function lmEscapeJs(s) { return String(s || '').replace(/'/g, "\\'"); }

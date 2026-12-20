@@ -14126,7 +14126,7 @@ try {
 
     // ===== CRM V7.0 - Pipeline, Leads CRM, Follow-Up, Deals, Analytics =====
     try {
-        setupCRMRoutes(app);
+        setupCRMRoutes(app, requireApiKeyV3);
         console.log('✅ [CRM V7.0] Rotas CRM registradas com sucesso');
     } catch (err) {
         console.error('❌ [CRM V7.0] Erro ao registrar rotas CRM:', err.message);
