@@ -9382,7 +9382,15 @@ app.get("/api/appointments/:leadId", async (req, res) => {
 
 // ===== ENDPOINT CHAT COM CAPTURA DE LEAD =====
 
-app.post("/api/chat-universal", resolvePublicAssistantMiddleware, ...[billingMiddleware].filter(Boolean), async (req, res) => {
+app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
+    featureFlags,
+    CacheManager,
+    getCacheClient,
+    DatabaseHelpers,
+    ShortUrlGenerator,
+    validateApiKey,
+    schedulingManager
+}), ...[billingMiddleware].filter(Boolean), async (req, res) => {
     // [FASE 2C.2B-1] Defesa em profundidade — tenant UUID obrigatório
     const tenantId = req.cliente?.id;
     if (!tenantId) {
