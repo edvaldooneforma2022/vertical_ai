@@ -4279,7 +4279,7 @@ async function requireApiKey(req, res, next) {
         canonicalPublicPath === '/crm.html' ||
         canonicalPublicPath === '/dashboard.html';
 
-    if (publicPaths.includes(req.path) || (req.path.startsWith("/public/") && !isProtectedPrivateShell) || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats" || (req.method === 'POST' && /^\/api\/subscription\/[^/]+\/upgrade$/.test(normalizedPath))) {
+    if (publicPaths.includes(req.path) || (req.path.startsWith("/public/") && !isProtectedPrivateShell) || req.path.startsWith("/l/") || req.path.startsWith("/api/public/") || req.path.startsWith("/api/whitelabel-public/") || req.path.startsWith("/api/admin/") || req.path.startsWith("/api/auth/") || req.path.startsWith("/api/webhook/") || normalizedPath === "/api/cache/clear" || normalizedPath === "/api/cache/stats" || /^\/api\/assistant-config\/[^/]+$/.test(req.path) || (req.method === 'POST' && /^\/api\/subscription\/[^/]+\/upgrade$/.test(normalizedPath))) {
         return next();
     }
 
@@ -14448,6 +14448,7 @@ try {
                 robotName,
                 salesUrl,
                 instructions: instructions || '',
+                tenantUuid: req.tenantId || (req.session && req.session.tenantId) || null,
                 metadata: {
                     createdVia: 'dashboard',
                     userAgent: req.headers['user-agent']

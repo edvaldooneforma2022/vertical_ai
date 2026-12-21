@@ -924,6 +924,7 @@
   </div>
 </div>
 
+<script src="/widget-inline-generator.js"></script>
 <script>
   /* =========================================================
      LinkMágico V2 — Dashboard shell (dados reais + auth)
@@ -1911,6 +1912,11 @@
   function lmOpenPublish() { lmSetActiveNav('publish'); lmLoadPublish(); }
   function lmOpenCRM() { lmSetActiveNav('crm'); lmLoadPipeline(); }
   function lmCopyText(text) { navigator.clipboard.writeText(text).then(() => lmToast('Link copiado.')); }
+  function lmCopyElement(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    lmCopyText(el.textContent || '');
+  }
   /* ---------- Analytics ---------- */
   async function lmLoadAnalytics() {
     const el = document.getElementById('lm-analyticsBody');
@@ -2186,18 +2192,24 @@
         const assistants = assistantsRes && assistantsRes.assistants ? assistantsRes.assistants : [];
         const active = assistants.find(a => a.status === 'active') || assistants[0];
         if (active) {
-          const assistantId = active.shortUrl || active.id;
-          const codeParts = [
-            "<script>",
-            "(function() {",
-            "  var lm = document.createElement('script');",
-            "  lm.src = '/public/widget.js?assistant=" + assistantId + "';",
-            "  document.body.appendChild(lm);",
-            "})();",
-            "<" + "/script>"
-          ];
-          const code = codeParts.join("\n");
-          document.getElementById('lm-widget-code-container').innerHTML = '<pre style="background:#0f172a;color:#06d6a0;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;overflow:auto;max-height:200px;">' + lmEscapeHtml(code) + '</pre>';
+          const assistant = {
+            robotName: active.name || 'Assistente IA',
+            salesUrl: active.salesUrl || '',
+            instructions: active.instructions || '',
+            shortCode: active.shortCode || active.id,
+            calendarHash: active.calendarHash || '',
+            apiBase: window.location.origin,
+            primaryColor: '#3b82f6'
+          };
+          const code = (typeof generateModernWidgetScript === 'function')
+            ? generateModernWidgetScript(assistant)
+            : '';
+          const container = document.getElementById('lm-widget-code-container');
+          if (code) {
+            container.innerHTML = '<pre style="background:#0f172a;color:#06d6a0;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;overflow:auto;max-height:240px;">' + lmEscapeHtml(code) + '</pre>';
+          } else {
+            container.innerHTML = '<p style="color:var(--muted);font-size:13px;">Erro ao gerar o código do widget. Recarregue a página e tente novamente.</p>';
+          }
         } else {
           document.getElementById('lm-widget-code-container').innerHTML = '<p style="color:var(--muted);font-size:13px;">Nenhum assistente ativo. Crie um assistente primeiro.</p>';
         }
@@ -2534,7 +2546,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        lmRenderCreateResult(data);
+        lmRenderCreateResult(data, { robotName: name, salesUrl, instructions });
         lmLoadAssistants();
         lmLoadStats();
         lmLoadPublish();
@@ -2553,9 +2565,22 @@
     }
   }
 
-  function lmRenderCreateResult(data) {
+  function lmRenderCreateResult(data, assistant) {
     document.getElementById('lm-modalTitle').textContent = 'Chat-Vendedor criado';
     const shortUrl = data.shortUrl || '';
+    const shortCode = data.shortCode || (shortUrl.split('/').pop() || '');
+    const assistantData = assistant || {};
+    const widgetCode = (typeof generateModernWidgetScript === 'function')
+      ? generateModernWidgetScript({
+          robotName: assistantData.robotName || 'Assistente IA',
+          salesUrl: assistantData.salesUrl || '',
+          instructions: assistantData.instructions || '',
+          shortCode,
+          calendarHash: data.calendarHash || '',
+          apiBase: window.location.origin,
+          primaryColor: '#3b82f6'
+        })
+      : '';
     document.getElementById('lm-modalBody').innerHTML = `
       <div class="lm-form-success" style="margin-bottom:12px;">Assistente criado com sucesso.</div>
       <div class="lm-field">
@@ -2565,6 +2590,14 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
         <a class="lm-btn lm-secondary lm-sm" href="${lmEscapeHtml(shortUrl)}" target="_blank" rel="noopener">Abrir chat</a>
         <button class="lm-btn lm-primary lm-sm" id="lm_modalDone" type="button">Concluir</button>
+      </div>
+      <div class="lm-field" style="margin-top:16px;">
+        <label>Código do widget</label>
+        <div class="lm-widget-code-container" id="lm_modal_widget_code" style="max-height:240px;">${widgetCode ? '<pre style="background:#0f172a;color:#06d6a0;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;overflow:auto;max-height:220px;">' + lmEscapeHtml(widgetCode) + '</pre>' : '<p style="color:var(--muted);font-size:13px;">Não foi possível gerar o código do widget.</p>'}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button class="lm-btn lm-secondary lm-sm" type="button" onclick="lmCopyElement('lm_modal_widget_code')">Copiar widget</button>
+          <button class="lm-btn lm-ghost lm-sm" type="button" onclick="lmCloseModal(); document.getElementById('lm-nav-widget').click();">Ver no Widget</button>
+        </div>
       </div>
     `;
     document.getElementById('lm_modalDone').onclick = lmCloseModal;

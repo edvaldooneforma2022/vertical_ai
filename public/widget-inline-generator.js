@@ -12,6 +12,7 @@ function generateModernWidgetScript(config) {
         shortCode = '',
         widgetToken = '',
         calendarHash = '',
+        apiBase = (typeof window !== 'undefined' && window.location.origin) || 'https://linkmagico.app.br',
         apiKey = '',
         greetingMessage = 'Oi! Posso ajudar?',
         welcomeMessage = 'Olá 👋 Muito bom ter você aqui!',
@@ -41,7 +42,7 @@ function generateModernWidgetScript(config) {
     };
 
     // ===== CONFIGURAÇÃO DO SERVIDOR =====
-    const apiBase = "https://linkmagico.app.br";
+    const apiBase = "${apiBase}";
     
     // ===== VERIFICAÇÃO =====
     const publicId = config.shortCode || config.wlId || config.chatbotId || config.widgetToken || '';
@@ -506,7 +507,7 @@ function generateModernWidgetScript(config) {
 
     // ===== FUNÇÕES =====
     function processUrlsInText(text) {
-        var urlRegex = /(https?:\/\/[^\s<>"']+)/gi;
+        var urlRegex = /(https?:\\/\\/[^\\s<>"']+)/gi;
         var escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         return escaped.replace(urlRegex, function(url) {
             return '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:linear-gradient(135deg,#10b981,#059669);color:white;padding:6px 14px;border-radius:16px;text-decoration:none;font-size:13px;font-weight:600;margin:4px 0;">' +
@@ -526,7 +527,7 @@ function generateModernWidgetScript(config) {
                 var calMarker = '[CALENDAR_WIDGET]';
                 var textBefore = text.split(calMarker)[0];
                 if (textBefore === text) textBefore = text.split('CALENDAR_WIDGET')[0];
-                textBefore = textBefore.replace(/\*\*/g, '').replace(/\n+/g, ' ').trim();
+                textBefore = textBefore.replace(/\\*\\*/g, '').replace(/\\n+/g, ' ').trim();
                 if (textBefore) {
                     var textEl = document.createElement('div');
                     textEl.style.marginBottom = '10px';
@@ -544,7 +545,7 @@ function generateModernWidgetScript(config) {
                 console.error('⚠️ [CALENDAR-V3-006] Erro ao renderizar:', calErr);
                 msgDiv.textContent = text.replace('[CALENDAR_WIDGET]', '').replace('CALENDAR_WIDGET', '').trim() || '📅 Para agendar, entre em contato diretamente.';
             }
-        } else if (/https?:\/\//i.test(text)) {
+        } else if (/https?:\\/\\//i.test(text)) {
             msgDiv.innerHTML = processUrlsInText(text);
         } else {
             msgDiv.textContent = text;

@@ -30,6 +30,16 @@
     const urlParams = new URLSearchParams(scriptSrc.split('?')[1] || '');
     const widgetToken = urlParams.get('token');
 
+    // Compatibilidade: aceita ?assistant=, ?shortCode= ou ?chatbotId=.
+    // Aceita o código curto direto ou a URL pública completa (/l/CODIGO).
+    const assistantParam = urlParams.get('assistant') || urlParams.get('shortCode') || urlParams.get('chatbotId') || '';
+    let assistantShortCode = '';
+    if (assistantParam) {
+      const rawAssistantParam = String(assistantParam).trim();
+      const urlMatch = rawAssistantParam.match(/\/l\/([A-Za-z0-9_-]+)(?:[?#]|$)/);
+      assistantShortCode = urlMatch ? urlMatch[1] : rawAssistantParam;
+    }
+
     // Token is optional - widget can work without it for basic functionality
     if (!widgetToken) {
         console.log('LinkMagico Widget: No token provided, using configuration-based authentication');
@@ -2768,6 +2778,28 @@
             } catch (error) {
                 console.error('Failed to auto-initialize LinkMagico Widget from data attribute:', error);
             }
+        }
+
+        // Priority 3: carregar o assistente a partir de ?assistant=/?shortCode=/?chatbotId=
+        if (assistantShortCode) {
+          fetch((detectedServerDomain || window.location.origin) + '/api/assistant-config/' + encodeURIComponent(assistantShortCode))
+            .then(function (response) {
+              if (!response.ok) throw new Error('HTTP ' + response.status);
+              return response.json();
+            })
+            .then(function (data) {
+              if (!data || !data.success || !data.config) throw new Error('Configuração do assistente não encontrada');
+              const config = data.config;
+              config.shortCode = assistantShortCode;
+              config.apiBase = detectedServerDomain || window.location.origin;
+              if (!config.calendarHash) config.calendarHash = '';
+              console.log('LinkMagico Widget: Initializing with assistant configuration');
+              LinkMagicoWidget.init(config);
+            })
+            .catch(function (error) {
+              console.error('LinkMagico Widget: falha ao carregar configuração do assistente:', error.message);
+            });
+          return;
         }
     }
 

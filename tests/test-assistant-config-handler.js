@@ -36,10 +36,12 @@ test('shortId inválido é rejeitado', () => {
 });
 
 test('buildAssistantConfig mapeia campos do contexto', () => {
-    const cfg = buildAssistantConfig({ robotName: 'Meu Bot', salesUrl: 'https://loja.com', instructions: 'oi', _internalApiKey: 'sk_xyz' }, '#3b82f6');
+    const cfg = buildAssistantConfig({ robotName: 'Meu Bot', salesUrl: 'https://loja.com', instructions: 'oi', shortCode: 'abc123', calendarHash: 'hash123', _internalApiKey: 'sk_xyz' }, '#3b82f6');
     assert.strictEqual(cfg.robotName, 'Meu Bot');
     assert.strictEqual(cfg.salesUrl, 'https://loja.com');
     assert.strictEqual(cfg.instructions, 'oi');
+    assert.strictEqual(cfg.shortCode, 'abc123');
+    assert.strictEqual(cfg.calendarHash, 'hash123');
     // NUNCA expor a apiKey interna, mesmo que presente no contexto
     assert.strictEqual(cfg.apiKey, null);
     assert.strictEqual(cfg.primaryColor, '#3b82f6');
@@ -57,6 +59,8 @@ test('buildAssistantConfig aplica defaults', () => {
     assert.strictEqual(cfg.robotName, 'Assistente IA');
     assert.strictEqual(cfg.salesUrl, '');
     assert.strictEqual(cfg.instructions, '');
+    assert.strictEqual(cfg.shortCode, null);
+    assert.strictEqual(cfg.calendarHash, null);
     assert.strictEqual(cfg.apiKey, null);
     assert.strictEqual(cfg.primaryColor, null);
 });

@@ -3574,28 +3574,35 @@ const DatabaseHelpers = {
      * Criar novo short URL
      */
     async createShortUrl(apiKey, data) {
-        const { shortCode, longUrl, robotName, salesUrl, instructions, metadata } = data;
+        const { shortCode, longUrl, robotName, salesUrl, instructions, metadata, tenantUuid } = data;
 
         const query = USE_POSTGRES
-            ? `INSERT INTO short_urls (short_code, api_key, long_url, robot_name, sales_url, instructions, metadata, status)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')
+            ? `INSERT INTO short_urls (short_code, api_key, tenant_uuid, long_url, robot_name, sales_url, instructions, metadata, status)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active')
                RETURNING *`
-            : `INSERT INTO short_urls (short_code, api_key, long_url, robot_name, sales_url, instructions, metadata, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`;
+            : `INSERT INTO short_urls (short_code, api_key, tenant_uuid, long_url, robot_name, sales_url, instructions, metadata, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`;
 
         const params = [
             shortCode,
             apiKey,
+            tenantUuid || null,
             longUrl,
             robotName || null,
             salesUrl || null,
             instructions || null,
-            // FIX-04 [V21.1-HARDENING]: Sanitizar Unicode surrogates antes de persistir
             JSON.stringify(this._sanitizeForJson(metadata || {}))
         ];
 
-        const result = await db.query(query, params);
-        return result.rows[0];
+        try {
+            const result = await db.query(query, params);
+            const maskedKey = apiKey ? `${String(apiKey).substring(0, 6)}***` : '[VAZIA]';
+            console.log(`✅ Short URL criada: ${shortCode} para tenant ${maskedKey}${tenantUuid ? ' (' + tenantUuid + ')' : ''}`);
+            return result.rows[0];
+        } catch (error) {
+            console.error('❌ Erro ao criar short URL:', error);
+            throw error;
+        }
     },
 
     /**
