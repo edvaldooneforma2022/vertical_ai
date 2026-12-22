@@ -392,7 +392,7 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
             }
         });
 
-        test('KnowledgeBaseManager valida antes de mutar Map/Postgres e saveKnowledgeBase retorna false em falha', () => {
+        test('KnowledgeBaseManager valida antes de mutar Map/Postgres e saveKnowledgeBase retorna false em falha', async () => {
             const { knowledgeBaseManager } = require('../../knowledge-base');
             const origDataPath = knowledgeBaseManager.dataPath;
             const origUsePostgres = knowledgeBaseManager.usePostgres;
@@ -414,7 +414,7 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
                 expect(() => knowledgeBaseManager.addDocument('../evil', 'T', 'C')).toThrow();
                 expect(() => knowledgeBaseManager.addManualEntry('../evil', 'T', 'C')).toThrow();
                 expect(() => knowledgeBaseManager.addUrlSource('../evil', 'https://a.test', {})).toThrow();
-                expect(() => knowledgeBaseManager.removeEntry('../evil', '1', 'faq')).toThrow();
+                await expect(knowledgeBaseManager.removeEntry('../evil', '1', 'faq')).rejects.toThrow();
                 expect(knowledgeBaseManager.knowledgeBases.size).toBe(0);
                 expect(pgSpy).not.toHaveBeenCalled();
 

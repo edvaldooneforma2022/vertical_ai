@@ -155,6 +155,12 @@ function resetKb() {
         const files = fs.readdirSync(kbMod.knowledgeBaseManager.documentsPath);
         for (const f of files) fs.unlinkSync(path.join(kbMod.knowledgeBaseManager.documentsPath, f));
     } catch (_) {}
+    try {
+        const files = fs.readdirSync(kbMod.knowledgeBaseManager.dataPath);
+        for (const f of files) {
+            if (f.endsWith('.json')) fs.unlinkSync(path.join(kbMod.knowledgeBaseManager.dataPath, f));
+        }
+    } catch (_) {}
     kbMod.knowledgeBaseManager.loadKnowledgeBases();
 }
 

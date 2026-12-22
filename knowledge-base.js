@@ -19,18 +19,99 @@ const crypto = require('crypto');
 const { assertSafeContainedPath } = require('./lib/chatbot-ownership');
 const extract = require('extract-zip');
 
+const EPHEMERAL_FSTYPES = new Set([
+    'overlay',
+    'tmpfs',
+    'ramfs',
+    'devtmpfs',
+    'proc',
+    'sysfs',
+    'devpts',
+    'cgroup',
+    'cgroup2',
+    'mqueue',
+    'shm',
+    'debugfs',
+    'tracefs',
+    'securityfs',
+    'pstore',
+    'bpf',
+    'configfs',
+    'fusectl',
+    'autofs',
+    'binfmt_misc',
+    'hugetlbfs'
+]);
+
+function unescapeMountInfoValue(value) {
+    return String(value)
+        .replace(/\\040/g, ' ')
+        .replace(/\\011/g, '\t')
+        .replace(/\\012/g, '\n')
+        .replace(/\\134/g, '\\');
+}
+
+function parseMountInfo(content) {
+    const mounts = [];
+    for (const rawLine of String(content).split('\n')) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const separator = line.indexOf(' - ');
+        if (separator === -1) continue;
+        const left = line.slice(0, separator).trim().split(/\s+/);
+        const right = line.slice(separator + 3).trim().split(/\s+/);
+        const mountPoint = unescapeMountInfoValue(left[4] || '');
+        const fstype = right[0] || '';
+        if (!mountPoint) continue;
+        mounts.push({ mountPoint, fstype });
+    }
+    return mounts;
+}
+
+function findDedicatedMount(target, mounts) {
+    const resolved = path.resolve(target);
+    let best = null;
+    for (const mount of mounts) {
+        const mountPoint = mount.mountPoint.endsWith(path.sep)
+            ? mount.mountPoint.slice(0, -1)
+            : mount.mountPoint;
+        if (resolved === mountPoint || resolved.startsWith(mountPoint + path.sep)) {
+            if (!best || mountPoint.length > best.mountPoint.length) best = mount;
+        }
+    }
+    return best;
+}
+
 class KnowledgeBaseManager {
     constructor() {
         this.knowledgeBases = new Map();
-        // Caminhos configuráveis via variável de ambiente, com fallback para o diretório local do projeto
-        // Isso permite persistência em disco permanente do Render (Persistent Disk) ou outro armazenamento
-        this.dataPath = process.env.LM_KNOWLEDGE_DATA_PATH || path.join(__dirname, 'data', 'knowledge');
-        this.documentsPath = process.env.LM_DOCUMENTS_PATH || path.join(__dirname, 'data', 'documents');
+        this.persistenceRequired = process.env.LM_PERSISTENCE_REQUIRED === 'true';
+        const envData = process.env.LM_KNOWLEDGE_DATA_PATH;
+        const envDocuments = process.env.LM_DOCUMENTS_PATH;
+
+        if (this.persistenceRequired) {
+            if (!envData || !envDocuments) {
+                throw new Error('LM_PERSISTENCE_REQUIRED=true exige LM_KNOWLEDGE_DATA_PATH e LM_DOCUMENTS_PATH');
+            }
+            if (!path.isAbsolute(envData) || !path.isAbsolute(envDocuments)) {
+                throw new Error('Caminhos de persistencia obrigatoria devem ser absolutos');
+            }
+            this.dataPath = path.resolve(envData);
+            this.documentsPath = path.resolve(envDocuments);
+        } else {
+            this.dataPath = envData || path.join(__dirname, 'data', 'knowledge');
+            this.documentsPath = envDocuments || path.join(__dirname, 'data', 'documents');
+        }
+
         this.db = null;
         this.usePostgres = false;
 
-        this.ensureDataDirectory();
-        this.ensureDocumentsDirectory();
+        if (this.persistenceRequired) {
+            this._ensurePersistentStorage();
+        } else {
+            this.ensureDataDirectory();
+            this.ensureDocumentsDirectory();
+        }
 
         // Tentar conectar ao PostgreSQL (lazy — será configurado pelo server.js)
         try {
@@ -50,6 +131,79 @@ class KnowledgeBaseManager {
         console.log('📚 Sistema de Gestão de Conhecimento inicializado');
     }
 
+    _probeWritable(dir) {
+        const probe = path.join(dir, `.lm-write-probe-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`);
+        let fd = null;
+        try {
+            fd = fs.openSync(probe, 'wx', 0o600);
+            fs.writeSync(fd, 'ok');
+            fs.fsyncSync(fd);
+            fs.closeSync(fd);
+            fd = null;
+            fs.unlinkSync(probe);
+        } catch (err) {
+            if (fd !== null) {
+                try { fs.closeSync(fd); } catch (_) {}
+            }
+            try {
+                if (fs.existsSync(probe)) fs.unlinkSync(probe);
+            } catch (_) {}
+            throw new Error(`Diretorio nao gravavel: ${dir}`);
+        }
+    }
+
+    _hardenDirectoryPermissions(dir, required) {
+        if (process.platform === 'win32') return;
+        try {
+            fs.chmodSync(dir, 0o700);
+        } catch (err) {
+            if (required) throw new Error(`Nao foi possivel restringir permissoes do diretorio: ${dir}`);
+            console.warn(`📚 [Knowledge] Nao foi possivel restringir permissoes de ${dir}:`, err.message);
+        }
+    }
+
+    _assertPersistentDirectory(dir, mounts) {
+        const mount = findDedicatedMount(dir, mounts);
+        if (!mount) throw new Error(`Caminho sem mount dedicado: ${dir}`);
+        if (mount.mountPoint === path.parse(mount.mountPoint).root || EPHEMERAL_FSTYPES.has(mount.fstype)) {
+            throw new Error(`Mount efemero ou raiz nao aceito para persistencia: ${dir}`);
+        }
+    }
+
+    _ensurePersistentStorage() {
+        let mounts = [];
+        if (process.platform !== 'win32') {
+            let raw;
+            try {
+                raw = fs.readFileSync('/proc/self/mountinfo', 'utf8');
+            } catch (err) {
+                throw new Error('Persistencia obrigatoria: nao foi possivel validar /proc/self/mountinfo');
+            }
+            mounts = parseMountInfo(raw);
+        } else if (process.env.LM_PERSISTENCE_ALLOW_UNVERIFIED_WINDOWS !== 'true') {
+            throw new Error('Persistencia obrigatoria: verificacao de mount nao suportada no Windows; use LM_PERSISTENCE_ALLOW_UNVERIFIED_WINDOWS=true apenas em teste local');
+        }
+
+        for (const dir of [this.dataPath, this.documentsPath]) {
+            if (process.platform === 'win32') {
+                console.warn('📚 [Persistencia] Verificacao de mount POSIX ignorada em Windows (modo de teste explicito)');
+            } else {
+                this._assertPersistentDirectory(dir, mounts);
+                if (!fs.existsSync(dir)) {
+                    fs.mkdirSync(dir, { recursive: true });
+                    console.log(`📚 [Persistencia] Diretorio criado dentro do mount verificado: ${dir}`);
+                }
+                this._assertPersistentDirectory(dir, mounts);
+            }
+            this._probeWritable(dir);
+            this._hardenDirectoryPermissions(dir, true);
+        }
+
+        if (this.dataPath === this.documentsPath) {
+            throw new Error('Persistencia obrigatoria: metadados e documentos nao podem compartilhar o mesmo diretorio');
+        }
+    }
+
     /**
      * Garantir que o diretório existe
      */
@@ -58,6 +212,7 @@ class KnowledgeBaseManager {
             if (!fs.existsSync(this.dataPath)) {
                 fs.mkdirSync(this.dataPath, { recursive: true });
             }
+            this._hardenDirectoryPermissions(this.dataPath, false);
         } catch (err) {
             console.warn('📚 [Knowledge] Não foi possível criar diretório de dados:', err.message);
         }
@@ -71,6 +226,7 @@ class KnowledgeBaseManager {
             if (!fs.existsSync(this.documentsPath)) {
                 fs.mkdirSync(this.documentsPath, { recursive: true });
             }
+            this._hardenDirectoryPermissions(this.documentsPath, false);
         } catch (err) {
             console.warn('📚 [Knowledge] Não foi possível criar diretório de documentos:', err.message);
         }
@@ -128,6 +284,309 @@ class KnowledgeBaseManager {
         }
     }
 
+    _resolveDocumentFilePath(fileName) {
+        if (typeof fileName !== 'string' || !fileName) {
+            throw new Error('Nome de arquivo de documento invalido');
+        }
+        if (fileName.includes('/') || fileName.includes('\\')) {
+            throw new Error('Caminho de documento fora do diretorio permitido');
+        }
+        if (fileName.includes(':')) {
+            throw new Error('Caminho de documento fora do diretorio permitido');
+        }
+        if (fileName === '.' || fileName === '..') {
+            throw new Error('Nome de arquivo de documento invalido');
+        }
+        if (/[\s.]$/.test(fileName)) {
+            throw new Error('Nome de arquivo de documento invalido');
+        }
+        if (/[\x00-\x1f\x7f]/.test(fileName)) {
+            throw new Error('Nome de arquivo de documento invalido');
+        }
+
+        const base = path.resolve(this.documentsPath);
+        const resolved = path.resolve(base, fileName);
+        const basePrefix = base.endsWith(path.sep) ? base : base + path.sep;
+        if (!resolved.startsWith(basePrefix)) {
+            throw new Error('Caminho de documento fora do diretorio permitido');
+        }
+
+        let baseStat;
+        try {
+            baseStat = fs.lstatSync(base);
+        } catch (err) {
+            if (err.code === 'ENOENT') throw new Error('Diretorio de documentos inexistente');
+            throw err;
+        }
+        if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+            throw new Error('Diretorio de documentos invalido ou symlink nao permitido');
+        }
+
+        const realBase = fs.realpathSync(base);
+        const parent = path.dirname(resolved);
+        const parentStat = fs.lstatSync(parent);
+        if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+            throw new Error('Diretorio pai de documento invalido ou symlink nao permitido');
+        }
+        const realParent = fs.realpathSync(parent);
+        if (realParent !== realBase && !realParent.startsWith(realBase + path.sep)) {
+            throw new Error('Documento fora do diretorio real permitido');
+        }
+
+        if (fs.existsSync(resolved)) {
+            const targetStat = fs.lstatSync(resolved);
+            if (targetStat.isSymbolicLink()) {
+                throw new Error('Symlink nao permitido em caminho de documento');
+            }
+            if (!targetStat.isFile()) {
+                throw new Error('Alvo de documento invalido: esperado arquivo regular');
+            }
+        }
+
+        return resolved;
+    }
+
+    _writeNewDocumentFile(buffer, finalFileName) {
+        const finalPath = this._resolveDocumentFilePath(finalFileName);
+        if (fs.existsSync(finalPath)) {
+            throw new Error('Destino de documento ja existe');
+        }
+
+        const tempPath = path.join(this.documentsPath, `tmp_${crypto.randomBytes(8).toString('hex')}_${path.basename(finalFileName)}`);
+        let fd = null;
+        try {
+            fd = fs.openSync(tempPath, 'wx', 0o600);
+            fs.writeFileSync(fd, buffer);
+            fs.fsyncSync(fd);
+            fs.closeSync(fd);
+            fd = null;
+            fs.renameSync(tempPath, finalPath);
+            this._fsyncDirectory(this.documentsPath);
+            return finalPath;
+        } catch (err) {
+            if (fd !== null) {
+                try { fs.closeSync(fd); } catch (_) {}
+            }
+            try {
+                if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+            } catch (_) {}
+            throw err;
+        }
+    }
+
+    _stashDocumentFile(fileName) {
+        const source = this._resolveDocumentFilePath(fileName);
+        if (!fs.existsSync(source)) {
+            const err = new Error('Arquivo de documento nao encontrado');
+            err.code = 'ENOENT';
+            throw err;
+        }
+        const stash = path.join(this.documentsPath, `.trash-${crypto.randomBytes(8).toString('hex')}${path.extname(source)}`);
+        fs.renameSync(source, stash);
+        try { fs.chmodSync(stash, 0o600); } catch (_) {}
+        return stash;
+    }
+
+    _restoreDocumentFile(stash, fileName) {
+        const destination = this._resolveDocumentFilePath(fileName);
+        if (fs.existsSync(destination)) {
+            throw new Error('Destino de restauracao ja existe');
+        }
+        fs.renameSync(stash, destination);
+        try { fs.chmodSync(destination, 0o600); } catch (_) {}
+    }
+
+    _unlinkDocumentFile(fileName) {
+        const target = this._resolveDocumentFilePath(fileName);
+        if (!fs.existsSync(target)) return;
+        fs.unlinkSync(target);
+    }
+
+    _unlinkDocumentFileQuietly(fileName) {
+        try {
+            this._unlinkDocumentFile(fileName);
+        } catch (err) {
+            console.warn('📚 [Documento] Falha ao remover arquivo antigo:', err.message);
+        }
+    }
+
+    async _loadFromPostgresStrict(chatbotId) {
+        if (!this.usePostgres || !this.db) return null;
+        const result = await this.db.query(
+            'SELECT data FROM tenant_knowledge WHERE api_key = $1',
+            [chatbotId]
+        );
+        if (!result.rows || result.rows.length === 0) return null;
+        const row = result.rows[0];
+        const data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+        this.knowledgeBases.set(chatbotId, data);
+        return data;
+    }
+
+    async _loadKbFromStorage(chatbotId, initializeIfMissing) {
+        const cached = this.knowledgeBases.get(chatbotId);
+        if (cached) return cached;
+
+        let raw = null;
+        try {
+            raw = this._readKbFileSafely(chatbotId);
+        } catch (err) {
+            if (err.code !== 'ENOENT') {
+                throw new Error(`Metadados de KB ilegiveis ou inacessiveis: ${err.message}`);
+            }
+        }
+
+        if (raw !== null) {
+            let data;
+            try {
+                data = JSON.parse(raw);
+            } catch (err) {
+                throw new Error(`Metadados de KB corrompidos: ${err.message}`);
+            }
+            this.knowledgeBases.set(chatbotId, data);
+            return data;
+        }
+
+        if (this.usePostgres && this.db) {
+            const data = await this._loadFromPostgresStrict(chatbotId);
+            if (data) return data;
+        }
+
+        if (initializeIfMissing) return this.initializeKnowledgeBase(chatbotId);
+        return null;
+    }
+
+    async _commitKnowledgeBase(chatbotId, oldRaw, callbacks = {}) {
+        const kb = this.knowledgeBases.get(chatbotId);
+        if (!kb) return { ok: false, error: new Error('KB nao encontrada para commit') };
+
+        let fsOk = false;
+        let pgOk = false;
+        let firstError = null;
+
+        try {
+            this._writeKbFileSafely(chatbotId, JSON.stringify(kb, null, 2));
+            fsOk = true;
+        } catch (err) {
+            firstError = err;
+        }
+
+        if (fsOk) {
+            if (this.usePostgres) {
+                if (!this.db) {
+                    pgOk = false;
+                    firstError = firstError || new Error('PostgreSQL nao disponivel para confirmar a escrita');
+                } else {
+                    try {
+                        pgOk = await this.saveToPostgres(chatbotId);
+                    } catch (err) {
+                        pgOk = false;
+                        firstError = firstError || err;
+                    }
+                    if (!pgOk) {
+                        firstError = firstError || new Error('Falha ao confirmar escrita no PostgreSQL');
+                    }
+                }
+            } else {
+                pgOk = true;
+            }
+        }
+
+        if (fsOk && pgOk) {
+            if (callbacks.onSuccess) {
+                try {
+                    await callbacks.onSuccess();
+                } catch (err) {
+                    console.warn('📚 [Knowledge] Falha na limpeza poscommit:', err.message);
+                }
+            }
+            return { ok: true, fsOk, pgOk };
+        }
+
+        let fsRollbackOk = false;
+        try {
+            this._writeKbFileSafely(chatbotId, oldRaw);
+            fsRollbackOk = true;
+        } catch (err) {
+            firstError = new Error(`Falha no commit e no rollback de metadados: ${err.message}`);
+        }
+
+        if (callbacks.onFailure) {
+            try {
+                await callbacks.onFailure();
+            } catch (err) {
+                console.warn('📚 [Knowledge] Falha no rollback fisico:', err.message);
+            }
+        }
+
+        return {
+            ok: false,
+            fsOk,
+            pgOk,
+            fsRollbackOk,
+            error: firstError || new Error('Falha ao persistir knowledge base')
+        };
+    }
+
+    reconcileDocuments(options = {}) {
+        const dryRun = options.dryRun !== false;
+        if (!dryRun) {
+            throw new Error('Limpeza automatica desabilitada; use reconcileDocuments({ dryRun: true })');
+        }
+
+        const referenced = new Set();
+        const unreadableMetadata = [];
+        const missingDocuments = [];
+        if (fs.existsSync(this.dataPath)) {
+            for (const file of fs.readdirSync(this.dataPath)) {
+                if (!file.endsWith('.json')) continue;
+                try {
+                    const raw = fs.readFileSync(path.join(this.dataPath, file), 'utf8');
+                    const kb = JSON.parse(raw);
+                    for (const doc of (kb.documents || [])) {
+                        if (!doc || !doc.fileName) continue;
+                        referenced.add(doc.fileName);
+                        const docPath = path.join(this.documentsPath, doc.fileName);
+                        if (!fs.existsSync(docPath)) missingDocuments.push(doc.fileName);
+                    }
+                } catch (err) {
+                    unreadableMetadata.push(file);
+                }
+            }
+        }
+
+        const orphanDocuments = [];
+        const temporaryFiles = [];
+        if (fs.existsSync(this.documentsPath)) {
+            for (const entry of fs.readdirSync(this.documentsPath, { withFileTypes: true })) {
+                if (referenced.has(entry.name)) continue;
+                if (entry.isDirectory()) {
+                    if (entry.name.startsWith('tmp-')) temporaryFiles.push(entry.name);
+                    else orphanDocuments.push(entry.name);
+                    continue;
+                }
+                if (entry.name.startsWith('tmp_') ||
+                    entry.name.startsWith('.trash-') ||
+                    entry.name.startsWith('.tmp-') ||
+                    entry.name.startsWith('.lm-write-probe-') ||
+                    entry.name.endsWith('.tmp')) {
+                    temporaryFiles.push(entry.name);
+                } else {
+                    orphanDocuments.push(entry.name);
+                }
+            }
+        }
+
+        return {
+            dryRun: true,
+            referencedDocuments: referenced.size,
+            orphanDocuments,
+            missingDocuments,
+            temporaryFiles,
+            unreadableMetadata
+        };
+    }
+
     /**
      * === POSTGRESQL: Carregar KB do banco ===
      */
@@ -172,19 +631,32 @@ class KnowledgeBaseManager {
         if (typeof key !== 'string' || !key.trim()) {
             throw new Error('Identificador de KB inválido para resolução de armazenamento');
         }
-        // Se já contém "__", é canônica — usar como está
-        if (key.includes('__')) {
-            return key;
+        // Chaves canônicas usam "__". Chaves legadas/rotas podem usar ":".
+        // O filesystem não aceita ":" no Windows, então existe uma variante segura.
+        // A leitura prioriza a chave solicitada e só usa a variante se o arquivo existir.
+        const preferredKey = (key.includes(':') && !key.includes('__'))
+            ? key.replace(/:/g, '__')
+            : key;
+        const candidates = [preferredKey];
+        if (key.includes(':')) {
+            const safeKey = key.replace(/:/g, '__');
+            if (safeKey !== key && safeKey !== preferredKey) candidates.push(safeKey);
         }
-        // Verificar se arquivo legado existe para esta chave
-        try {
-            const legacyPath = path.join(this.dataPath, `${key}.json`);
-            if (fs.existsSync(legacyPath)) {
-                return key;
-            }
-        } catch (_) {}
-        // Caso contrário, usar a chave como fornecida (pode ser nova canônica)
-        return key;
+        if (key.includes('__')) {
+            const legacyKey = key.replace(/__/g, ':');
+            if (legacyKey !== key && legacyKey !== preferredKey) candidates.push(legacyKey);
+        }
+
+        // Para leituras, tenta a chave canônica primeiro, depois a legada.
+        for (const candidate of candidates) {
+            try {
+                const legacyPath = path.join(this.dataPath, `${candidate}.json`);
+                if (fs.existsSync(legacyPath)) return candidate;
+            } catch (_) {}
+        }
+
+        // Escrita nova: usa a chave original ou a versão segura para ':'.
+        return preferredKey;
     }
 
     /**
@@ -209,16 +681,42 @@ class KnowledgeBaseManager {
         }
     }
 
+    _fsyncDirectory(dir) {
+        if (process.platform === 'win32') return;
+        let fd = null;
+        try {
+            fd = fs.openSync(dir, 'r');
+            fs.fsyncSync(fd);
+        } catch (_) {
+        } finally {
+            if (fd !== null) {
+                try { fs.closeSync(fd); } catch (_) {}
+            }
+        }
+    }
+
     _writeKbFileSafely(chatbotId, serializedJson) {
         this.ensureDataDirectory();
         const filepath = this._resolveSafeKbFilePath(chatbotId);
-        const noFollow = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-        const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | noFollow;
-        const fd = fs.openSync(filepath, flags, 0o600);
+        const dir = path.dirname(filepath);
+        const tempPath = path.join(dir, `.${path.basename(filepath)}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`);
+        let fd = null;
         try {
+            fd = fs.openSync(tempPath, 'wx', 0o600);
             fs.writeFileSync(fd, serializedJson, 'utf8');
-        } finally {
+            fs.fsyncSync(fd);
             fs.closeSync(fd);
+            fd = null;
+            fs.renameSync(tempPath, filepath);
+            this._fsyncDirectory(dir);
+        } catch (err) {
+            if (fd !== null) {
+                try { fs.closeSync(fd); } catch (_) {}
+            }
+            try {
+                if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+            } catch (_) {}
+            throw err;
         }
     }
 
@@ -917,52 +1415,59 @@ class KnowledgeBaseManager {
     /**
      * Remover entrada
      */
-    removeEntry(chatbotId, entryId, entryType) {
+    async removeEntry(chatbotId, entryId, entryType) {
         this._resolveSafeKbFilePath(chatbotId);
-        const kb = this.knowledgeBases.get(chatbotId) || this.reloadKnowledgeBase(chatbotId);
 
+        if (entryType === 'document') {
+            return this.deleteDocument(chatbotId, entryId);
+        }
+
+        const kb = await this._loadKbFromStorage(chatbotId, false);
         if (!kb) return false;
 
         let removed = false;
+        const oldRaw = JSON.stringify(kb);
 
         switch (entryType) {
-            case 'faq':
+            case 'faq': {
                 const faqIndex = kb.faqs.findIndex(f => f.id === entryId);
                 if (faqIndex !== -1) {
                     kb.faqs.splice(faqIndex, 1);
                     removed = true;
                 }
                 break;
+            }
 
-            case 'document':
-                const docIndex = kb.documents.findIndex(d => d.id === entryId);
-                if (docIndex !== -1) {
-                    kb.documents.splice(docIndex, 1);
-                    removed = true;
-                }
-                break;
-
-            case 'manual':
+            case 'manual': {
                 const entryIndex = kb.manualEntries.findIndex(e => e.id === entryId);
                 if (entryIndex !== -1) {
                     kb.manualEntries.splice(entryIndex, 1);
                     removed = true;
                 }
                 break;
+            }
 
-            case 'source':
+            case 'source': {
                 const sourceIndex = kb.sources.findIndex(s => s.id === entryId);
                 if (sourceIndex !== -1) {
                     kb.sources.splice(sourceIndex, 1);
                     removed = true;
                 }
                 break;
+            }
         }
 
         if (removed) {
-            kb.totalEntries--;
+            kb.totalEntries = Math.max(0, (kb.totalEntries || 0) - 1);
             kb.lastUpdated = new Date().toISOString();
-            this.saveKnowledgeBase(chatbotId);
+
+            const result = await this._commitKnowledgeBase(chatbotId, oldRaw, {
+                onFailure: async () => {
+                    this.knowledgeBases.set(chatbotId, JSON.parse(oldRaw));
+                }
+            });
+            if (!result.ok) throw result.error;
+
             console.log(`🗑️ Entrada removida: ${entryId}`);
         }
 
@@ -977,8 +1482,11 @@ class KnowledgeBaseManager {
      */
     _safeFileName(name) {
         if (!name || typeof name !== 'string') return 'documento';
-        const base = path.basename(name);
-        return base.replace(/[^a-zA-Z0-9._-]/g, '_').substring(0, 100);
+        let base = path.basename(name).replace(/[^a-zA-Z0-9._-]/g, '_').substring(0, 100);
+        base = base.replace(/[. ]+$/, '');
+        if (!base) base = 'documento';
+        if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(base)) base = `_${base}`;
+        return base;
     }
 
     /**
@@ -1278,23 +1786,20 @@ class KnowledgeBaseManager {
      */
     async addDocumentFromFile(chatbotId, fileBuffer, originalName, mimeType, size) {
         this._resolveSafeKbFilePath(chatbotId);
-        const kb = this.knowledgeBases.get(chatbotId);
 
-        if (!kb) {
-            this.initializeKnowledgeBase(chatbotId);
-            return this.addDocumentFromFile(chatbotId, fileBuffer, originalName, mimeType, size);
-        }
+        let kb = this.knowledgeBases.get(chatbotId);
+        if (!kb) kb = await this._loadKbFromStorage(chatbotId, true);
+        if (!kb) throw new Error('Nao foi possivel carregar ou inicializar a knowledge base');
 
         // 1-4. Validar e extrair ANTES de gravar qualquer coisa
         const extraction = await this._validateAndExtractFile(fileBuffer, originalName, mimeType, size);
 
-        // 5. Gravar arquivo fisicamente (privado)
+        // 5. Gravar o novo arquivo de forma atômica (temp + rename), sem tocar no anterior
         const safeName = this._safeFileName(originalName);
         const fileId = crypto.randomBytes(8).toString('hex');
         const storedFileName = `${fileId}_${safeName}`;
-        const storedFilePath = path.join(this.documentsPath, storedFileName);
         try {
-            fs.writeFileSync(storedFilePath, fileBuffer);
+            this._writeNewDocumentFile(fileBuffer, storedFileName);
         } catch (writeErr) {
             throw new Error(`Falha ao armazenar arquivo: ${writeErr.message}`);
         }
@@ -1316,11 +1821,21 @@ class KnowledgeBaseManager {
             active: true
         };
 
+        const oldRaw = JSON.stringify(kb);
         kb.documents.push(document);
-        kb.totalEntries++;
+        kb.totalEntries = (kb.totalEntries || 0) + 1;
         kb.lastUpdated = new Date().toISOString();
 
-        this.saveKnowledgeBase(chatbotId);
+        const result = await this._commitKnowledgeBase(chatbotId, oldRaw, {
+            onFailure: async () => {
+                this.knowledgeBases.set(chatbotId, JSON.parse(oldRaw));
+                this._unlinkDocumentFileQuietly(storedFileName);
+            }
+        });
+
+        if (!result.ok) {
+            throw new Error(`Falha ao persistir documento: ${result.error.message}`);
+        }
 
         console.log(`✅ Documento processado: ${originalName} (extraído: ${extraction.extraido}, ${extraction.texto ? extraction.texto.length : 0} chars)`);
 
@@ -1356,34 +1871,56 @@ class KnowledgeBaseManager {
     /**
      * Excluir documento de um assistente (remove arquivo físico e entrada da KB)
      */
-    deleteDocument(chatbotId, docId) {
+    async deleteDocument(chatbotId, docId) {
         this._resolveSafeKbFilePath(chatbotId);
-        const kb = this.knowledgeBases.get(chatbotId);
 
+        let kb = this.knowledgeBases.get(chatbotId);
+        if (!kb) kb = await this._loadKbFromStorage(chatbotId, false);
         if (!kb) return false;
 
         const docIndex = kb.documents.findIndex(d => d.id === docId && d.type === 'document');
         if (docIndex === -1) return false;
 
         const doc = kb.documents[docIndex];
+        if (!doc.fileName) throw new Error('Documento sem fileName para exclusão');
 
-        // Remover arquivo físico se existir
-        if (doc.fileName) {
-            try {
-                const filePath = path.join(this.documentsPath, doc.fileName);
-                if (fs.existsSync(filePath)) {
-                    fs.unlinkSync(filePath);
-                }
-            } catch (unlinkErr) {
-                console.warn('📚 [Documento] Falha ao remover arquivo físico:', unlinkErr.message);
-            }
+        const oldRaw = JSON.stringify(kb);
+        let stash = null;
+
+        try {
+            stash = this._stashDocumentFile(doc.fileName);
+        } catch (err) {
+            if (err.code !== 'ENOENT') throw err;
+            stash = null;
         }
 
         kb.documents.splice(docIndex, 1);
-        kb.totalEntries--;
+        kb.totalEntries = Math.max(0, (kb.totalEntries || 0) - 1);
         kb.lastUpdated = new Date().toISOString();
 
-        this.saveKnowledgeBase(chatbotId);
+        const result = await this._commitKnowledgeBase(chatbotId, oldRaw, {
+            onFailure: async () => {
+                this.knowledgeBases.set(chatbotId, JSON.parse(oldRaw));
+                if (stash) {
+                    try {
+                        this._restoreDocumentFile(stash, doc.fileName);
+                    } catch (restoreErr) {
+                        console.warn('📚 [Documento] Falha ao restaurar arquivo durante rollback:', restoreErr.message);
+                    }
+                }
+            },
+            onSuccess: async () => {
+                if (stash) {
+                    try {
+                        fs.unlinkSync(stash);
+                    } catch (unlinkErr) {
+                        console.warn('📚 [Documento] Falha ao remover lixeira apos exclusao:', unlinkErr.message);
+                    }
+                }
+            }
+        });
+
+        if (!result.ok) throw new Error(`Falha ao persistir documento: ${result.error.message}`);
 
         console.log(`🗑️ Documento removido: ${docId}`);
         return true;
@@ -1410,15 +1947,19 @@ class KnowledgeBaseManager {
      * - A operação retorna erro claro
      */
     async replaceDocument(chatbotId, docId, fileBuffer, originalName, mimeType, size) {
-        const kb = this.knowledgeBases.get(chatbotId);
+        this._resolveSafeKbFilePath(chatbotId);
+
+        let kb = this.knowledgeBases.get(chatbotId);
+        if (!kb) kb = await this._loadKbFromStorage(chatbotId, false);
         if (!kb) return null;
 
         const existingIndex = kb.documents.findIndex(d => d.id === docId && d.type === 'document');
         if (existingIndex === -1) return null;
 
         const existing = kb.documents[existingIndex];
+        if (!existing.fileName) throw new Error('Documento antigo sem fileName para substituição');
+        this._resolveDocumentFilePath(existing.fileName);
 
-        // 1-4. Validar e extrair o novo arquivo ANTES de tocar no anterior
         let newExtraction;
         try {
             newExtraction = await this._validateAndExtractFile(fileBuffer, originalName, mimeType, size);
@@ -1426,108 +1967,58 @@ class KnowledgeBaseManager {
             throw new Error(`Validação do novo documento falhou: ${validationErr.message}`);
         }
 
-        // 5. Gravar novo arquivo em caminho temporário, depois renomear atomaticamente para o nome definitivo
         const fileId = crypto.randomBytes(8).toString('hex');
         const safeName = this._safeFileName(originalName);
         const finalFileName = `${fileId}_${safeName}`;
-        const finalFilePath = path.join(this.documentsPath, finalFileName);
-        const tmpFilePath = path.join(this.documentsPath, `tmp_${finalFileName}`);
-        let tmpFileWritten = false;
-        let finalFileWritten = false;
+        const oldRaw = JSON.stringify(kb);
+
         try {
-            fs.writeFileSync(tmpFilePath, fileBuffer);
-            tmpFileWritten = true;
+            this._writeNewDocumentFile(fileBuffer, finalFileName);
         } catch (writeErr) {
-            throw new Error(`Falha ao gravar arquivo temporário: ${writeErr.message}`);
+            throw new Error(`Falha ao gravar novo documento: ${writeErr.message}`);
         }
 
-        try {
-            // Renomear temp -> definitivo (atômico no mesmo filesystem)
-            try {
-                fs.renameSync(tmpFilePath, finalFilePath);
-                finalFileWritten = true;
-            } catch (renameErr) {
-                // Windows pode falhar se o destino já existe: copiar e remover o temp
-                try {
-                    fs.copyFileSync(tmpFilePath, finalFilePath);
-                    fs.unlinkSync(tmpFilePath);
-                    finalFileWritten = true;
-                } catch (copyErr) {
-                    throw new Error(`Falha ao promover arquivo temporário para definitivo: ${copyErr.message}`);
+        const newDocument = {
+            id: crypto.randomBytes(8).toString('hex'),
+            type: 'document',
+            title: safeName,
+            content: newExtraction.texto || '',
+            fileName: finalFileName,
+            originalName: this._safeFileName(originalName),
+            mimeType,
+            size,
+            extracted: newExtraction.extraido,
+            extractionWarning: newExtraction.aviso || null,
+            metadata: { source: 'upload', replacedFrom: docId },
+            addedAt: new Date().toISOString(),
+            active: true
+        };
+
+        kb.documents[existingIndex] = newDocument;
+        kb.lastUpdated = new Date().toISOString();
+
+        const result = await this._commitKnowledgeBase(chatbotId, oldRaw, {
+            onFailure: async () => {
+                this.knowledgeBases.set(chatbotId, JSON.parse(oldRaw));
+                this._unlinkDocumentFileQuietly(finalFileName);
+            },
+            onSuccess: async () => {
+                if (existing.fileName && existing.fileName !== finalFileName) {
+                    this._unlinkDocumentFileQuietly(existing.fileName);
                 }
             }
-            tmpFileWritten = false; // temp já foi consumido pelo rename/copy+unlink
+        });
 
-            // 6. Persistir novo registro na KB (memória)
-            const newDocId = crypto.randomBytes(8).toString('hex');
-            const newDocument = {
-                id: newDocId,
-                type: 'document',
-                title: safeName,
-                content: newExtraction.texto || '',
-                fileName: finalFileName,
-                originalName: this._safeFileName(originalName),
-                mimeType,
-                size,
-                extracted: newExtraction.extraido,
-                extractionWarning: newExtraction.aviso || null,
-                metadata: { source: 'upload', replacedFrom: docId },
-                addedAt: new Date().toISOString(),
-                active: true
-            };
+        if (!result.ok) throw new Error(`Falha ao persistir documento: ${result.error.message}`);
 
-            // Substituir na memória (até aqui, o anterior ainda está intacto)
-            kb.documents[existingIndex] = newDocument;
-            kb.lastUpdated = new Date().toISOString();
-
-            // Salvar KB no disco
-            try {
-                this.saveKnowledgeBase(chatbotId);
-            } catch (saveErr) {
-                // Reverter memória se falhar ao salvar no disco
-                kb.documents[existingIndex] = existing;
-                // Tentar remover o arquivo definitivo recém-criado para não deixar órfão
-                if (finalFileWritten) {
-                    try { fs.unlinkSync(finalFilePath); } catch (_) {}
-                }
-                throw new Error(`Falha ao persistir KB no disco: ${saveErr.message}`);
-            }
-
-            // 7. Somente então remover o arquivo físico anterior
-            if (existing.fileName && existing.fileName !== finalFileName) {
-                try {
-                    const oldFilePath = path.join(this.documentsPath, existing.fileName);
-                    if (fs.existsSync(oldFilePath)) {
-                        fs.unlinkSync(oldFilePath);
-                    }
-                } catch (unlinkErr) {
-                    console.warn('📚 [Documento] Falha ao remover arquivo físico anterior:', unlinkErr.message);
-                    // Não falhar a operação por isso - o novo já está persistido
-                }
-            }
-
-            console.log(`🔄 Documento substituído com sucesso: ${docId} → ${newDocId}`);
-            return {
-                document: newDocument,
-                textoExtraido: newExtraction.texto || null,
-                extraido: newExtraction.extraido,
-                aviso: newExtraction.aviso,
-                replaced: true
-            };
-        } catch (persistErr) {
-            // Limpar artefatos temporários em todos os caminhos de erro
-            if (tmpFileWritten) {
-                try { fs.unlinkSync(tmpFilePath); } catch (_) {}
-            }
-            if (finalFileWritten) {
-                try { fs.unlinkSync(finalFilePath); } catch (_) {}
-            }
-            // Restaurar o documento anterior na memória se foi substituído
-            if (kb.documents[existingIndex] && kb.documents[existingIndex].id !== docId) {
-                kb.documents[existingIndex] = existing;
-            }
-            throw persistErr;
-        }
+        console.log(`🔄 Documento substituído com sucesso: ${docId} → ${newDocument.id}`);
+        return {
+            document: newDocument,
+            textoExtraido: newExtraction.texto || null,
+            extraido: newExtraction.extraido,
+            aviso: newExtraction.aviso,
+            replaced: true
+        };
     }
 
     getStats(chatbotId) {
@@ -1558,5 +2049,6 @@ class KnowledgeBaseManager {
 const knowledgeBaseManager = new KnowledgeBaseManager();
 
 module.exports = {
+    KnowledgeBaseManager,
     knowledgeBaseManager
 };

@@ -674,10 +674,10 @@ function setupRoutes(app) {
      * DELETE /api/knowledge/:chatbotId/:entryType/:entryId
      * Remover entrada da base de conhecimento
      */
-    app.delete('/api/knowledge/:chatbotId/:entryType/:entryId', (req, res) => {
+    app.delete('/api/knowledge/:chatbotId/:entryType/:entryId', async (req, res) => {
         try {
             const { chatbotId, entryType, entryId } = req.params;
-            const removed = knowledgeBaseManager.removeEntry(chatbotId, entryId, entryType);
+            const removed = await knowledgeBaseManager.removeEntry(chatbotId, entryId, entryType);
 
             if (removed) {
                 res.json({

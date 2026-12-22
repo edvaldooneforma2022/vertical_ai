@@ -50,7 +50,7 @@ const http = require('http');
 
 /**
  * [FASE A.1 / A.2.4] Resolver identificador canônico da Knowledge Base.
- * Retorna "tenant_uuid:assistant_id" — identidade estável e imutável do assistente,
+ * Retorna "tenant_uuid__assistant_id" — identidade estável e imutável do assistente.
  * independente de API key, nome ou shortCode.
  * 
  * Prioridade de resolução:
@@ -67,7 +67,7 @@ async function resolveCanonicalKbKey(chatbotId, apiKey) {
     try {
         const identity = await DatabaseHelpers.getAssistantIdentity(apiKey, chatbotId);
         if (identity && identity.tenantUuid && identity.assistantId) {
-            return `${identity.tenantUuid}:${identity.assistantId}`;
+            return `${identity.tenantUuid}__${identity.assistantId}`;
         }
     } catch (_) {}
     return null;
@@ -1973,7 +1973,7 @@ function setupRoutes(app) {
                     error: 'Identidade do assistente não resolvida. Não é possível remover conhecimento sem identidade canônica.'
                 });
             }
-            const removed = knowledgeBaseManager.removeEntry(kbKey, entryId, entryType);
+            const removed = await knowledgeBaseManager.removeEntry(kbKey, entryId, entryType);
 
             if (removed) {
                 res.json({
@@ -2100,7 +2100,7 @@ function setupRoutes(app) {
                     error: 'Identidade do assistente não resolvida. Não é possível excluir documento sem identidade canônica.'
                 });
             }
-            const removed = knowledgeBaseManager.deleteDocument(kbKey, docId);
+            const removed = await knowledgeBaseManager.deleteDocument(kbKey, docId);
 
             if (removed) {
                 res.json({
