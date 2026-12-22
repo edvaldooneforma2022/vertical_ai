@@ -47,6 +47,31 @@ try {
 const crypto = require('crypto');
 const dns = require('dns');
 const http = require('http');
+
+/**
+ * [FASE A.1 / A.2.4] Resolver identificador canônico da Knowledge Base.
+ * Retorna "tenant_uuid:assistant_id" — identidade estável e imutável do assistente,
+ * independente de API key, nome ou shortCode.
+ * 
+ * Prioridade de resolução:
+ * 1. short_code → short_urls → tenant_uuid + assistant_id (via api_key)
+ * 2. assistant_id (tenant_assistants.id) → tenant_uuid diretamente
+ * 3. api_key → tenant_assistants → assistant_id + tenant_uuid
+ * 
+ * Quando a identidade não puder ser comprovada, retorna null (não há fallback
+ * silencioso para o chatbotId original, pois isso fragmentaria o conhecimento
+ * entre chaves diferentes para o mesmo assistente).
+ */
+async function resolveCanonicalKbKey(chatbotId, apiKey) {
+    if (!chatbotId) return null;
+    try {
+        const identity = await DatabaseHelpers.getAssistantIdentity(apiKey, chatbotId);
+        if (identity && identity.tenantUuid && identity.assistantId) {
+            return `${identity.tenantUuid}:${identity.assistantId}`;
+        }
+    } catch (_) {}
+    return null;
+}
 const https = require('https');
 const net = require('net');
 
@@ -1737,10 +1762,11 @@ function setupRoutes(app) {
      * POST /api/knowledge/:chatbotId/faq
      * Adicionar FAQ
      */
-    app.post('/api/knowledge/:chatbotId/faq', requireKbWriteOwnership, (req, res) => {
+    app.post('/api/knowledge/:chatbotId/faq', requireKbWriteOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { question, answer, category } = req.body;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.headers['x-api-key'] || req.body.apiKey;
 
             if (!question || !answer) {
                 return res.status(400).json({
@@ -1749,7 +1775,16 @@ function setupRoutes(app) {
                 });
             }
 
-            const faq = knowledgeBaseManager.addFAQ(chatbotId, question, answer, category);
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível gravar conhecimento sem identidade canônica.'
+                });
+            }
+
+            const faq = knowledgeBaseManager.addFAQ(kbKey, question, answer, category);
 
             res.json({
                 success: true,
@@ -1768,10 +1803,11 @@ function setupRoutes(app) {
      * POST /api/knowledge/:chatbotId/faqs/bulk
      * Adicionar múltiplas FAQs
      */
-    app.post('/api/knowledge/:chatbotId/faqs/bulk', requireKbWriteOwnership, (req, res) => {
+    app.post('/api/knowledge/:chatbotId/faqs/bulk', requireKbWriteOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { faqs } = req.body;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
 
             if (!Array.isArray(faqs)) {
                 return res.status(400).json({
@@ -1780,7 +1816,16 @@ function setupRoutes(app) {
                 });
             }
 
-            const addedFaqs = knowledgeBaseManager.addMultipleFAQs(chatbotId, faqs);
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível gravar conhecimento sem identidade canônica.'
+                });
+            }
+
+            const addedFaqs = knowledgeBaseManager.addMultipleFAQs(kbKey, faqs);
 
             res.json({
                 success: true,
@@ -1800,10 +1845,11 @@ function setupRoutes(app) {
      * POST /api/knowledge/:chatbotId/document
      * Adicionar documento
      */
-    app.post('/api/knowledge/:chatbotId/document', requireKbWriteOwnership, (req, res) => {
+    app.post('/api/knowledge/:chatbotId/document', requireKbWriteOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
             const { title, content, metadata } = req.body;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
 
             if (!title || !content) {
                 return res.status(400).json({
@@ -1812,7 +1858,16 @@ function setupRoutes(app) {
                 });
             }
 
-            const document = knowledgeBaseManager.addDocument(chatbotId, title, content, metadata);
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível gravar conhecimento sem identidade canônica.'
+                });
+            }
+
+            const document = knowledgeBaseManager.addDocument(kbKey, title, content, metadata);
 
             res.json({
                 success: true,
@@ -1834,19 +1889,26 @@ function setupRoutes(app) {
     app.get('/api/knowledge/:chatbotId', requireCanonicalChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
 
-            // SAFE PATCH - BUG-FAQ-003: Tentar PostgreSQL primeiro (persistente)
-            let kb = knowledgeBaseManager.getKnowledgeBase(chatbotId);
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
 
-            // Se não está em cache, tentar carregar do PostgreSQL diretamente
-            if (!kb && knowledgeBaseManager.usePostgres) {
-                kb = await knowledgeBaseManager.loadFromPostgres(chatbotId);
-            }
+            let kb = null;
+            if (kbKey) {
+                // SAFE PATCH - BUG-FAQ-003: Tentar PostgreSQL primeiro (persistente)
+                kb = knowledgeBaseManager.getKnowledgeBase(kbKey);
 
-            // Se ainda não existe, auto-inicializar com FAQs de exemplo
-            if (!kb) {
-                kb = knowledgeBaseManager.initializeKnowledgeBase(chatbotId);
-                console.log(`📚 [Knowledge] KB auto-inicializada para: ${chatbotId.substring(0, 8)}...`);
+                // Se não está em cache, tentar carregar do PostgreSQL diretamente
+                if (!kb && knowledgeBaseManager.usePostgres) {
+                    kb = await knowledgeBaseManager.loadFromPostgres(kbKey);
+                }
+
+                // Se ainda não existe, auto-inicializar com FAQs de exemplo
+                if (!kb) {
+                    kb = knowledgeBaseManager.initializeKnowledgeBase(kbKey);
+                    console.log(`📚 [Knowledge] KB auto-inicializada para: ${kbKey.substring(0, 8)}...`);
+                }
             }
 
             res.json({
@@ -1866,10 +1928,20 @@ function setupRoutes(app) {
      * GET /api/knowledge/:chatbotId/stats
      * Obter estatísticas da base de conhecimento
      */
-    app.get('/api/knowledge/:chatbotId/stats', requireCanonicalChatbotOwnership, (req, res) => {
+    app.get('/api/knowledge/:chatbotId/stats', requireCanonicalChatbotOwnership, async (req, res) => {
         try {
             const { chatbotId } = req.params;
-            const stats = knowledgeBaseManager.getStats(chatbotId);
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            const stats = kbKey ? knowledgeBaseManager.getStats(kbKey) : {
+                totalEntries: 0,
+                sources: 0,
+                faqs: 0,
+                documents: 0,
+                manualEntries: 0
+            };
 
             res.json({
                 success: true,
@@ -1888,10 +1960,20 @@ function setupRoutes(app) {
      * DELETE /api/knowledge/:chatbotId/:entryType/:entryId
      * Remover entrada da base de conhecimento
      */
-    app.delete('/api/knowledge/:chatbotId/:entryType/:entryId', requireKbWriteOwnership, (req, res) => {
+    app.delete('/api/knowledge/:chatbotId/:entryType/:entryId', requireKbWriteOwnership, async (req, res) => {
         try {
             const { chatbotId, entryType, entryId } = req.params;
-            const removed = knowledgeBaseManager.removeEntry(chatbotId, entryId, entryType);
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível remover conhecimento sem identidade canônica.'
+                });
+            }
+            const removed = knowledgeBaseManager.removeEntry(kbKey, entryId, entryType);
 
             if (removed) {
                 res.json({
@@ -1910,6 +1992,230 @@ function setupRoutes(app) {
                 success: false,
                 error: 'Erro ao remover entrada'
             });
+        }
+    });
+
+    // ===== ROTAS DE UPLOAD E GERENCIAMENTO DE DOCUMENTOS (FASE A3) =====
+
+    /**
+     * POST /api/knowledge/:chatbotId/document/upload
+     * Enviar arquivo de documento (base64 em JSON) para processamento
+     */
+    app.post('/api/knowledge/:chatbotId/document/upload', requireKbWriteOwnership, async (req, res) => {
+        try {
+            const { chatbotId } = req.params;
+            const { fileName, mimeType, fileData } = req.body;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+
+            if (!fileName || !mimeType || !fileData) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'fileName, mimeType e fileData são obrigatórios'
+                });
+            }
+
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível fazer upload sem identidade canônica.'
+                });
+            }
+
+            // Decodificar base64
+            let fileBuffer;
+            try {
+                fileBuffer = Buffer.from(fileData, 'base64');
+            } catch (decodeErr) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'fileData inválido (base64 esperado)'
+                });
+            }
+
+            const result = await knowledgeBaseManager.addDocumentFromFile(
+                kbKey, fileBuffer, fileName, mimeType, fileBuffer.length
+            );
+
+            res.json({
+                success: true,
+                document: result.document,
+                textoExtraido: result.textoExtraido ? result.textoExtraido.substring(0, 500) : null,
+                extraido: result.extraido,
+                aviso: result.aviso,
+                mensagem: result.extraido
+                    ? 'Documento processado com sucesso'
+                    : (result.aviso || 'Documento armazenado, mas texto não foi extraído')
+            });
+        } catch (error) {
+            console.error('❌ Erro no upload de documento:', error);
+            res.status(500).json({
+                success: false,
+                error: error.message || 'Erro ao processar documento'
+            });
+        }
+    });
+
+    /**
+     * GET /api/knowledge/:chatbotId/documents
+     * Listar documentos de um assistente
+     */
+    app.get('/api/knowledge/:chatbotId/documents', requireCanonicalChatbotOwnership, async (req, res) => {
+        try {
+            const { chatbotId } = req.params;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            const documents = kbKey ? knowledgeBaseManager.getDocumentList(kbKey) : [];
+
+            res.json({
+                success: true,
+                documents
+            });
+        } catch (error) {
+            console.error('❌ Erro ao listar documentos:', error);
+            res.status(500).json({
+                success: false,
+                error: 'Erro ao listar documentos'
+            });
+        }
+    });
+
+    /**
+     * DELETE /api/knowledge/:chatbotId/document/:docId
+     * Excluir documento de um assistente
+     */
+    app.delete('/api/knowledge/:chatbotId/document/:docId', requireKbWriteOwnership, async (req, res) => {
+        try {
+            const { chatbotId, docId } = req.params;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível excluir documento sem identidade canônica.'
+                });
+            }
+            const removed = knowledgeBaseManager.deleteDocument(kbKey, docId);
+
+            if (removed) {
+                res.json({
+                    success: true,
+                    message: 'Documento removido com sucesso'
+                });
+            } else {
+                res.status(404).json({
+                    success: false,
+                    error: 'Documento não encontrado'
+                });
+            }
+        } catch (error) {
+            console.error('❌ Erro ao remover documento:', error);
+            res.status(500).json({
+                success: false,
+                error: 'Erro ao remover documento'
+            });
+        }
+    });
+
+    /**
+     * POST /api/knowledge/:chatbotId/document/:docId/replace
+     * Substituir um documento existente de forma atômica (A2.7).
+     * Body: { fileName, mimeType, fileData(base64) }
+     */
+    app.post('/api/knowledge/:chatbotId/document/:docId/replace', requireKbWriteOwnership, async (req, res) => {
+        try {
+            const { chatbotId, docId } = req.params;
+            const { fileName, mimeType, fileData } = req.body;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body.apiKey;
+
+            if (!fileName || !mimeType || !fileData) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'fileName, mimeType e fileData são obrigatórios'
+                });
+            }
+
+            // [FASE A2] Resolver identificador canônico da KB
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente não resolvida. Não é possível substituir documento sem identidade canônica.'
+                });
+            }
+
+            let fileBuffer;
+            try {
+                fileBuffer = Buffer.from(fileData, 'base64');
+            } catch (decodeErr) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'fileData inválido (base64 esperado)'
+                });
+            }
+
+            const result = await knowledgeBaseManager.replaceDocument(
+                kbKey, docId, fileBuffer, fileName, mimeType, fileBuffer.length
+            );
+
+            if (!result) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'Documento não encontrado'
+                });
+            }
+
+            res.json({
+                success: true,
+                document: result,
+                mensagem: 'Documento substituído com sucesso'
+            });
+        } catch (error) {
+            console.error('❌ Erro ao substituir documento:', error);
+            res.status(500).json({
+                success: false,
+                error: error.message || 'Erro ao substituir documento'
+            });
+        }
+    });
+
+    /**
+     * POST /api/assistant/sales-mode
+     * Persistir sales_mode do assistente (A2.7). A autoria é resolvida pela api_key do chamador.
+     * Body: { salesMode: 'auto' | 'manual' | 'off' }
+     */
+    app.post('/api/assistant/sales-mode', async (req, res) => {
+        try {
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body?.apiKey;
+            const { salesMode } = req.body || {};
+            const validModes = ['auto', 'manual', 'off'];
+
+            if (!apiKey) {
+                return res.status(401).json({ success: false, error: 'API key obrigatória' });
+            }
+            if (!validModes.includes(salesMode)) {
+                return res.status(400).json({ success: false, error: 'salesMode inválido (auto|manual|off)' });
+            }
+
+            const assistantId = await DatabaseHelpers._resolveAssistantIdByApiKey(apiKey);
+            if (!assistantId) {
+                return res.status(404).json({ success: false, error: 'Assistente não encontrado para esta API key' });
+            }
+
+            const updated = await DatabaseHelpers.updateAssistantSalesMode(assistantId, salesMode);
+            if (!updated) {
+                return res.status(400).json({ success: false, error: 'Falha ao persistir sales_mode' });
+            }
+
+            res.json({ success: true, salesMode: updated.sales_mode || salesMode, assistantId });
+        } catch (error) {
+            console.error('❌ Erro ao persistir sales_mode:', error);
+            res.status(500).json({ success: false, error: 'Erro ao persistir sales_mode' });
         }
     });
 
@@ -2114,6 +2420,7 @@ function setupRoutes(app) {
                     shortUrl: `${req.protocol}://${req.get('host')}/s/${s.short_code}`,
                     salesUrl: s.sales_url || '',
                     instructions: s.instructions || '',
+                    salesMode: s.sales_mode || 'auto',
                     accessCount: s.access_count || 0,
                     createdAt: s.created_at,
                     status: s.status || 'active'
@@ -2390,5 +2697,6 @@ module.exports = {
     isPrivateOrReservedIp,
     validateWebhookUrlSyntax,
     resolveAndVerifyPublicWebhookTarget,
-    sanitizeWebhookHeaders
+    sanitizeWebhookHeaders,
+    resolveCanonicalKbKey
 };

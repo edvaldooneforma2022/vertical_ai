@@ -22,6 +22,7 @@
     const config = window.LinkMagicoWidgetConfig || {};
     const robotName = config.robotName || 'Assistente IA';
     const salesUrl = config.salesUrl || window.location.href;
+    const salesMode = config.salesMode || 'auto';
     const instructions = config.instructions || '';
     const primaryColor = config.primaryColor || '#3b82f6';
     const shortCode = config.shortCode || config.chatbotId || config.wlId || '';
@@ -809,6 +810,7 @@
                     },
                     robotName: robotName,
                     instructions: instructions,
+                    salesMode: salesMode,
                     conversationId: conversationId,
                     leadId: leadId
                 };

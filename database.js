@@ -222,6 +222,11 @@ async function initializeDatabase() {
         `CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)`,
         `CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys(tenant_id)`,
 
+        // FASE A1 — Coluna sales_mode para persistir o modo comercial (auto/manual/off) por assistente
+        `ALTER TABLE short_urls ADD COLUMN IF NOT EXISTS sales_mode ${USE_POSTGRES ? 'VARCHAR(20)' : 'TEXT'} DEFAULT 'auto'`,
+        // FASE A.2.3 — sales_mode também no nível do assistente (autoridade canônica)
+        `ALTER TABLE tenant_assistants ADD COLUMN IF NOT EXISTS sales_mode ${USE_POSTGRES ? 'VARCHAR(20)' : 'TEXT'} DEFAULT 'auto'`,
+
         // Adicionar tenant_uuid em todas as tabelas operacionais
         `ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS tenant_uuid ${USE_POSTGRES ? 'UUID' : 'TEXT'} REFERENCES tenants(id)`,
         `ALTER TABLE chatbots ADD COLUMN IF NOT EXISTS tenant_uuid ${USE_POSTGRES ? 'UUID' : 'TEXT'} REFERENCES tenants(id)`,
@@ -1416,6 +1421,7 @@ function getPostgresTables() {
             robot_name VARCHAR(255),
             sales_url TEXT,
             instructions TEXT,
+            sales_mode ${USE_POSTGRES ? 'VARCHAR(20)' : 'TEXT'} DEFAULT 'auto',
             metadata JSONB DEFAULT '{}',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             last_accessed TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1545,6 +1551,7 @@ function getPostgresTables() {
             name VARCHAR(255) NOT NULL,
             sales_url TEXT NOT NULL,
             instructions TEXT DEFAULT '',
+            sales_mode VARCHAR(20) DEFAULT 'auto',
             status VARCHAR(20) DEFAULT 'active',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -1936,6 +1943,7 @@ function getSQLiteTables() {
             name TEXT NOT NULL,
             sales_url TEXT NOT NULL,
             instructions TEXT DEFAULT '',
+            sales_mode TEXT DEFAULT 'auto',
             status TEXT DEFAULT 'active',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -3261,8 +3269,8 @@ const DatabaseHelpers = {
         if (!apiKey || !shortCode) return null;
         const validStatus = status === 'inactive' ? 'inactive' : 'active';
         const query = USE_POSTGRES
-            ? `UPDATE short_urls SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE short_code = $2 AND api_key = $3 RETURNING *`
-            : `UPDATE short_urls SET status = ?, updated_at = datetime('now') WHERE short_code = ? AND api_key = ?`;
+            ? `UPDATE short_urls SET status = $1 WHERE short_code = $2 AND api_key = $3 RETURNING *`
+            : `UPDATE short_urls SET status = ? WHERE short_code = ? AND api_key = ?`;
         const params = USE_POSTGRES ? [validStatus, shortCode, apiKey] : [validStatus, shortCode, apiKey];
         const result = await db.query(query, params);
         return USE_POSTGRES ? (result.rows[0] || null) : null;
@@ -3271,7 +3279,7 @@ const DatabaseHelpers = {
     /**
      * Atualizar configuração de um assistente (nome, salesUrl, instructions) — isolado por api_key.
      */
-    async updateShortUrlConfig(apiKey, shortCode, { robotName, salesUrl, instructions } = {}) {
+    async updateShortUrlConfig(apiKey, shortCode, { robotName, salesUrl, instructions, salesMode } = {}) {
         if (!apiKey || !shortCode) return null;
         const sets = [];
         const params = [];
@@ -3279,8 +3287,8 @@ const DatabaseHelpers = {
         if (robotName !== undefined) { sets.push(`robot_name = $${idx++}`); params.push(robotName || null); }
         if (salesUrl !== undefined) { sets.push(`sales_url = $${idx++}`); params.push(salesUrl || null); }
         if (instructions !== undefined) { sets.push(`instructions = $${idx++}`); params.push(instructions || null); }
+        if (salesMode !== undefined) { sets.push(`sales_mode = $${idx++}`); params.push(salesMode || 'auto'); }
         if (sets.length === 0) return null;
-        sets.push(`updated_at = CURRENT_TIMESTAMP`);
         const query = USE_POSTGRES
             ? `UPDATE short_urls SET ${sets.join(', ')} WHERE short_code = $${idx++} AND api_key = $${idx} RETURNING *`
             : `UPDATE short_urls SET ${sets.join(', ')} WHERE short_code = ? AND api_key = ?`;
@@ -3291,6 +3299,205 @@ const DatabaseHelpers = {
         }
         const result = await db.query(query, params);
         return USE_POSTGRES ? (result.rows[0] || null) : null;
+    },
+
+    /**
+     * Ler configuração de um short_url (incluindo sales_mode)
+     */
+    async getShortUrlConfig(apiKey, shortCode) {
+        if (!apiKey || !shortCode) return null;
+        try {
+            const query = USE_POSTGRES
+                ? `SELECT sales_mode, robot_name, sales_url, instructions FROM short_urls WHERE short_code = $1 AND api_key = $2`
+                : `SELECT sales_mode, robot_name, sales_url, instructions FROM short_urls WHERE short_code = ? AND api_key = ?`;
+            const result = await db.query(query, [shortCode, apiKey]);
+            if (USE_POSTGRES) {
+                return result.rows[0] || null;
+            }
+            return result.rows[0] || null;
+        } catch (err) {
+            console.warn('❌ [DB] Falha ao ler configuração do short_url:', err.message);
+            return null;
+        }
+    },
+
+    /**
+     * [FASE A.2.3] Ler sales_mode do nível do assistente (autoridade canônica).
+     * O modo comercial pertence ao assistente, não ao link.
+     */
+    async getAssistantSalesMode(assistantId) {
+        if (!assistantId) return null;
+        try {
+            const query = USE_POSTGRES
+                ? `SELECT sales_mode FROM tenant_assistants WHERE id = $1 LIMIT 1`
+                : `SELECT sales_mode FROM tenant_assistants WHERE id = ? LIMIT 1`;
+            const result = await db.query(query, [assistantId]);
+            if (USE_POSTGRES) {
+                return result.rows[0]?.sales_mode || null;
+            }
+            return result.rows[0]?.sales_mode || null;
+        } catch (err) {
+            console.warn('❌ [DB] Falha ao ler sales_mode do assistente:', err.message);
+            return null;
+        }
+    },
+
+    /**
+     * [FASE A.2.3] Atualizar sales_mode no nível do assistente.
+     */
+    async updateAssistantSalesMode(assistantId, salesMode) {
+        if (!assistantId || !salesMode) return null;
+        const validModes = ['auto', 'manual', 'off'];
+        if (!validModes.includes(salesMode)) return null;
+        try {
+            const query = USE_POSTGRES
+                ? `UPDATE tenant_assistants SET sales_mode = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *`
+                : `UPDATE tenant_assistants SET sales_mode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`;
+            const result = await db.query(query, [salesMode, assistantId]);
+            if (USE_POSTGRES) {
+                return result.rows[0] || null;
+            }
+            return result.rows[0] || null;
+        } catch (err) {
+            console.warn('❌ [DB] Falha ao atualizar sales_mode do assistente:', err.message);
+            return null;
+        }
+    },
+
+    /**
+     * [FASE A.2.3] Resolver o sales_mode efetivo com autoridade do assistente.
+     * Prioridade: assistente (banco) > short_url (banco, legado) > env > 'auto'.
+     * O payload do navegador NÃO pode sobrescrever.
+     */
+    async getEffectiveSalesMode(apiKey, shortCodeOrAssistantId) {
+        if (!apiKey) return 'auto';
+
+        // 1. Tentar resolver assistant_id a partir do shortCode ou api_key
+        let assistantId = null;
+        try {
+            if (shortCodeOrAssistantId) {
+                const identity = await this.getAssistantIdentity(apiKey, shortCodeOrAssistantId);
+                if (identity && identity.assistantId) {
+                    assistantId = identity.assistantId;
+                }
+            }
+            if (!assistantId) {
+                assistantId = await this._resolveAssistantIdByApiKey(apiKey);
+            }
+        } catch (_) {}
+
+        // 2. Autoridade canônica: sales_mode do assistente
+        if (assistantId) {
+            const assistantMode = await this.getAssistantSalesMode(assistantId);
+            if (assistantMode) {
+                return assistantMode;
+            }
+        }
+
+        // 3. Fallback legado: sales_mode do short_url (apenas se não houver modo de assistente)
+        if (shortCodeOrAssistantId) {
+            try {
+                const shortCfg = await this.getShortUrlConfig(apiKey, shortCodeOrAssistantId);
+                if (shortCfg && shortCfg.sales_mode) {
+                    return shortCfg.sales_mode;
+                }
+            } catch (_) {}
+        }
+
+        // 4. Padrão seguro
+        return 'auto';
+    },
+
+    /**
+     * [FASE A.1] Resolver identidade canônica do assistente: tenant_uuid + assistant_id
+     * 
+     * Caminho de resolução:
+     * 1. Se shortCodeOrAssistantId for um short_code válido → lookup short_urls → obter api_key + tenant_uuid
+     * 2. Se for um assistant_id (tenant_assistants.id) → obter tenant_uuid diretamente
+     * 3. Se tiver api_key → lookup tenant_assistants WHERE api_key → obter id (assistant_id) + tenant_uuid
+     * 
+     * Retorna { tenantUuid, assistantId } ou null se não conseguir resolver.
+     */
+    async getAssistantIdentity(apiKey, shortCodeOrAssistantId) {
+        if (!shortCodeOrAssistantId) return null;
+        try {
+            // 1. Tentar como short_code
+            const shortRecord = await DatabaseHelpers.getShortUrl(shortCodeOrAssistantId);
+            if (shortRecord) {
+                const tenantUuid = shortRecord.tenant_uuid || shortRecord.tenant_id;
+                // Resolver assistant_id via api_key do short_url
+                const assistantId = await this._resolveAssistantIdByApiKey(shortRecord.api_key || apiKey);
+                if (tenantUuid && assistantId) {
+                    return { tenantUuid, assistantId };
+                }
+            }
+        } catch (_) {}
+
+        try {
+            // 2. Tentar como assistant_id direto (tenant_assistants.id)
+            const asstRecord = await this._getAssistantRecordById(shortCodeOrAssistantId);
+            if (asstRecord) {
+                const tenantUuid = asstRecord.tenant_uuid || asstRecord.tenant_id;
+                if (tenantUuid) {
+                    return { tenantUuid, assistantId: shortCodeOrAssistantId };
+                }
+            }
+        } catch (_) {}
+
+        try {
+            // 3. Tentar resolver assistant_id via api_key
+            if (apiKey) {
+                const assistantId = await this._resolveAssistantIdByApiKey(apiKey);
+                if (assistantId) {
+                    // Precisar do tenant_uuid - buscar no tenant_assistants
+                    const asstRecord = await this._getAssistantRecordById(assistantId);
+                    const tenantUuid = asstRecord ? (asstRecord.tenant_uuid || asstRecord.tenant_id) : null;
+                    if (tenantUuid) {
+                        return { tenantUuid, assistantId };
+                    }
+                }
+            }
+        } catch (_) {}
+
+        return null;
+    },
+
+    /**
+     * Resolver assistant_id (tenant_assistants.id) a partir de uma api_key
+     */
+    async _resolveAssistantIdByApiKey(apiKey) {
+        if (!apiKey) return null;
+        try {
+            const query = USE_POSTGRES
+                ? `SELECT id FROM tenant_assistants WHERE api_key = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 1`
+                : `SELECT id FROM tenant_assistants WHERE api_key = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`;
+            const result = await db.query(query, [apiKey]);
+            if (USE_POSTGRES) {
+                return result.rows[0]?.id || null;
+            }
+            return result.rows[0]?.id || null;
+        } catch (_) {
+            return null;
+        }
+    },
+
+    /**
+     * Buscar registro de assistant pelo id (tenant_assistants.id)
+     */
+    async _getAssistantRecordById(assistantId) {
+        if (!assistantId) return null;
+        try {
+            const query = USE_POSTGRES
+                ? `SELECT id, tenant_uuid, tenant_id, api_key, name, status FROM tenant_assistants WHERE id = $1 LIMIT 1`
+                : `SELECT id, tenant_uuid, tenant_id, api_key, name, status FROM tenant_assistants WHERE id = ? LIMIT 1`;
+            const result = await db.query(query, [assistantId]);
+            if (USE_POSTGRES) {
+                return result.rows[0] || null;
+            }
+            return result.rows[0] || null;
+        } catch (_) {
+            return null;
+        }
     },
 
     // ===== CRUD para whatsapp_settings (NOVO - Multi-Tenant) =====

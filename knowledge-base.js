@@ -17,15 +17,20 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { assertSafeContainedPath } = require('./lib/chatbot-ownership');
+const extract = require('extract-zip');
 
 class KnowledgeBaseManager {
     constructor() {
         this.knowledgeBases = new Map();
-        this.dataPath = path.join(__dirname, 'data', 'knowledge');
+        // Caminhos configuráveis via variável de ambiente, com fallback para o diretório local do projeto
+        // Isso permite persistência em disco permanente do Render (Persistent Disk) ou outro armazenamento
+        this.dataPath = process.env.LM_KNOWLEDGE_DATA_PATH || path.join(__dirname, 'data', 'knowledge');
+        this.documentsPath = process.env.LM_DOCUMENTS_PATH || path.join(__dirname, 'data', 'documents');
         this.db = null;
         this.usePostgres = false;
 
         this.ensureDataDirectory();
+        this.ensureDocumentsDirectory();
 
         // Tentar conectar ao PostgreSQL (lazy — será configurado pelo server.js)
         try {
@@ -55,6 +60,19 @@ class KnowledgeBaseManager {
             }
         } catch (err) {
             console.warn('📚 [Knowledge] Não foi possível criar diretório de dados:', err.message);
+        }
+    }
+
+    /**
+     * Garantir que o diretório de documentos existe (privado, não público)
+     */
+    ensureDocumentsDirectory() {
+        try {
+            if (!fs.existsSync(this.documentsPath)) {
+                fs.mkdirSync(this.documentsPath, { recursive: true });
+            }
+        } catch (err) {
+            console.warn('📚 [Knowledge] Não foi possível criar diretório de documentos:', err.message);
         }
     }
 
@@ -140,13 +158,44 @@ class KnowledgeBaseManager {
     }
 
     /**
+     * [FASE A.1] Resolver a chave de armazenamento real para uma chave de KB.
+     * 
+     * Suporta:
+     * - Chave canônica "tenantUuid__assistantId" (novo padrão)
+     * - Chave legada "shortCode" (compatibilidade com registros existentes)
+     * 
+     * Retorna a chave que deve ser usada para leitura/escrita no filesystem.
+     * Para novas gravações, a chave canônica é sempre usada como fornecida.
+     * Para leituras, tenta a chave canônica primeiro, depois a legada.
+     */
+    _resolveKbStorageKey(key) {
+        if (typeof key !== 'string' || !key.trim()) {
+            throw new Error('Identificador de KB inválido para resolução de armazenamento');
+        }
+        // Se já contém "__", é canônica — usar como está
+        if (key.includes('__')) {
+            return key;
+        }
+        // Verificar se arquivo legado existe para esta chave
+        try {
+            const legacyPath = path.join(this.dataPath, `${key}.json`);
+            if (fs.existsSync(legacyPath)) {
+                return key;
+            }
+        } catch (_) {}
+        // Caso contrário, usar a chave como fornecida (pode ser nova canônica)
+        return key;
+    }
+
+    /**
      * Validar e conter caminho de arquivo JSON da base de conhecimento em this.dataPath
      */
     _resolveSafeKbFilePath(chatbotId) {
-        if (typeof chatbotId !== 'string' || !chatbotId.trim()) {
+        const storageKey = this._resolveKbStorageKey(chatbotId);
+        if (typeof storageKey !== 'string' || !storageKey.trim()) {
             throw new Error('Identificador de chatbot inválido para base de conhecimento');
         }
-        return assertSafeContainedPath(this.dataPath, `${chatbotId}.json`);
+        return assertSafeContainedPath(this.dataPath, `${storageKey}.json`);
     }
 
     _readKbFileSafely(chatbotId) {
@@ -923,6 +972,564 @@ class KnowledgeBaseManager {
     /**
      * Obter estatísticas
      */
+    /**
+     * Sanitizar nome de arquivo para prevenir path traversal
+     */
+    _safeFileName(name) {
+        if (!name || typeof name !== 'string') return 'documento';
+        const base = path.basename(name);
+        return base.replace(/[^a-zA-Z0-9._-]/g, '_').substring(0, 100);
+    }
+
+    /**
+     * Extrair texto de arquivo TXT
+     */
+    _extractTextFromTxt(buffer) {
+        return buffer.toString('utf8');
+    }
+
+    /**
+     * Extrair texto de arquivo PDF (extrator básico de streams de texto)
+     * Não faz OCR — PDFs digitalizados (imagens) não terão texto extraível.
+     */
+    _extractTextFromPdf(buffer) {
+        try {
+            const content = buffer.toString('latin1');
+            const textParts = [];
+            // Buscar streams de texto entre ( ) ou [ ] no conteúdo PDF
+            const textRegex = /\(([^()]{4,})/g;
+            let match;
+            while ((match = textRegex.exec(content)) !== null) {
+                const candidate = match[1];
+                // Filtrar apenas strings que parecem texto legível
+                if (/^[\x20-\x7E\u00C0-\u024F\s.,;:!?\-"'()]+$/.test(candidate) && candidate.trim().length > 2) {
+                    textParts.push(candidate.trim());
+                }
+            }
+            if (textParts.length === 0) {
+                return null; // Sem texto extraível (possível PDF digitalizado)
+            }
+            return textParts.join(' ');
+        } catch (err) {
+            console.warn('📚 [PDF] Erro na extração:', err.message);
+            return null;
+        }
+    }
+
+    /**
+     * Extrair texto de arquivo DOCX (ZIP + document.xml)
+     */
+    async _extractTextFromDocx(buffer) {
+        try {
+            const tmpDir = fs.mkdtempSync(path.join(this.documentsPath, 'tmp-'));
+            try {
+                await extract(buffer, { dir: tmpDir });
+                const docXmlPath = path.join(tmpDir, 'word', 'document.xml');
+                if (!fs.existsSync(docXmlPath)) return null;
+                const xml = fs.readFileSync(docXmlPath, 'utf8');
+                // Extrair texto entre tags <w:t>...</w:t>
+                const textMatches = xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) || [];
+                const texts = textMatches.map(m => {
+                    const inner = m.replace(/<w:t[^>]*>/, '').replace(/<\/w:t>/, '');
+                    return inner;
+                });
+                const result = texts.join(' ');
+                return result || null;
+            } finally {
+                fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+        } catch (err) {
+            console.warn('📚 [DOCX] Erro na extração:', err.message);
+            return null;
+        }
+    }
+
+    /**
+     * Extrair texto de arquivo PPTX (ZIP + slide XMLs)
+     */
+    async _extractTextFromPptx(buffer) {
+        try {
+            const tmpDir = fs.mkdtempSync(path.join(this.documentsPath, 'tmp-'));
+            try {
+                await extract(buffer, { dir: tmpDir });
+                const slidesDir = path.join(tmpDir, 'ppt', 'slides');
+                if (!fs.existsSync(slidesDir)) return null;
+                const slideFiles = fs.readdirSync(slidesDir).filter(f => f.endsWith('.xml'));
+                let allText = [];
+                for (const slideFile of slideFiles) {
+                    const xml = fs.readFileSync(path.join(slidesDir, slideFile), 'utf8');
+                    const textMatches = xml.match(/<a:t[^>]*>([^<]*)<\/a:t>/g) || [];
+                    const texts = textMatches.map(m => {
+                        const inner = m.replace(/<a:t[^>]*>/, '').replace(/<\/a:t>/, '');
+                        return inner;
+                    });
+                    allText = allText.concat(texts);
+                }
+                const result = allText.join(' ');
+                return result || null;
+            } finally {
+                fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+        } catch (err) {
+            console.warn('📚 [PPTX] Erro na extração:', err.message);
+            return null;
+        }
+    }
+
+    /**
+     * Extrair texto de arquivo baseado no MIME type
+     * Retorna { texto, extraido: boolean, aviso: string|null }
+     */
+    async extractTextFromFile(buffer, mimeType, originalName) {
+        const ext = path.extname(originalName || '').toLowerCase();
+        let texto = null;
+        let aviso = null;
+
+        try {
+            switch (mimeType) {
+                case 'text/plain':
+                case 'text/markdown':
+                    texto = this._extractTextFromTxt(buffer);
+                    break;
+                case 'application/pdf':
+                    texto = this._extractTextFromPdf(buffer);
+                    if (!texto) aviso = 'PDF sem texto extraível (possível digitalização/imagem)';
+                    break;
+                case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+                    texto = await this._extractTextFromDocx(buffer);
+                    break;
+                case 'application/vnd.openxmlformats-officedocument.presentationml.presentation':
+                    texto = await this._extractTextFromPptx(buffer);
+                    break;
+                default:
+                    // Tentar por extensão se MIME não reconhecido
+                    if (ext === '.txt' || ext === '.md') {
+                        texto = this._extractTextFromTxt(buffer);
+                    } else if (ext === '.pdf') {
+                        texto = this._extractTextFromPdf(buffer);
+                        if (!texto) aviso = 'PDF sem texto extraível';
+                    } else if (ext === '.docx') {
+                        texto = await this._extractTextFromDocx(buffer);
+                    } else if (ext === '.pptx') {
+                        texto = await this._extractTextFromPptx(buffer);
+                    } else {
+                        aviso = `Formato não suportado para extração automática: ${mimeType}`;
+                    }
+            }
+        } catch (err) {
+            aviso = `Erro ao extrair texto: ${err.message}`;
+        }
+
+        return { texto, extraido: !!texto && texto.length > 0, aviso };
+    }
+
+    /**
+     * [FASE A.1] Validar e extrair texto de um arquivo enviado.
+     * 
+     * Validações de segurança:
+     * - Tamanho máximo (10 MB)
+     * - Extensão permitida
+     * - MIME type informado pelo servidor
+     * - Magic bytes/assinatura real do arquivo
+     * - Estrutura interna compatível (ZIP para DOCX/PPTX)
+     * - Proteção contra ZIP bomb (limites de descompactação)
+     * 
+     * Retorna { texto, extraido, aviso } ou lança erro se a validação falhar.
+     */
+    async _validateAndExtractFile(fileBuffer, originalName, mimeType, size) {
+        // Validação de tamanho
+        const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+        if (size > MAX_FILE_SIZE) {
+            throw new Error(`Arquivo excede o limite de ${MAX_FILE_SIZE / (1024 * 1024)} MB`);
+        }
+
+        // Validação de extensão
+        const allowedExtensions = ['.pdf', '.docx', '.pptx', '.txt', '.md'];
+        const ext = path.extname(originalName || '').toLowerCase();
+        if (!allowedExtensions.includes(ext)) {
+            throw new Error(`Extensão não permitida: ${ext}. Formatos aceitos: ${allowedExtensions.join(', ')}`);
+        }
+
+        // Validação de MIME type
+        const allowedMimeTypes = [
+            'application/pdf',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'text/plain',
+            'text/markdown'
+        ];
+        if (!allowedMimeTypes.includes(mimeType)) {
+            throw new Error(`Tipo MIME não permitido: ${mimeType}`);
+        }
+
+        // Validação de magic bytes / assinatura real do arquivo
+        this._validateMagicBytes(fileBuffer, ext, mimeType, originalName);
+
+        // Proteção contra ZIP bomb para DOCX/PPTX
+        if (ext === '.docx' || ext === '.pptx') {
+            this._validateZipBomb(fileBuffer);
+        }
+
+        // Extrair texto
+        const { texto, extraido, aviso } = await this.extractTextFromFile(fileBuffer, mimeType, originalName);
+
+        return { texto, extraido, aviso };
+    }
+
+    /**
+     * [FASE A.1] Validar magic bytes / assinatura real do arquivo.
+     * Rejeita arquivos falsificados (ex: .exe renomeado para .pdf).
+     */
+    _validateMagicBytes(buffer, ext, mimeType, originalName) {
+        if (!buffer || buffer.length === 0) return; // Arquivo vazio é válido (será tratado na extração)
+
+        const header = buffer.slice(0, 16);
+
+        // PDF: %PDF-
+        if (ext === '.pdf' || mimeType === 'application/pdf') {
+            if (!header.toString('latin1').startsWith('%PDF')) {
+                throw new Error(`Arquivo não é um PDF válido: magic bytes incompatíveis (${originalName})`);
+            }
+            return;
+        }
+
+        // DOCX/PPTX: ZIP (PK\x03\x04)
+        if (ext === '.docx' || ext === '.pptx' ||
+            mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+            mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation') {
+            const zipSignature = buffer.slice(0, 4);
+            if (zipSignature[0] !== 0x50 || zipSignature[1] !== 0x4B ||
+                zipSignature[2] !== 0x03 || zipSignature[3] !== 0x04) {
+                throw new Error(`Arquivo não é um ZIP válido (DOCX/PPTX): magic bytes incompatíveis (${originalName})`);
+            }
+            return;
+        }
+
+        // TXT/MD: qualquer conteúdo é válido (texto)
+        if (ext === '.txt' || ext === '.md' ||
+            mimeType === 'text/plain' || mimeType === 'text/markdown') {
+            return;
+        }
+    }
+
+    /**
+     * [FASE A.1] Validar proteção contra ZIP bomb para DOCX/PPTX.
+     * Faz parsing básico dos headers ZIP locais para contar entradas
+     * e estimar tamanho descompactado, sem dependências externas.
+     */
+    _validateZipBomb(buffer, maxEntries = 1000, maxUncompressedSize = 50 * 1024 * 1024) {
+        // Assinatura ZIP local file header: PK\x03\x04
+        if (buffer.length < 4) return;
+        if (buffer[0] !== 0x50 || buffer[1] !== 0x4B ||
+            buffer[2] !== 0x03 || buffer[3] !== 0x04) {
+            return; // Não é ZIP, pular
+        }
+
+        let offset = 0;
+        let entryCount = 0;
+        let totalUncompressed = 0;
+
+        try {
+            while (offset + 30 <= buffer.length) {
+                // Verificar assinatura do local file header
+                if (buffer[offset] !== 0x50 || buffer[offset + 1] !== 0x4B ||
+                    buffer[offset + 2] !== 0x03 || buffer[offset + 3] !== 0x04) {
+                    break; // Fim dos headers locais ou não é ZIP válido
+                }
+
+                // Campos do local file header (little-endian):
+                // offset+4: versão necessária
+                // offset+6: flags (bit 3 = streaming, bit 11 = UTF-8)
+                // offset+8: método de compressão (0 = store, 8 = deflate)
+                // offset+10-13: data/hora
+                // offset+14-17: CRC-32
+                // offset+18-21: tamanho comprimido
+                // offset+22-25: tamanho descompactado
+                // offset+26-27: comprimento do nome do arquivo
+                // offset+28-29: comprimento do campo extra
+
+                const compressedSize = buffer.readUInt32LE(offset + 18);
+                const uncompressedSize = buffer.readUInt32LE(offset + 22);
+                const nameLength = buffer.readUInt16LE(offset + 26);
+                const extraLength = buffer.readUInt16LE(offset + 28);
+
+                entryCount++;
+                if (entryCount > maxEntries) {
+                    throw new Error(`ZIP excede limite de ${maxEntries} entradas`);
+                }
+
+                totalUncompressed += uncompressedSize;
+                if (totalUncompressed > maxUncompressedSize) {
+                    throw new Error(`ZIP excede limite de ${Math.floor(maxUncompressedSize / (1024 * 1024))} MB descompactado`);
+                }
+
+                // Avançar para o próximo local file header
+                offset += 30 + nameLength + extraLength + compressedSize;
+            }
+        } catch (err) {
+            if (err.message && err.message.includes('ZIP excede')) throw err;
+            // Se der erro de parsing, não bloquear - a extração falhará depois
+        }
+    }
+
+    /**
+     * Adicionar documento a partir de arquivo enviado (upload)
+     * Processa o arquivo, extrai texto e armazena na Knowledge Base.
+     */
+    async addDocumentFromFile(chatbotId, fileBuffer, originalName, mimeType, size) {
+        this._resolveSafeKbFilePath(chatbotId);
+        const kb = this.knowledgeBases.get(chatbotId);
+
+        if (!kb) {
+            this.initializeKnowledgeBase(chatbotId);
+            return this.addDocumentFromFile(chatbotId, fileBuffer, originalName, mimeType, size);
+        }
+
+        // 1-4. Validar e extrair ANTES de gravar qualquer coisa
+        const extraction = await this._validateAndExtractFile(fileBuffer, originalName, mimeType, size);
+
+        // 5. Gravar arquivo fisicamente (privado)
+        const safeName = this._safeFileName(originalName);
+        const fileId = crypto.randomBytes(8).toString('hex');
+        const storedFileName = `${fileId}_${safeName}`;
+        const storedFilePath = path.join(this.documentsPath, storedFileName);
+        try {
+            fs.writeFileSync(storedFilePath, fileBuffer);
+        } catch (writeErr) {
+            throw new Error(`Falha ao armazenar arquivo: ${writeErr.message}`);
+        }
+
+        const docId = crypto.randomBytes(8).toString('hex');
+        const document = {
+            id: docId,
+            type: 'document',
+            title: this._safeFileName(originalName),
+            content: extraction.texto || '',
+            fileName: storedFileName,
+            originalName: this._safeFileName(originalName),
+            mimeType,
+            size,
+            extracted: extraction.extraido,
+            extractionWarning: extraction.aviso || null,
+            metadata: { source: 'upload' },
+            addedAt: new Date().toISOString(),
+            active: true
+        };
+
+        kb.documents.push(document);
+        kb.totalEntries++;
+        kb.lastUpdated = new Date().toISOString();
+
+        this.saveKnowledgeBase(chatbotId);
+
+        console.log(`✅ Documento processado: ${originalName} (extraído: ${extraction.extraido}, ${extraction.texto ? extraction.texto.length : 0} chars)`);
+
+        return {
+            document,
+            textoExtraido: extraction.texto || null,
+            extraido: extraction.extraido,
+            aviso: extraction.aviso
+        };
+    }
+
+    /**
+     * Listar documentos de um assistente
+     */
+    getDocumentList(chatbotId) {
+        const kb = this.knowledgeBases.get(chatbotId);
+        if (!kb) return [];
+        return kb.documents
+            .filter(d => d.type === 'document' && d.active)
+            .map(d => ({
+                id: d.id,
+                title: d.title,
+                originalName: d.originalName,
+                mimeType: d.mimeType,
+                size: d.size,
+                extracted: d.extracted,
+                extractionWarning: d.extractionWarning,
+                addedAt: d.addedAt,
+                active: d.active
+            }));
+    }
+
+    /**
+     * Excluir documento de um assistente (remove arquivo físico e entrada da KB)
+     */
+    deleteDocument(chatbotId, docId) {
+        this._resolveSafeKbFilePath(chatbotId);
+        const kb = this.knowledgeBases.get(chatbotId);
+
+        if (!kb) return false;
+
+        const docIndex = kb.documents.findIndex(d => d.id === docId && d.type === 'document');
+        if (docIndex === -1) return false;
+
+        const doc = kb.documents[docIndex];
+
+        // Remover arquivo físico se existir
+        if (doc.fileName) {
+            try {
+                const filePath = path.join(this.documentsPath, doc.fileName);
+                if (fs.existsSync(filePath)) {
+                    fs.unlinkSync(filePath);
+                }
+            } catch (unlinkErr) {
+                console.warn('📚 [Documento] Falha ao remover arquivo físico:', unlinkErr.message);
+            }
+        }
+
+        kb.documents.splice(docIndex, 1);
+        kb.totalEntries--;
+        kb.lastUpdated = new Date().toISOString();
+
+        this.saveKnowledgeBase(chatbotId);
+
+        console.log(`🗑️ Documento removido: ${docId}`);
+        return true;
+    }
+
+    /**
+     * Substituir documento (excluir antigo + adicionar novo)
+     */
+    /**
+     * [FASE A.1] Substituir documento de forma segura e atômica.
+     * 
+     * Fluxo obrigatório:
+     * 1. Receber o novo arquivo
+     * 2. Validar tamanho, extensão, MIME, magic bytes e estrutura
+     * 3. Extrair o conteúdo
+     * 4. Gravar o novo arquivo em caminho temporário seguro
+     * 5. Persistir o novo registro na KB (memória + disco)
+     * 6. Somente então remover o arquivo anterior
+     * 
+     * Se qualquer operação falhar antes da confirmação (passo 6):
+     * - O documento anterior permanece disponível
+     * - O conteúdo anterior continua recuperável
+     * - O arquivo temporário é limpo
+     * - A operação retorna erro claro
+     */
+    async replaceDocument(chatbotId, docId, fileBuffer, originalName, mimeType, size) {
+        const kb = this.knowledgeBases.get(chatbotId);
+        if (!kb) return null;
+
+        const existingIndex = kb.documents.findIndex(d => d.id === docId && d.type === 'document');
+        if (existingIndex === -1) return null;
+
+        const existing = kb.documents[existingIndex];
+
+        // 1-4. Validar e extrair o novo arquivo ANTES de tocar no anterior
+        let newExtraction;
+        try {
+            newExtraction = await this._validateAndExtractFile(fileBuffer, originalName, mimeType, size);
+        } catch (validationErr) {
+            throw new Error(`Validação do novo documento falhou: ${validationErr.message}`);
+        }
+
+        // 5. Gravar novo arquivo em caminho temporário, depois renomear atomaticamente para o nome definitivo
+        const fileId = crypto.randomBytes(8).toString('hex');
+        const safeName = this._safeFileName(originalName);
+        const finalFileName = `${fileId}_${safeName}`;
+        const finalFilePath = path.join(this.documentsPath, finalFileName);
+        const tmpFilePath = path.join(this.documentsPath, `tmp_${finalFileName}`);
+        let tmpFileWritten = false;
+        let finalFileWritten = false;
+        try {
+            fs.writeFileSync(tmpFilePath, fileBuffer);
+            tmpFileWritten = true;
+        } catch (writeErr) {
+            throw new Error(`Falha ao gravar arquivo temporário: ${writeErr.message}`);
+        }
+
+        try {
+            // Renomear temp -> definitivo (atômico no mesmo filesystem)
+            try {
+                fs.renameSync(tmpFilePath, finalFilePath);
+                finalFileWritten = true;
+            } catch (renameErr) {
+                // Windows pode falhar se o destino já existe: copiar e remover o temp
+                try {
+                    fs.copyFileSync(tmpFilePath, finalFilePath);
+                    fs.unlinkSync(tmpFilePath);
+                    finalFileWritten = true;
+                } catch (copyErr) {
+                    throw new Error(`Falha ao promover arquivo temporário para definitivo: ${copyErr.message}`);
+                }
+            }
+            tmpFileWritten = false; // temp já foi consumido pelo rename/copy+unlink
+
+            // 6. Persistir novo registro na KB (memória)
+            const newDocId = crypto.randomBytes(8).toString('hex');
+            const newDocument = {
+                id: newDocId,
+                type: 'document',
+                title: safeName,
+                content: newExtraction.texto || '',
+                fileName: finalFileName,
+                originalName: this._safeFileName(originalName),
+                mimeType,
+                size,
+                extracted: newExtraction.extraido,
+                extractionWarning: newExtraction.aviso || null,
+                metadata: { source: 'upload', replacedFrom: docId },
+                addedAt: new Date().toISOString(),
+                active: true
+            };
+
+            // Substituir na memória (até aqui, o anterior ainda está intacto)
+            kb.documents[existingIndex] = newDocument;
+            kb.lastUpdated = new Date().toISOString();
+
+            // Salvar KB no disco
+            try {
+                this.saveKnowledgeBase(chatbotId);
+            } catch (saveErr) {
+                // Reverter memória se falhar ao salvar no disco
+                kb.documents[existingIndex] = existing;
+                // Tentar remover o arquivo definitivo recém-criado para não deixar órfão
+                if (finalFileWritten) {
+                    try { fs.unlinkSync(finalFilePath); } catch (_) {}
+                }
+                throw new Error(`Falha ao persistir KB no disco: ${saveErr.message}`);
+            }
+
+            // 7. Somente então remover o arquivo físico anterior
+            if (existing.fileName && existing.fileName !== finalFileName) {
+                try {
+                    const oldFilePath = path.join(this.documentsPath, existing.fileName);
+                    if (fs.existsSync(oldFilePath)) {
+                        fs.unlinkSync(oldFilePath);
+                    }
+                } catch (unlinkErr) {
+                    console.warn('📚 [Documento] Falha ao remover arquivo físico anterior:', unlinkErr.message);
+                    // Não falhar a operação por isso - o novo já está persistido
+                }
+            }
+
+            console.log(`🔄 Documento substituído com sucesso: ${docId} → ${newDocId}`);
+            return {
+                document: newDocument,
+                textoExtraido: newExtraction.texto || null,
+                extraido: newExtraction.extraido,
+                aviso: newExtraction.aviso,
+                replaced: true
+            };
+        } catch (persistErr) {
+            // Limpar artefatos temporários em todos os caminhos de erro
+            if (tmpFileWritten) {
+                try { fs.unlinkSync(tmpFilePath); } catch (_) {}
+            }
+            if (finalFileWritten) {
+                try { fs.unlinkSync(finalFilePath); } catch (_) {}
+            }
+            // Restaurar o documento anterior na memória se foi substituído
+            if (kb.documents[existingIndex] && kb.documents[existingIndex].id !== docId) {
+                kb.documents[existingIndex] = existing;
+            }
+            throw persistErr;
+        }
+    }
+
     getStats(chatbotId) {
         const kb = this.knowledgeBases.get(chatbotId);
 

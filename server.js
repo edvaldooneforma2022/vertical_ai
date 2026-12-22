@@ -195,7 +195,7 @@ const { billingManager, PLANS } = require('./billing');
 const { analyticsManager } = require('./analytics');
 const { llmOptimizer } = require('./llm-optimizer');
 const { knowledgeBaseManager } = require('./knowledge-base');
-const { setupRoutes } = require('./routes');
+const { setupRoutes, resolveCanonicalKbKey } = require('./routes');
 const { initialize } = require('./init');
 
 console.log('✅ Módulos de melhorias carregados');
@@ -7282,10 +7282,14 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
         let faqContext = "";
         const useCleanChat = process.env.FEATURE_CLEAN_CHAT_V2 === 'true' || (featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_CLEAN_CHAT_V2'));
 
-        if (useCleanChat && chatbotId) {
+        if (useCleanChat) {
             try {
-                const kbResults = knowledgeBaseManager.search(chatbotId, cleanUserMessage, 3);
-                if (kbResults && kbResults.length > 0) {
+                // [FASE A.1] Identificador canônico da KB: tenant_uuid:assistant_id (estável, imutável)
+                const _rawKey = (pageData && pageData.shortCode) || chatbotId || apiKey;
+                const _kbKey = await resolveCanonicalKbKey(_rawKey, apiKey);
+                if (_kbKey) {
+                    const kbResults = knowledgeBaseManager.search(_kbKey, cleanUserMessage, 3);
+                    if (kbResults && kbResults.length > 0) {
                     // Se FAQ com score alto → usar resposta direta
                     const bestMatch = kbResults[0];
                     if (bestMatch.type === 'faq' && bestMatch.score >= 3) {
@@ -7300,6 +7304,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                         console.log(`📚 [CLEAN_CHAT_V2] ${kbResults.length} FAQ(s) como contexto`);
                     }
                 }
+            }
             } catch (kbError) {
                 console.warn(`⚠️ [CLEAN_CHAT_V2] Erro ao buscar KB (fallback para LLM):`, kbError.message || kbError);
             }
@@ -7351,12 +7356,15 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
         // 🎯 NOVO: CONTEÚDO DA BASE DE CONHECIMENTO (FAQ e Documentos)
         let kbContext = "";
         try {
-            if (apiKey) {
-                console.log(`🔍 [KB DEBUG] Buscando contexto para apiKey: ${apiKey}`);
-                kbContext = knowledgeBaseManager.compileContext(apiKey, 4000);
+            // [FASE A.1] Identificador canônico da KB: tenant_uuid:assistant_id (estável, imutável)
+            const _rawCtxKey = (pageData && pageData.shortCode) || chatbotId || apiKey;
+            const _kbCtxKey = await resolveCanonicalKbKey(_rawCtxKey, apiKey);
+            if (_kbCtxKey) {
+                console.log(`🔍 [KB DEBUG] Buscando contexto para kbKey: ${_kbCtxKey}`);
+                kbContext = knowledgeBaseManager.compileContext(_kbCtxKey, 4000);
                 console.log(`🔍 [KB DEBUG] Contexto retornado (${kbContext.length} chars): ${kbContext ? 'Sim' : 'Vazio'}`);
             } else {
-                console.log(`⚠️ [KB DEBUG] Nenhuma apiKey disponível para busca na Knowledge Base`);
+                console.log(`⚠️ [KB DEBUG] Nenhuma identificação de assistente disponível para busca na Knowledge Base`);
             }
         } catch (kbErr) {
             console.error("⚠️ Erro ao compilar contexto da Knowledge Base:", kbErr);
@@ -9420,18 +9428,36 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
         // [FASE 2C.2B-3] Construir identidade canônica UMA ÚNICA VEZ na fronteira autenticada
         const identityKey = resolveIdentityKey(effectiveTenantId, leadId, conversationId);
 
-        // [SALESMODE-FLOW-PATCH] Extrair salesMode e salesPreset do req.body de forma isolada
-        let _reqSalesMode   = 'auto';
+        // [FASE A1] Resolver sales_mode: autoridade do assistente (banco); body/env só se não houver valor persistido
+        const _shortCode = req._publicAssistantContext?.shortCode || body?.shortCode || body?.shortId || body?.wlId || body?.assistantId;
+        let _dbSalesMode = null;
+        try {
+            if (apiKey) {
+                _dbSalesMode = await DatabaseHelpers.getEffectiveSalesMode(apiKey, _shortCode);
+            }
+        } catch (_dbSmErr) {
+            console.warn('[FASE A1] Erro ao ler sales_mode do assistente (fallback para body/env):', _dbSmErr.message);
+        }
+
+        // [SALESMODE-FLOW-PATCH] O backend é a autoridade do sales_mode.
+        // O payload do navegador NÃO pode sobrescrever a configuração persistida.
+        // Se o banco tem um valor, ele é usado. Caso contrário, fallback para body/env.
+        let _reqSalesMode   = _dbSalesMode || 'auto';
         let _reqSalesPreset = null;
         try {
-            _reqSalesMode   = req.body?.salesMode   || req.body?.sales_mode   || process.env.SALES_LAYER_MODE || 'auto';
-            _reqSalesPreset = req.body?.salesPreset || req.body?.sales_preset || req.body?.preset || null;
+            // Apenas aplicar body se o banco NÃO tiver um valor persistido
+            if (!_dbSalesMode) {
+                if (req.body?.salesMode || req.body?.sales_mode) {
+                    _reqSalesMode   = req.body?.salesMode   || req.body?.sales_mode;
+                }
+                _reqSalesPreset = req.body?.salesPreset || req.body?.sales_preset || req.body?.preset || null;
+            }
             // Sanitizar: apenas valores conhecidos
             const _validModes    = ['auto','manual','off'];
             const _validPresets  = ['default','produto_digital','afiliado','servico','lead','ecommerce','local_business','institucional'];
             if (!_validModes.includes(_reqSalesMode))     _reqSalesMode   = 'auto';
             if (_reqSalesPreset && !_validPresets.includes(_reqSalesPreset)) _reqSalesPreset = null;
-            console.log(`🎛️ [SALESMODE-FLOW] endpoint=chat-universal mode=${_reqSalesMode} preset=${_reqSalesPreset || 'auto'}`);
+            console.log(`🎛️ [SALESMODE-FLOW] endpoint=chat-universal mode=${_reqSalesMode} preset=${_reqSalesPreset || 'auto'} source=${_dbSalesMode ? 'db' : 'body/env'}`);
         } catch (_smErr) {
             console.warn('[SALESMODE-FLOW] Erro ao extrair salesMode (fallback: auto):', _smErr.message);
         }
@@ -9502,6 +9528,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
             if (processedPageData) {
                 processedPageData.salesMode   = _reqSalesMode   || 'auto';
                 processedPageData.salesPreset = _reqSalesPreset || null;
+                processedPageData.shortCode   = _shortCode || null;
             }
         } catch(_spErr) { console.warn('[SALESMODE-FLOW] Erro ao injetar em processedPageData:', _spErr.message); }
 
@@ -10392,6 +10419,39 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         // [FASE 2C.2B-3] Construir identidade canônica UMA ÚNICA VEZ na fronteira autenticada
         const identityKey = resolveIdentityKey(tenantId, leadId, conversationId);
 
+        // [FASE A1] Resolver sales_mode: autoridade do assistente (banco); body/env só se não houver valor persistido
+        const _intShortCode = req._publicAssistantContext?.shortCode || body?.shortCode || body?.shortId || body?.wlId || body?.assistantId;
+        let _intDbSalesMode = null;
+        try {
+            if (apiKey) {
+                _intDbSalesMode = await DatabaseHelpers.getEffectiveSalesMode(apiKey, _intShortCode);
+            }
+        } catch (_intDbSmErr) {
+            console.warn('[FASE A1] Erro ao ler sales_mode do assistente (chat-inteligente, fallback para body/env):', _intDbSmErr.message);
+        }
+
+        // [SALESMODE-FLOW-PATCH] O backend é a autoridade do sales_mode.
+        // O payload do navegador NÃO pode sobrescrever a configuração persistida.
+        // Se o banco tem um valor, ele é usado. Caso contrário, fallback para body/env.
+        let _intReqSalesMode   = _intDbSalesMode || 'auto';
+        let _intReqSalesPreset = null;
+        try {
+            // Apenas aplicar body se o banco NÃO tiver um valor persistido
+            if (!_intDbSalesMode) {
+                if (req.body?.salesMode || req.body?.sales_mode) {
+                    _intReqSalesMode   = req.body?.salesMode   || req.body?.sales_mode;
+                }
+                _intReqSalesPreset = req.body?.salesPreset || req.body?.sales_preset || req.body?.preset || null;
+            }
+            const _intValidModes    = ['auto','manual','off'];
+            const _intValidPresets  = ['default','produto_digital','afiliado','servico','lead','ecommerce','local_business','institucional'];
+            if (!_intValidModes.includes(_intReqSalesMode))     _intReqSalesMode   = 'auto';
+            if (_intReqSalesPreset && !_intValidPresets.includes(_intReqSalesPreset)) _intReqSalesPreset = null;
+            console.log(`🎛️ [SALESMODE-FLOW] endpoint=process-chat-inteligente mode=${_intReqSalesMode} preset=${_intReqSalesPreset || 'auto'} source=${_intDbSalesMode ? 'db' : 'body/env'}`);
+        } catch (_smErr) {
+            console.warn('[SALESMODE-FLOW] Erro ao extrair salesMode (chat-inteligente, fallback: auto):', _smErr.message);
+        }
+
         if (!message) {
             return res.status(400).json({
                 success: false,
@@ -10530,6 +10590,15 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             console.warn('[V18-GUARD@chat-inteligente] Erro (sem impacto):', _v18Err.message);
         }
 
+        // [FASE A1] Injetar salesMode e salesPreset no processedPageData para o generateAIResponse
+        try {
+            if (processedPageData) {
+                processedPageData.salesMode   = _intReqSalesMode   || 'auto';
+                processedPageData.salesPreset = _intReqSalesPreset || null;
+                processedPageData.shortCode   = _intShortCode || null;
+            }
+        } catch(_spErr) { console.warn('[SALESMODE-FLOW] Erro ao injetar em processedPageData (chat-inteligente):', _spErr.message); }
+
         // 🎯 [V19.1] BUYER STAGE AUTHORITY (chat-inteligente) — determinação única do estágio do comprador
         if (_buyerStageAuthority) {
             try {
@@ -10556,9 +10625,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         let __v19Active = false; // true quando V19 assume controle
         try {
             if (_v19Engine && _v19Mode) {
-                const _v19SalesMode = (processedPageData && processedPageData.salesMode) ||
-                    req.body?.salesMode || req.body?.sales_mode ||
-                    process.env.SALES_LAYER_MODE || 'auto';
+                const _v19SalesMode = (processedPageData && processedPageData.salesMode) || _intReqSalesMode || 'auto';
 
                 __v19Decision = _v19Engine.decide({
                     message: message,

@@ -1851,6 +1851,7 @@
                 robotName: this.config.robotName,
                 instructions: this.config.instructions,
                 salesUrl: this.config.salesUrl,
+                salesMode: this.config.salesMode || 'auto',
                 // SAFE PATCH - CAL-V4-001: Adicionar pageData para que o servidor detecte contexto
                 // corretamente (incluindo intent de agendamento). Sem pageData, o Decision Engine
                 // não injeta [CALENDAR_WIDGET] na resposta. Widget-v2 e link curto já enviam isso.

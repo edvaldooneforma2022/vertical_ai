@@ -979,6 +979,28 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
                 if (forceDbError) return [];
                 return dbMock.all(sql, params);
             });
+            // Mock para resolver identidade KB nas rotas de conhecimento (FASE A2.4)
+            databaseMod.DatabaseHelpers.getShortUrl = jest.fn(async (shortCode) => {
+                if (shortCode === 'scA') {
+                    return { short_code: 'scA', api_key: KEY_A, tenant_uuid: UUID_A, status: 'active', robot_name: 'Bot A' };
+                }
+                return null;
+            });
+            databaseMod.DatabaseHelpers._resolveAssistantIdByApiKey = jest.fn(async (apiKey) => {
+                if (apiKey === KEY_A) return 'asstA';
+                if (apiKey === KEY_B) return 'asstB';
+                return null;
+            });
+            databaseMod.DatabaseHelpers._getAssistantRecordById = jest.fn(async (assistantId) => {
+                if (assistantId === 'asstA') return { id: 'asstA', api_key: KEY_A, tenant_uuid: UUID_A, name: 'Assistente A', status: 'active' };
+                if (assistantId === 'asstB') return { id: 'asstB', api_key: KEY_B, tenant_uuid: UUID_B, name: 'Assistente B', status: 'active' };
+                return null;
+            });
+            databaseMod.DatabaseHelpers.getAssistantIdentity = jest.fn(async (apiKey, chatbotId) => {
+                if (chatbotId === 'scA' && [KEY_A, KEY_B, KEY_V2_VALID].includes(apiKey)) return { tenantUuid: UUID_A, assistantId: 'asstA' };
+                if (chatbotId === 'scB' && [KEY_A, KEY_B, KEY_V2_VALID].includes(apiKey)) return { tenantUuid: UUID_B, assistantId: 'asstB' };
+                return null;
+            });
 
             const origSetInterval = global.setInterval;
             let routesMod;
@@ -1239,7 +1261,7 @@ describe('P3.2-A — lib/chatbot-ownership.js, KB, Billing e CSV (Rodada Correti
 
             // 4. Fluxos positivos legítimos via header V1, V2 e sessão-only -> 200
             expect((await request(app).post('/api/knowledge/scA/faq').set('x-api-key', KEY_A).send({ question: 'P1', answer: 'R1' })).status).toBe(200);
-            expect((await request(app).post(`/api/knowledge/${encodeURIComponent(KEY_V2_VALID)}/faqs/bulk`).set('x-test-session-only-key', KEY_V2_VALID).send({ faqs: [{ question: 'P2', answer: 'R2' }] })).status).toBe(200);
+            expect((await request(app).post('/api/knowledge/scA/faqs/bulk').set('x-test-session-only-key', KEY_V2_VALID).send({ faqs: [{ question: 'P2', answer: 'R2' }] })).status).toBe(200);
             expect((await request(app).post('/api/knowledge/scA/document').set('x-api-key', KEY_A).send({ title: 'Doc', content: 'Conteudo' })).status).toBe(200);
             expect((await request(app).delete('/api/knowledge/scA/faq/faq_1').set('x-api-key', KEY_A)).status).toBe(200);
             expect(kbCalls.length).toBe(4);

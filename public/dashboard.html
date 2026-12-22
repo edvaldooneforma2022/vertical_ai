@@ -864,9 +864,18 @@
         <div><div class="lm-section-title">Knowledge Base</div><div class="lm-section-sub">Perguntas frequentes e documentos de treinamento do seu assistente.</div></div>
         <div class="lm-action-group">
           <button class="lm-btn lm-secondary lm-sm" onclick="lmLoadKnowledgeBase()">Atualizar</button>
+          <button class="lm-btn lm-primary lm-sm" onclick="lmOpenDocUploadModal()">+ Upload documento</button>
         </div>
       </header>
-      <div id="lm-knowledgeBody"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando Knowledge Base...</div></div></div>
+      <div id="lm-knowledgeBody">
+        <div class="lm-kb-tabs" style="display:flex;gap:8px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:8px;">
+          <button class="lm-kb-tab lm-kb-tab-active" id="lm-kb-tab-faqs" onclick="lmKbSwitchTab('faqs')">FAQs</button>
+          <button class="lm-kb-tab" id="lm-kb-tab-docs" onclick="lmKbSwitchTab('docs')">Documentos</button>
+        </div>
+        <div id="lm-kb-faqs-panel"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando FAQs...</div></div></div>
+        <div id="lm-kb-docs-panel" class="lm-hidden"><div class="lm-empty"><div class="lm-loader"><span></span> Carregando documentos...</div></div></div>
+        <div id="lm-kb-error" style="color:var(--danger);font-size:12px;margin-bottom:12px;display:none;"></div>
+      </div>
     </section>
 
     <section id="lm-view-llm" class="lm-section-card lm-hidden">
@@ -1407,7 +1416,7 @@
           <div class="lm-mono" style="font-size:12px; color:var(--muted);">${lmEscapeHtml(a.shortUrl || '—')}</div>
           <div class="lm-action-group" style="gap:6px;">
             <button class="lm-btn lm-ghost lm-sm" onclick="lmToggleAssistant('${lmEscapeJs(a.shortCode)}', ${!active})" title="${active ? 'Desativar' : 'Publicar'}">${active ? 'Desativar' : 'Publicar'}</button>
-            <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal('${lmEscapeJs(a.shortCode)}', '${lmEscapeJs(a.name || '')}', '${lmEscapeJs(a.salesUrl || '')}', '${lmEscapeJs(a.instructions || '')}')" title="Editar">Editar</button>
+             <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal('${lmEscapeJs(a.shortCode)}', '${lmEscapeJs(a.name || '')}', '${lmEscapeJs(a.salesUrl || '')}', '${lmEscapeJs(a.instructions || '')}', '${lmEscapeJs(a.salesMode || 'auto')}')" title="Editar">Editar</button>
           </div>
         </div>
       `;
@@ -1440,7 +1449,7 @@
       '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(a.salesUrl || '—') + '</div>' +
       '<div class="lm-assistant-actions">' +
         '<button class="lm-btn lm-' + (active ? 'danger' : 'primary') + ' lm-sm" onclick="lmToggleAssistant(\'' + lmEscapeJs(a.shortCode) + '\', ' + (!active) + ')">' + (active ? 'Desativar' : 'Publicar') + '</button>' +
-        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal(\'' + lmEscapeJs(a.shortCode) + '\', \'' + lmEscapeJs(a.name || '') + '\', \'' + lmEscapeJs(a.salesUrl || '') + '\', \'' + lmEscapeJs(a.instructions || '') + '\')">Editar</button>' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal(\'' + lmEscapeJs(a.shortCode) + '\', \'' + lmEscapeJs(a.name || '') + '\', \'' + lmEscapeJs(a.salesUrl || '') + '\', \'' + lmEscapeJs(a.instructions || '') + '\', \'' + lmEscapeJs(a.salesMode || 'auto') + '\')">Editar</button>' +
       '</div>' +
     '</div>';
   }
@@ -1466,7 +1475,7 @@
         <td><div style="font-size:12px;color:var(--muted);">${lmEscapeHtml(a.salesUrl || '—')}</div></td>
         <td><div class="lm-action-group" style="gap:6px;">
           <button class="lm-btn lm-${active?'danger':'primary'} lm-sm" onclick="lmToggleAssistant('${lmEscapeJs(a.shortCode)}', ${!active})">${active?'Desativar':'Publicar'}</button>
-          <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal('${lmEscapeJs(a.shortCode)}', '${lmEscapeJs(a.name||'')}', '${lmEscapeJs(a.salesUrl||'')}', '${lmEscapeJs(a.instructions||'')}')">Editar</button>
+          <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal('${lmEscapeJs(a.shortCode)}', '${lmEscapeJs(a.name||'')}', '${lmEscapeJs(a.salesUrl||'')}', '${lmEscapeJs(a.instructions||'')}', '${lmEscapeJs(a.salesMode||'auto')}')">Editar</button>
         </div></td>
       </tr>`;
     }
@@ -1870,7 +1879,8 @@
     }
   }
 
-  function lmOpenAssistantModal(shortCode, name, salesUrl, instructions) {
+  function lmOpenAssistantModal(shortCode, name, salesUrl, instructions, salesMode) {
+    const mode = salesMode || 'auto';
     document.getElementById('lm-modalTitle').textContent = 'Editar assistente';
     document.getElementById('lm-modalBody').innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;">
@@ -1878,6 +1888,19 @@
         <div><label style="display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em;">Nome do assistente</label><input type="text" id="lm_m_name" value="${lmEscapeHtml(name)}"></div>
         <div><label style="display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em;">URL de vendas</label><input type="url" id="lm_m_salesUrl" value="${lmEscapeHtml(salesUrl)}" placeholder="https://sua-loja.com"></div>
         <div><label style="display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em;">Instruções</label><textarea id="lm_m_instructions" rows="3" placeholder="Como o assistente deve se comportar...">${lmEscapeHtml(instructions)}</textarea></div>
+        <div style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--surface);">
+          <div style="display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.06em;">Modo de vendas</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="radio" name="lm_m_salesMode" value="auto" ${mode === 'auto' ? 'checked' : ''}> <span>Automático</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="radio" name="lm_m_salesMode" value="manual" ${mode === 'manual' ? 'checked' : ''}> <span>Manual</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="radio" name="lm_m_salesMode" value="off" ${mode === 'off' ? 'checked' : ''}> <span>Desligado</span>
+          </label>
+          <span style="font-size:11px;color:var(--muted);margin-top:6px;display:block;">Define a autoridade da estratégia de vendas para este assistente.</span>
+        </div>
       </div>
     `;
     document.getElementById('lm-modalFooter').innerHTML = `
@@ -1893,8 +1916,11 @@
     const name = document.getElementById('lm_m_name').value.trim() || undefined;
     const salesUrl = document.getElementById('lm_m_salesUrl').value.trim() || undefined;
     const instructions = document.getElementById('lm_m_instructions').value.trim() || undefined;
+    const salesMode = document.querySelector('input[name="lm_m_salesMode"]:checked');
+    const modeValue = salesMode ? salesMode.value : 'auto';
     try {
       await lmApi(`/api/assistants/${encodeURIComponent(shortCode)}`, 'PUT', { apiKey, robotName: name, salesUrl, instructions });
+      await lmApi('/api/assistant/sales-mode', 'POST', { apiKey, salesMode: modeValue });
       lmCloseModal();
       lmToast('Configurações atualizadas.', 'success');
       lmLoadAssistants();
@@ -1950,32 +1976,77 @@
 
   /* ---------- Knowledge Base ---------- */
   async function lmLoadKnowledgeBase() {
-    const el = document.getElementById('lm-knowledgeBody');
-    lmShowLoading('lm-knowledgeBody');
+    const errBox = document.getElementById('lm-kb-error');
+    if (errBox) errBox.style.display = 'none';
     try {
       const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
       const sessionData = await sessionRes.json();
       const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
       if (!sessionData.success || !chatbotId) {
-        el.innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente para acessar a Knowledge Base.</p></div>';
+        document.getElementById('lm-kb-faqs-panel').innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente para acessar a Knowledge Base.</p></div>';
+        document.getElementById('lm-kb-docs-panel').innerHTML = '';
         return;
       }
-      const data = await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId));
-      const faqs = (data && data.knowledgeBase && data.knowledgeBase.faqs) ? data.knowledgeBase.faqs : [];
-      if (!faqs.length) {
-        el.innerHTML = '<div class="lm-empty"><h3>Nenhuma FAQ cadastrada</h3><p>Adicione perguntas frequentes para treinar seu assistente.</p></div>';
-        return;
-      }
-      let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + faqs.length + ' itens</div></div></div>';
-      html += '<div class="lm-kb-list">';
-      for (const faq of faqs) {
-        html += '<div class="lm-kb-item"><div class="lm-kb-question">' + lmEscapeHtml(faq.question) + '</div><div class="lm-kb-answer">' + lmEscapeHtml(faq.answer) + '</div><div class="lm-kb-actions"><button class="lm-btn lm-danger lm-sm" onclick="lmDeleteFAQ(\'' + encodeURIComponent(faq.id) + '\')">Excluir</button></div></div>';
-      }
-      html += '</div>';
-      el.innerHTML = html;
+      const [kbRes, docsRes] = await Promise.all([
+        lmApi('/api/knowledge/' + encodeURIComponent(chatbotId)),
+        lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/documents')
+      ]);
+      const faqs = (kbRes && kbRes.knowledgeBase && kbRes.knowledgeBase.faqs) ? kbRes.knowledgeBase.faqs : [];
+      const documents = (docsRes && docsRes.documents) ? docsRes.documents : [];
+
+      document.getElementById('lm-kb-faqs-panel').innerHTML = lmRenderFaqsPanel(faqs);
+      document.getElementById('lm-kb-docs-panel').innerHTML = lmRenderDocsPanel(documents);
     } catch (err) {
-      el.innerHTML = '<div class="lm-empty"><h3>Erro ao carregar Knowledge Base</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+      document.getElementById('lm-kb-faqs-panel').innerHTML = '<div class="lm-empty"><h3>Erro ao carregar Knowledge Base</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
+      document.getElementById('lm-kb-docs-panel').innerHTML = '';
+      if (errBox) { errBox.textContent = err.message; errBox.style.display = 'block'; }
     }
+  }
+
+  function lmKbSwitchTab(tab) {
+    document.getElementById('lm-kb-tab-faqs').classList.remove('lm-kb-tab-active');
+    document.getElementById('lm-kb-tab-docs').classList.remove('lm-kb-tab-active');
+    document.getElementById('lm-kb-tab-' + tab).classList.add('lm-kb-tab-active');
+    document.getElementById('lm-kb-faqs-panel').classList.add('lm-hidden');
+    document.getElementById('lm-kb-docs-panel').classList.add('lm-hidden');
+    document.getElementById('lm-kb-' + tab + '-panel').classList.remove('lm-hidden');
+  }
+
+  function lmRenderFaqsPanel(faqs) {
+    if (!faqs || faqs.length === 0) {
+      return '<div class="lm-empty"><h3>Nenhuma FAQ cadastrada</h3><p>Adicione perguntas frequentes para treinar seu assistente.</p></div>';
+    }
+    let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + faqs.length + ' itens</div></div></div>';
+    html += '<div class="lm-kb-list">';
+    for (const faq of faqs) {
+      html += '<div class="lm-kb-item"><div class="lm-kb-question">' + lmEscapeHtml(faq.question) + '</div><div class="lm-kb-answer">' + lmEscapeHtml(faq.answer) + '</div><div class="lm-kb-actions"><button class="lm-btn lm-danger lm-sm" onclick="lmDeleteFAQ(\'' + encodeURIComponent(faq.id) + '\')">Excluir</button></div></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function lmRenderDocsPanel(documents) {
+    if (!documents || documents.length === 0) {
+      return '<div class="lm-empty"><h3>Nenhum documento enviado</h3><p>Use "Upload documento" para adicionar arquivos de treinamento ao seu assistente.</p></div>';
+    }
+    let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + documents.length + ' documentos</div></div></div>';
+    html += '<div class="lm-table-wrap"><table class="lm-table"><thead><tr><th style="width:26%;">Arquivo</th><th style="width:14%;">Tipo</th><th style="width:12%;">Tamanho</th><th style="width:14%;">Extraído</th><th style="width:14%;">Enviado em</th><th style="width:20%;">Ações</th></tr></thead><tbody>';
+    for (const d of documents) {
+      const sizeKB = (d.size / 1024).toFixed(1);
+      const added = d.addedAt ? new Date(d.addedAt).toLocaleString() : '—';
+      html += '<tr>' +
+        '<td><div style="font-weight:600;">' + lmEscapeHtml(d.title || d.originalName || '—') + '</div><div style="font-size:11px;color:var(--muted);font-family:monospace;">' + lmEscapeHtml(d.originalName || d.title || '—') + '</div></td>' +
+        '<td><span class="lm-chip" style="font-size:11px;">' + lmEscapeHtml(d.mimeType || '—') + '</span></td>' +
+        '<td>' + sizeKB + ' KB</td>' +
+        '<td><span class="lm-chip ' + (d.extracted ? 'lm-success' : 'lm-warning') + '" style="font-size:11px;">' + (d.extracted ? 'Sim' : 'Não') + '</span></td>' +
+        '<td style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(added) + '</td>' +
+        '<td><div class="lm-action-group" style="gap:6px;">' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenDocReplaceModal(\'' + lmEscapeJs(d.id) + '\', \'' + lmEscapeJs(d.originalName || d.title || '') + '\')">Substituir</button>' +
+        '<button class="lm-btn lm-danger lm-sm" onclick="lmDeleteDocument(\'' + lmEscapeJs(d.id) + '\')">Excluir</button>' +
+        '</div></td></tr>';
+    }
+    html += '</tbody></table></div>';
+    return html;
   }
 
   async function lmDeleteFAQ(faqId) {
@@ -1986,6 +2057,158 @@
       const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
       if (!chatbotId) return;
       await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/faq/' + encodeURIComponent(faqId), 'DELETE');
+      lmToast('FAQ excluída.', 'success');
+      lmLoadKnowledgeBase();
+    } catch (err) {
+      lmToast('Erro: ' + err.message);
+    }
+  }
+
+  /* ---------- Gestão documental ---------- */
+
+  async function lmLoadDocuments() {
+    const errBox = document.getElementById('lm-kb-error');
+    if (errBox) errBox.style.display = 'none';
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) return;
+      const data = await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/documents');
+      const documents = (data && data.documents) ? data.documents : [];
+      document.getElementById('lm-kb-docs-panel').innerHTML = lmRenderDocsPanel(documents);
+    } catch (err) {
+      if (errBox) { errBox.textContent = err.message; errBox.style.display = 'block'; }
+    }
+  }
+
+  function lmOpenDocUploadModal() {
+    document.getElementById('lm-modalTitle').textContent = 'Enviar documento';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form">
+        <div class="lm-field">
+          <label for="lm_doc_file">Arquivo</label>
+          <input type="file" id="lm_doc_file" accept=".txt,.pdf,.md,.docx">
+          <span class="lm-hint">Formatos suportados: TXT, PDF, MD, DOCX. Tamanho máximo: 10 MB.</span>
+        </div>
+        <div id="lm_doc_error" class="lm-form-error" style="display:none;"></div>
+      </div>
+    `;
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalDocCancel">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalDocSave">Enviar</button>
+    `;
+    document.getElementById('lm_modalDocCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalDocSave').onclick = lmSaveDocUpload;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+  }
+
+  async function lmSaveDocUpload() {
+    const fileInput = document.getElementById('lm_doc_file');
+    const errBox = document.getElementById('lm_doc_error');
+    if (errBox) errBox.style.display = 'none';
+    if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+      if (errBox) { errBox.textContent = 'Selecione um arquivo.'; errBox.style.display = 'block'; }
+      return;
+    }
+    const file = fileInput.files[0];
+    const btn = document.getElementById('lm_modalDocSave');
+    if (btn) btn.disabled = true;
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        if (errBox) { errBox.textContent = 'Sessão expirada.'; errBox.style.display = 'block'; }
+        if (btn) btn.disabled = false;
+        return;
+      }
+      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/document/upload', 'POST', {
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        fileData: base64
+      });
+      lmCloseModal();
+      lmToast('Documento enviado com sucesso.', 'success');
+      lmLoadKnowledgeBase();
+    } catch (err) {
+      if (errBox) { errBox.textContent = err.message || 'Erro ao enviar documento.'; errBox.style.display = 'block'; }
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function lmOpenDocReplaceModal(docId, currentName) {
+    document.getElementById('lm-modalTitle').textContent = 'Substituir documento';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form">
+        <div class="lm-field">
+          <label style="display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em;">Documento atual</label>
+          <input type="text" value="${lmEscapeHtml(currentName)}" readonly style="background:var(--surface);">
+        </div>
+        <div class="lm-field">
+          <label for="lm_doc_replace_file">Novo arquivo</label>
+          <input type="file" id="lm_doc_replace_file" accept=".txt,.pdf,.md,.docx">
+          <span class="lm-hint">O novo arquivo substituirá o anterior de forma atômica.</span>
+        </div>
+        <div id="lm_doc_replace_error" class="lm-form-error" style="display:none;"></div>
+      </div>
+    `;
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalDocReplaceCancel">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalDocReplaceSave">Substituir</button>
+    `;
+    document.getElementById('lm_modalDocReplaceCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalDocReplaceSave').onclick = () => lmSaveDocReplace(docId);
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+  }
+
+  async function lmSaveDocReplace(docId) {
+    const fileInput = document.getElementById('lm_doc_replace_file');
+    const errBox = document.getElementById('lm_doc_replace_error');
+    if (errBox) errBox.style.display = 'none';
+    if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+      if (errBox) { errBox.textContent = 'Selecione um arquivo.'; errBox.style.display = 'block'; }
+      return;
+    }
+    const file = fileInput.files[0];
+    const btn = document.getElementById('lm_modalDocReplaceSave');
+    if (btn) btn.disabled = true;
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!sessionData.success || !chatbotId) {
+        if (errBox) { errBox.textContent = 'Sessão expirada.'; errBox.style.display = 'block'; }
+        if (btn) btn.disabled = false;
+        return;
+      }
+      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/document/' + encodeURIComponent(docId) + '/replace', 'POST', {
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        fileData: base64
+      });
+      lmCloseModal();
+      lmToast('Documento substituído com sucesso.', 'success');
+      lmLoadKnowledgeBase();
+    } catch (err) {
+      if (errBox) { errBox.textContent = err.message || 'Erro ao substituir documento.'; errBox.style.display = 'block'; }
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function lmDeleteDocument(docId) {
+    if (!confirm('Excluir este documento? Esta ação não pode ser desfeita.')) return;
+    try {
+      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
+      const sessionData = await sessionRes.json();
+      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
+      if (!chatbotId) return;
+      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/document/' + encodeURIComponent(docId), 'DELETE');
+      lmToast('Documento excluído.', 'success');
       lmLoadKnowledgeBase();
     } catch (err) {
       lmToast('Erro: ' + err.message);
@@ -2420,6 +2643,12 @@
           '<label style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Instruções</label>' +
           '<textarea id="lm-set-instructions-' + lmEscapeJs(a.shortCode) + '" rows="2" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;width:100%;">' + lmEscapeHtml(a.instructions || '') + '</textarea>' +
           '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:4px;">' +
+          '<label style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Modo de vendas</label>' +
+          '<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;margin-right:12px;"><input type="radio" name="lm-set-salesMode-' + lmEscapeJs(a.shortCode) + '" value="auto" ' + (a.salesMode === 'manual' || a.salesMode === 'off' ? '' : 'checked') + '> <span>Automático</span></label>' +
+          '<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;margin-right:12px;"><input type="radio" name="lm-set-salesMode-' + lmEscapeJs(a.shortCode) + '" value="manual" ' + (a.salesMode === 'manual' ? 'checked' : '') + '> <span>Manual</span></label>' +
+          '<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;"><input type="radio" name="lm-set-salesMode-' + lmEscapeJs(a.shortCode) + '" value="off" ' + (a.salesMode === 'off' ? 'checked' : '') + '> <span>Desligado</span></label>' +
+          '</div>' +
           '<div style="display:flex;gap:8px;align-items:center;">' +
           '<button class="lm-btn lm-primary lm-sm" onclick="lmSaveAssistant(\'' + lmEscapeJs(a.shortCode) + '\')">Salvar</button>' +
           '<button class="lm-btn lm-secondary lm-sm" onclick="lmToggleAssistantStatus(\'' + lmEscapeJs(a.shortCode) + '\', \'' + lmEscapeJs(a.status === 'active' ? 'inactive' : 'active') + '\')">' + (a.status === 'active' ? 'Desativar' : 'Ativar') + '</button>' +
@@ -2449,6 +2678,10 @@
     };
     try {
       const res = await lmApi('/api/assistants/' + encodeURIComponent(shortCode), 'PUT', body);
+      const salesModeEl = document.querySelector('input[name="lm-set-salesMode-' + lmEscapeJs(shortCode) + '"]:checked');
+      if (salesModeEl) {
+        await lmApi('/api/assistant/sales-mode', 'POST', { apiKey, salesMode: salesModeEl.value });
+      }
       statusEl.textContent = 'Salvo com sucesso.';
       statusEl.style.color = 'var(--success)';
       setTimeout(() => { statusEl.textContent = ''; }, 2000);
