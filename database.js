@@ -1548,6 +1548,8 @@ function getPostgresTables() {
         `CREATE TABLE IF NOT EXISTS tenant_assistants (
             id VARCHAR(255) PRIMARY KEY,
             api_key VARCHAR(255) NOT NULL,
+            tenant_uuid ${USE_POSTGRES ? 'UUID' : 'TEXT'},
+            short_code VARCHAR(10) UNIQUE,
             name VARCHAR(255) NOT NULL,
             sales_url TEXT NOT NULL,
             instructions TEXT DEFAULT '',
@@ -1565,6 +1567,8 @@ function getPostgresTables() {
         `CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action)`,
         `CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)`,
         `CREATE INDEX IF NOT EXISTS idx_tenant_assistants_api_key ON tenant_assistants(api_key)`,
+        `CREATE INDEX IF NOT EXISTS idx_tenant_assistants_short_code ON tenant_assistants(short_code)`,
+        `CREATE INDEX IF NOT EXISTS idx_tenant_assistants_tenant_uuid ON tenant_assistants(tenant_uuid)`,
 
         // ========================================
         // TABELAS CRM V7.0 — Pipeline, Leads CRM, Follow-Up, Deals
@@ -1940,6 +1944,8 @@ function getSQLiteTables() {
         `CREATE TABLE IF NOT EXISTS tenant_assistants (
             id TEXT PRIMARY KEY,
             api_key TEXT NOT NULL,
+            tenant_uuid TEXT,
+            short_code TEXT UNIQUE,
             name TEXT NOT NULL,
             sales_url TEXT NOT NULL,
             instructions TEXT DEFAULT '',
@@ -1956,6 +1962,8 @@ function getSQLiteTables() {
         `CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action)`,
         `CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)`,
         `CREATE INDEX IF NOT EXISTS idx_tenant_assistants_api_key ON tenant_assistants(api_key)`,
+        `CREATE INDEX IF NOT EXISTS idx_tenant_assistants_short_code ON tenant_assistants(short_code)`,
+        `CREATE INDEX IF NOT EXISTS idx_tenant_assistants_tenant_uuid ON tenant_assistants(tenant_uuid)`,
 
         // ========================================
         // TABELAS CRM V7.0 — Pipeline, Leads CRM, Follow-Up, Deals (SQLite)
@@ -3420,24 +3428,33 @@ const DatabaseHelpers = {
      */
     async getAssistantIdentity(apiKey, shortCodeOrAssistantId) {
         if (!shortCodeOrAssistantId) return null;
+
         try {
-            // 1. Tentar como short_code
+            // 1. Caminho canônico: short_code -> short_urls -> tenant_assistants.short_code.
+            // Se o link existe mas não há mapeamento, falha fechado (não usa o mais recente).
             const shortRecord = await DatabaseHelpers.getShortUrl(shortCodeOrAssistantId);
             if (shortRecord) {
-                const tenantUuid = shortRecord.tenant_uuid || shortRecord.tenant_id;
-                // Resolver assistant_id via api_key do short_url
-                const assistantId = await this._resolveAssistantIdByApiKey(shortRecord.api_key || apiKey);
-                if (tenantUuid && assistantId) {
-                    return { tenantUuid, assistantId };
-                }
+const tenantUuid = shortRecord.tenant_uuid;
+                const asstRows = rowsOf(await db.query(
+                    `SELECT id, tenant_uuid, status
+                     FROM tenant_assistants
+                     WHERE short_code = $1 AND status = 'active'
+                     LIMIT 2`,
+                    [shortRecord.short_code]
+                ));
+                if (asstRows.length !== 1) return null;
+                const asst = asstRows[0];
+                const resolvedTenant = tenantUuid || asst.tenant_uuid;
+                if (!resolvedTenant) return null;
+                return { tenantUuid: resolvedTenant, assistantId: asst.id };
             }
         } catch (_) {}
 
         try {
-            // 2. Tentar como assistant_id direto (tenant_assistants.id)
+            // 2. Caminho por assistant_id direto (tenant_assistants.id).
             const asstRecord = await this._getAssistantRecordById(shortCodeOrAssistantId);
             if (asstRecord) {
-                const tenantUuid = asstRecord.tenant_uuid || asstRecord.tenant_id;
+                const tenantUuid = asstRecord.tenant_uuid;
                 if (tenantUuid) {
                     return { tenantUuid, assistantId: shortCodeOrAssistantId };
                 }
@@ -3445,15 +3462,21 @@ const DatabaseHelpers = {
         } catch (_) {}
 
         try {
-            // 3. Tentar resolver assistant_id via api_key
-            if (apiKey) {
-                const assistantId = await this._resolveAssistantIdByApiKey(apiKey);
-                if (assistantId) {
-                    // Precisar do tenant_uuid - buscar no tenant_assistants
-                    const asstRecord = await this._getAssistantRecordById(assistantId);
-                    const tenantUuid = asstRecord ? (asstRecord.tenant_uuid || asstRecord.tenant_id) : null;
+            // 3. Compatibilidade: somente quando o parâmetro é exatamente a API key
+            // e existe exatamente um assistente ativo para ela.
+            if (apiKey && shortCodeOrAssistantId === apiKey) {
+                const rows = rowsOf(await db.query(
+                    `SELECT id, tenant_uuid
+                     FROM tenant_assistants
+                     WHERE api_key = $1 AND status = 'active'
+                     LIMIT 2`,
+                    [apiKey]
+                ));
+                if (rows.length === 1) {
+                    const asst = rows[0];
+                    const tenantUuid = asst.tenant_uuid;
                     if (tenantUuid) {
-                        return { tenantUuid, assistantId };
+                        return { tenantUuid, assistantId: asst.id };
                     }
                 }
             }
@@ -3463,19 +3486,20 @@ const DatabaseHelpers = {
     },
 
     /**
-     * Resolver assistant_id (tenant_assistants.id) a partir de uma api_key
+     * Resolver assistant_id (tenant_assistants.id) a partir de uma api_key.
+     * Retorna null em caso de ausência ou ambiguidade (múltiplos assistentes ativos).
      */
     async _resolveAssistantIdByApiKey(apiKey) {
         if (!apiKey) return null;
         try {
-            const query = USE_POSTGRES
-                ? `SELECT id FROM tenant_assistants WHERE api_key = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 1`
-                : `SELECT id FROM tenant_assistants WHERE api_key = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`;
-            const result = await db.query(query, [apiKey]);
-            if (USE_POSTGRES) {
-                return result.rows[0]?.id || null;
-            }
-            return result.rows[0]?.id || null;
+            const result = await db.query(
+                `SELECT id FROM tenant_assistants
+                 WHERE api_key = $1 AND status = 'active'
+                 ORDER BY created_at DESC`,
+                [apiKey]
+            );
+            const rows = rowsOf(result);
+            return rows.length === 1 ? rows[0].id : null;
         } catch (_) {
             return null;
         }
@@ -3488,8 +3512,8 @@ const DatabaseHelpers = {
         if (!assistantId) return null;
         try {
             const query = USE_POSTGRES
-                ? `SELECT id, tenant_uuid, tenant_id, api_key, name, status FROM tenant_assistants WHERE id = $1 LIMIT 1`
-                : `SELECT id, tenant_uuid, tenant_id, api_key, name, status FROM tenant_assistants WHERE id = ? LIMIT 1`;
+                ? `SELECT id, tenant_uuid, api_key, name, status FROM tenant_assistants WHERE id = $1 LIMIT 1`
+                : `SELECT id, tenant_uuid, api_key, name, status FROM tenant_assistants WHERE id = ? LIMIT 1`;
             const result = await db.query(query, [assistantId]);
             if (USE_POSTGRES) {
                 return result.rows[0] || null;
@@ -3778,7 +3802,67 @@ const DatabaseHelpers = {
     },
 
     /**
-     * Criar novo short URL
+     * Garante o mapeamento canônico short_code -> tenant_assistants.
+     * Preserva nome/instruções/modo de vendas já existentes e é idempotente.
+     */
+    async _upsertTenantAssistantForShortUrl(shortRecord) {
+        const shortCode = shortRecord.short_code;
+        const tenantUuid = shortRecord.tenant_uuid;
+        if (!shortCode || !tenantUuid) {
+            throw new Error('short_url incompleto: short_code e tenant_uuid são obrigatórios para o mapeamento canônico');
+        }
+
+        const existingByShort = rowsOf(await db.query(
+            `SELECT id FROM tenant_assistants WHERE short_code = $1 LIMIT 1`,
+            [shortCode]
+        ))[0];
+
+        if (existingByShort) {
+            await db.query(
+                `UPDATE tenant_assistants
+                 SET api_key = $1, tenant_uuid = $2, short_code = $3, status = $4, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $5`,
+                [shortRecord.api_key, tenantUuid, shortCode, shortRecord.status || 'active', existingByShort.id]
+            );
+            return existingByShort.id;
+        }
+
+        const existingById = rowsOf(await db.query(
+            `SELECT id FROM tenant_assistants WHERE id = $1 LIMIT 1`,
+            [shortCode]
+        ))[0];
+
+        if (existingById) {
+            await db.query(
+                `UPDATE tenant_assistants
+                 SET api_key = $1, tenant_uuid = $2, short_code = $3, status = $4, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $5`,
+                [shortRecord.api_key, tenantUuid, shortCode, shortRecord.status || 'active', shortCode]
+            );
+            return shortCode;
+        }
+
+        const result = await db.query(
+            `INSERT INTO tenant_assistants
+             (id, api_key, tenant_uuid, short_code, name, sales_url, instructions, sales_mode, status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+                shortCode,
+                shortRecord.api_key,
+                tenantUuid,
+                shortCode,
+                shortRecord.robot_name || 'Assistente IA',
+                shortRecord.sales_url || '',
+                shortRecord.instructions || '',
+                shortRecord.sales_mode || 'auto',
+                shortRecord.status || 'active'
+            ]
+        );
+        return result.rows && result.rows[0] ? result.rows[0].id : shortCode;
+    },
+
+    /**
+     * Criar novo short URL e seu registro canônico em tenant_assistants.
      */
     async createShortUrl(apiKey, data) {
         const { shortCode, longUrl, robotName, salesUrl, instructions, metadata, tenantUuid } = data;
@@ -3803,10 +3887,27 @@ const DatabaseHelpers = {
 
         try {
             const result = await db.query(query, params);
+            let saved = rowsOf(await db.query(
+                `SELECT * FROM short_urls WHERE short_code = $1`,
+                [shortCode]
+            ))[0];
+            if (!saved) saved = rowsOf(result)[0];
+            if (!saved) throw new Error('Falha ao persistir short_url');
+
+            await this._upsertTenantAssistantForShortUrl(saved);
+
             const maskedKey = apiKey ? `${String(apiKey).substring(0, 6)}***` : '[VAZIA]';
             console.log(`✅ Short URL criada: ${shortCode} para tenant ${maskedKey}${tenantUuid ? ' (' + tenantUuid + ')' : ''}`);
-            return result.rows[0];
+            return saved;
         } catch (error) {
+            try {
+                await db.query(
+                    `DELETE FROM short_urls WHERE short_code = $1 AND api_key = $2`,
+                    [shortCode, apiKey]
+                );
+            } catch (_) {
+                // best-effort: evita órfão quando o mapeamento canônico falha
+            }
             console.error('❌ Erro ao criar short URL:', error);
             throw error;
         }
@@ -3887,6 +3988,23 @@ const DatabaseHelpers = {
             createdAt: a.created_at,
             updatedAt: a.updated_at
         }));
+    },
+
+    /**
+     * Buscar assistente ativo pelo short_code e api_key.
+     * Retorna null em caso de ausência ou ambiguidade.
+     */
+    async getAssistantByShortCode(apiKey, shortCode) {
+        if (!apiKey || !shortCode) return null;
+        const result = await db.query(
+            `SELECT id, api_key, tenant_uuid, name, sales_url, instructions, sales_mode, status
+             FROM tenant_assistants
+             WHERE short_code = $1 AND api_key = $2 AND status = 'active'
+             LIMIT 2`,
+            [shortCode, apiKey]
+        );
+        const rows = rowsOf(result);
+        return rows.length === 1 ? rows[0] : null;
     },
 
     /**

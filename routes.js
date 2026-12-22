@@ -2186,13 +2186,16 @@ function setupRoutes(app) {
 
     /**
      * POST /api/assistant/sales-mode
-     * Persistir sales_mode do assistente (A2.7). A autoria é resolvida pela api_key do chamador.
-     * Body: { salesMode: 'auto' | 'manual' | 'off' }
+     * Persistir sales_mode do assistente (A2.7).
+     * Body: { salesMode, shortCode? | assistantId?, apiKey? }
+     * Se shortCode/assistantId for informado, a autoria é resolvida por ele.
+     * Sem identificador, exige exatamente um assistente ativo para a API key.
      */
     app.post('/api/assistant/sales-mode', async (req, res) => {
         try {
             const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.body?.apiKey;
             const { salesMode } = req.body || {};
+            const requestedAssistant = req.body?.shortCode || req.body?.assistantId;
             const validModes = ['auto', 'manual', 'off'];
 
             if (!apiKey) {
@@ -2202,9 +2205,26 @@ function setupRoutes(app) {
                 return res.status(400).json({ success: false, error: 'salesMode inválido (auto|manual|off)' });
             }
 
-            const assistantId = await DatabaseHelpers._resolveAssistantIdByApiKey(apiKey);
+            let assistantId = null;
+            if (requestedAssistant) {
+                const byShortCode = await DatabaseHelpers.getAssistantByShortCode(apiKey, requestedAssistant);
+                if (byShortCode) {
+                    assistantId = byShortCode.id;
+                } else {
+                    const byId = await DatabaseHelpers.getAssistantById(apiKey, requestedAssistant);
+                    if (byId) assistantId = byId.id;
+                }
+            } else {
+                assistantId = await DatabaseHelpers._resolveAssistantIdByApiKey(apiKey);
+            }
+
             if (!assistantId) {
-                return res.status(404).json({ success: false, error: 'Assistente não encontrado para esta API key' });
+                return res.status(requestedAssistant ? 404 : 400).json({
+                    success: false,
+                    error: requestedAssistant
+                        ? 'Assistente não encontrado para esta API key'
+                        : 'Múltiplos assistentes ativos. Informe shortCode ou assistantId para definir o modo de vendas.'
+                });
             }
 
             const updated = await DatabaseHelpers.updateAssistantSalesMode(assistantId, salesMode);

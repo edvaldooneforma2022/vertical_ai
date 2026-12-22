@@ -868,7 +868,8 @@
         </div>
       </header>
       <div id="lm-knowledgeBody">
-        <div class="lm-kb-tabs" style="display:flex;gap:8px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:8px;">
+          <div id="lm-kb-assistant-bar" style="margin-bottom:12px;"></div>
+          <div class="lm-kb-tabs" style="display:flex;gap:8px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:8px;">
           <button class="lm-kb-tab lm-kb-tab-active" id="lm-kb-tab-faqs" onclick="lmKbSwitchTab('faqs')">FAQs</button>
           <button class="lm-kb-tab" id="lm-kb-tab-docs" onclick="lmKbSwitchTab('docs')">Documentos</button>
         </div>
@@ -1920,7 +1921,7 @@
     const modeValue = salesMode ? salesMode.value : 'auto';
     try {
       await lmApi(`/api/assistants/${encodeURIComponent(shortCode)}`, 'PUT', { apiKey, robotName: name, salesUrl, instructions });
-      await lmApi('/api/assistant/sales-mode', 'POST', { apiKey, salesMode: modeValue });
+      await lmApi('/api/assistant/sales-mode', 'POST', { apiKey, shortCode, salesMode: modeValue });
       lmCloseModal();
       lmToast('Configurações atualizadas.', 'success');
       lmLoadAssistants();
@@ -1975,18 +1976,73 @@
   }
 
   /* ---------- Knowledge Base ---------- */
+  let lmKbAssistants = [];
+  let lmKbAssistantShortCode = null;
+
+  async function lmFetchKbAssistants() {
+    const res = await lmApi('/api/assistants');
+    const list = res && Array.isArray(res.assistants)
+      ? res.assistants.filter(a => a.status && a.status !== 'inactive')
+      : [];
+    return list;
+  }
+
+  function lmRenderKbAssistantBar(list, selected) {
+    const bar = document.getElementById('lm-kb-assistant-bar');
+    if (!bar) return;
+    if (!list.length) {
+      bar.innerHTML = '<div class="lm-empty"><h3>Nenhum assistente ativo</h3><p>Publique um assistente para acessar a Knowledge Base.</p></div>';
+      return;
+    }
+    if (list.length === 1) {
+      const a = list[0];
+      bar.innerHTML = '<div>Assistente: <strong>' + lmEscapeHtml(a.name || a.shortCode) + '</strong> <span style="color:var(--muted);">(' + lmEscapeHtml(a.shortCode) + ')</span></div>';
+      return;
+    }
+    const options = list.map(a => (
+      '<option value="' + lmEscapeHtml(a.shortCode) + '"' + (a.shortCode === selected ? ' selected' : '') + '>' +
+      lmEscapeHtml(a.name || a.shortCode) + ' (' + lmEscapeHtml(a.shortCode) + ')' +
+      '</option>'
+    )).join('');
+    bar.innerHTML = '<div class="lm-field" style="margin:0;"><label for="lm-kb-assistant-select">Assistente</label><select id="lm-kb-assistant-select">' + options + '</select></div>';
+    const sel = document.getElementById('lm-kb-assistant-select');
+    if (sel) {
+      sel.addEventListener('change', () => {
+        lmKbAssistantShortCode = sel.value;
+        lmLoadKnowledgeBase();
+      });
+    }
+  }
+
+  async function lmResolveKbAssistant(preferred) {
+    const list = await lmFetchKbAssistants();
+    lmKbAssistants = list;
+    let selected = preferred || lmKbAssistantShortCode;
+    if (selected && !list.some(a => a.shortCode === selected)) selected = null;
+    if (!selected && list.length === 1) selected = list[0].shortCode;
+
+    if (selected) {
+      lmKbAssistantShortCode = selected;
+      lmRenderKbAssistantBar(list, selected);
+      return list.find(a => a.shortCode === selected);
+    }
+
+    if (list.length > 1) {
+      lmKbAssistantShortCode = null;
+      lmRenderKbAssistantBar(list, null);
+      throw new Error('Selecione o assistente para a Knowledge Base.');
+    }
+
+    lmRenderKbAssistantBar(list, null);
+    throw new Error('Nenhum assistente ativo encontrado.');
+  }
+
   async function lmLoadKnowledgeBase() {
     const errBox = document.getElementById('lm-kb-error');
     if (errBox) errBox.style.display = 'none';
     try {
-      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
-      const sessionData = await sessionRes.json();
-      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
-      if (!sessionData.success || !chatbotId) {
-        document.getElementById('lm-kb-faqs-panel').innerHTML = '<div class="lm-empty"><h3>Sessão não encontrada</h3><p>Faça login novamente para acessar a Knowledge Base.</p></div>';
-        document.getElementById('lm-kb-docs-panel').innerHTML = '';
-        return;
-      }
+      const assistant = await lmResolveKbAssistant();
+      const chatbotId = assistant.shortCode;
       const [kbRes, docsRes] = await Promise.all([
         lmApi('/api/knowledge/' + encodeURIComponent(chatbotId)),
         lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/documents')
@@ -1997,6 +2053,11 @@
       document.getElementById('lm-kb-faqs-panel').innerHTML = lmRenderFaqsPanel(faqs);
       document.getElementById('lm-kb-docs-panel').innerHTML = lmRenderDocsPanel(documents);
     } catch (err) {
+      if (err.message && err.message.includes('Selecione o assistente')) {
+        document.getElementById('lm-kb-faqs-panel').innerHTML = '<div class="lm-empty"><h3>Selecione o assistente</h3><p>Escolha o assistente cuja Knowledge Base deseja editar.</p></div>';
+        document.getElementById('lm-kb-docs-panel').innerHTML = '';
+        return;
+      }
       document.getElementById('lm-kb-faqs-panel').innerHTML = '<div class="lm-empty"><h3>Erro ao carregar Knowledge Base</h3><p>' + lmEscapeHtml(err.message) + '</p></div>';
       document.getElementById('lm-kb-docs-panel').innerHTML = '';
       if (errBox) { errBox.textContent = err.message; errBox.style.display = 'block'; }
@@ -2052,11 +2113,8 @@
   async function lmDeleteFAQ(faqId) {
     if (!confirm('Excluir esta FAQ?')) return;
     try {
-      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
-      const sessionData = await sessionRes.json();
-      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
-      if (!chatbotId) return;
-      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/faq/' + encodeURIComponent(faqId), 'DELETE');
+      const assistant = await lmResolveKbAssistant();
+      await lmApi('/api/knowledge/' + encodeURIComponent(assistant.shortCode) + '/faq/' + encodeURIComponent(faqId), 'DELETE');
       lmToast('FAQ excluída.', 'success');
       lmLoadKnowledgeBase();
     } catch (err) {
@@ -2070,11 +2128,8 @@
     const errBox = document.getElementById('lm-kb-error');
     if (errBox) errBox.style.display = 'none';
     try {
-      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
-      const sessionData = await sessionRes.json();
-      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
-      if (!sessionData.success || !chatbotId) return;
-      const data = await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/documents');
+      const assistant = await lmResolveKbAssistant();
+      const data = await lmApi('/api/knowledge/' + encodeURIComponent(assistant.shortCode) + '/documents');
       const documents = (data && data.documents) ? data.documents : [];
       document.getElementById('lm-kb-docs-panel').innerHTML = lmRenderDocsPanel(documents);
     } catch (err) {
@@ -2117,15 +2172,8 @@
     try {
       const arrayBuffer = await file.arrayBuffer();
       const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
-      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
-      const sessionData = await sessionRes.json();
-      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
-      if (!sessionData.success || !chatbotId) {
-        if (errBox) { errBox.textContent = 'Sessão expirada.'; errBox.style.display = 'block'; }
-        if (btn) btn.disabled = false;
-        return;
-      }
-      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/document/upload', 'POST', {
+      const assistant = await lmResolveKbAssistant();
+      await lmApi('/api/knowledge/' + encodeURIComponent(assistant.shortCode) + '/document/upload', 'POST', {
         fileName: file.name,
         mimeType: file.type || 'application/octet-stream',
         fileData: base64
@@ -2178,15 +2226,8 @@
     try {
       const arrayBuffer = await file.arrayBuffer();
       const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
-      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
-      const sessionData = await sessionRes.json();
-      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
-      if (!sessionData.success || !chatbotId) {
-        if (errBox) { errBox.textContent = 'Sessão expirada.'; errBox.style.display = 'block'; }
-        if (btn) btn.disabled = false;
-        return;
-      }
-      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/document/' + encodeURIComponent(docId) + '/replace', 'POST', {
+      const assistant = await lmResolveKbAssistant();
+      await lmApi('/api/knowledge/' + encodeURIComponent(assistant.shortCode) + '/document/' + encodeURIComponent(docId) + '/replace', 'POST', {
         fileName: file.name,
         mimeType: file.type || 'application/octet-stream',
         fileData: base64
@@ -2203,11 +2244,8 @@
   async function lmDeleteDocument(docId) {
     if (!confirm('Excluir este documento? Esta ação não pode ser desfeita.')) return;
     try {
-      const sessionRes = await fetch('/api/session/me', { credentials: 'include' });
-      const sessionData = await sessionRes.json();
-      const chatbotId = sessionData.apiKey || (sessionData.user && sessionData.user.apiKey);
-      if (!chatbotId) return;
-      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/document/' + encodeURIComponent(docId), 'DELETE');
+      const assistant = await lmResolveKbAssistant();
+      await lmApi('/api/knowledge/' + encodeURIComponent(assistant.shortCode) + '/document/' + encodeURIComponent(docId), 'DELETE');
       lmToast('Documento excluído.', 'success');
       lmLoadKnowledgeBase();
     } catch (err) {
@@ -2680,7 +2718,7 @@
       const res = await lmApi('/api/assistants/' + encodeURIComponent(shortCode), 'PUT', body);
       const salesModeEl = document.querySelector('input[name="lm-set-salesMode-' + lmEscapeJs(shortCode) + '"]:checked');
       if (salesModeEl) {
-        await lmApi('/api/assistant/sales-mode', 'POST', { apiKey, salesMode: salesModeEl.value });
+        await lmApi('/api/assistant/sales-mode', 'POST', { apiKey, shortCode, salesMode: salesModeEl.value });
       }
       statusEl.textContent = 'Salvo com sucesso.';
       statusEl.style.color = 'var(--success)';
