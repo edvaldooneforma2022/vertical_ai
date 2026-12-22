@@ -7361,6 +7361,12 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
             const _kbCtxKey = await resolveCanonicalKbKey(_rawCtxKey, apiKey);
             if (_kbCtxKey) {
                 console.log(`🔍 [KB DEBUG] Buscando contexto para kbKey: ${_kbCtxKey}`);
+                // Sincronização: aguarda a carga PostgreSQL canônica antes de compilar (sem atraso artificial)
+                try {
+                    await knowledgeBaseManager.loadFromPostgres(_kbCtxKey);
+                } catch (_syncErr) {
+                    console.warn('⚠️ [KB DEBUG] Falha ao sincronizar KB canônica, usando cache:', _syncErr.message);
+                }
                 kbContext = knowledgeBaseManager.compileContext(_kbCtxKey, 4000);
                 console.log(`🔍 [KB DEBUG] Contexto retornado (${kbContext.length} chars): ${kbContext ? 'Sim' : 'Vazio'}`);
             } else {
@@ -8553,6 +8559,7 @@ ${bonusInfo}
 ${contactInfo}
 URL: ${pageData.url || 'Não disponível'}
 ${faqContext ? '\nINFORMAÇÕES DA BASE DE CONHECIMENTO:\n' + faqContext + '\n' : ''}
+${kbContext ? '\n📚 DOCUMENTOS E CONTEXTO DA BASE DE CONHECIMENTO:\n' + kbContext + '\n' : ''}
 REGRAS OBRIGATÓRIAS:
 - Responda em português do Brasil
 - Máximo 4 linhas por resposta
