@@ -81,9 +81,21 @@ async function main() {
             log('BACKUP PostgreSQL: execute pg_dump antes. O snapshot interno também foi criado.');
         }
 
-        const result = mode === 'up'
-            ? await migration.up(migrationDb, { dryRun: !args.apply })
-            : await migration.down(migrationDb, { dryRun: !args.apply });
+        let result;
+        if (!args.apply && !sqlite) {
+            await db.query('BEGIN TRANSACTION READ ONLY');
+            try {
+                result = mode === 'up'
+                    ? await migration.up(migrationDb, { dryRun: true })
+                    : await migration.down(migrationDb, { dryRun: true });
+            } finally {
+                try { await db.query('ROLLBACK'); } catch (_) {}
+            }
+        } else {
+            result = mode === 'up'
+                ? await migration.up(migrationDb, { dryRun: !args.apply })
+                : await migration.down(migrationDb, { dryRun: !args.apply });
+        }
 
         log(JSON.stringify({ mode, apply: !!args.apply, dryRun: !args.apply, ...result }, null, 2));
         if (!args.apply) log('DRY-RUN concluído: nada foi escrito.');
@@ -95,7 +107,10 @@ async function main() {
         log('ERRO:', e.message);
         process.exit(1);
     } finally {
-        try { db.close(); } catch (_) {}
+        try {
+            if (sqlite && db && typeof db.close === 'function') db.close();
+            else if (db && typeof db.end === 'function') await db.end();
+        } catch (_) {}
     }
 }
 
