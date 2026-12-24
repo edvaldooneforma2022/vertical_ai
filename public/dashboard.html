@@ -2077,10 +2077,13 @@
     if (!faqs || faqs.length === 0) {
       return '<div class="lm-empty"><h3>Nenhuma FAQ cadastrada</h3><p>Adicione perguntas frequentes para treinar seu assistente.</p></div>';
     }
-    let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><div class="lm-pill-count">' + faqs.length + ' itens</div></div></div>';
+    let html = '<div class="lm-toolbar"><div class="lm-toolbar-group"><button class="lm-btn lm-primary lm-sm" onclick="lmOpenAddFaqModal()">Adicionar pergunta</button><div class="lm-pill-count">' + faqs.length + ' itens</div></div></div>';
     html += '<div class="lm-kb-list">';
     for (const faq of faqs) {
-      html += '<div class="lm-kb-item"><div class="lm-kb-question">' + lmEscapeHtml(faq.question) + '</div><div class="lm-kb-answer">' + lmEscapeHtml(faq.answer) + '</div><div class="lm-kb-actions"><button class="lm-btn lm-danger lm-sm" onclick="lmDeleteFAQ(\'' + encodeURIComponent(faq.id) + '\')">Excluir</button></div></div>';
+      const statusLabel = faq.active ? 'Ativo' : 'Inativo';
+      const statusBtnClass = faq.active ? 'lm-secondary' : 'lm-success';
+      const statusBtnText = faq.active ? 'Desativar' : 'Ativar';
+      html += '<div class="lm-kb-item"><div class="lm-kb-question">' + lmEscapeHtml(faq.question) + '</div><div class="lm-kb-answer">' + lmEscapeHtml(faq.answer) + '</div><div class="lm-kb-actions"><button class="lm-btn lm-secondary lm-sm" onclick="lmEditFAQ(\'' + encodeURIComponent(faq.id) + '\')">Editar</button><button class="lm-btn ' + statusBtnClass + ' lm-sm" onclick="lmToggleFAQ(\'' + encodeURIComponent(faq.id) + '\', ' + !faq.active + ')">' + statusBtnText + '</button><button class="lm-btn lm-danger lm-sm" onclick="lmDeleteFAQ(\'' + encodeURIComponent(faq.id) + '\')">Excluir</button></div></div>';
     }
     html += '</div>';
     return html;
@@ -2116,6 +2119,127 @@
       const assistant = await lmResolveKbAssistant();
       await lmApi('/api/knowledge/' + encodeURIComponent(assistant.shortCode) + '/faq/' + encodeURIComponent(faqId), 'DELETE');
       lmToast('FAQ excluída.', 'success');
+      lmLoadKnowledgeBase();
+    } catch (err) {
+      lmToast('Erro: ' + err.message);
+    }
+  }
+
+  /* ---------- Gestão de FAQs ---------- */
+
+  async function lmOpenAddFaqModal() {
+    document.getElementById('lm-modalTitle').textContent = 'Adicionar pergunta frequente';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form">
+        <div class="lm-field">
+          <label for="lm_faq_question">Pergunta</label>
+          <input type="text" id="lm_faq_question" placeholder="Ex: Qual o horário de funcionamento?" autocomplete="off" required>
+          <span id="lm_faq_error" class="lm-form-error" style="display:none;"></span>
+        </div>
+        <div class="lm-field">
+          <label for="lm_faq_answer">Resposta</label>
+          <textarea id="lm_faq_answer" rows="3" placeholder="Ex: Funcionamos de segunda a sexta, das 9h às 18h." autocomplete="off" required></textarea>
+        </div>
+        <div class="lm-field">
+          <label for="lm_faq_category">Categoria</label>
+          <input type="text" id="lm_faq_category" value="geral" placeholder="Ex: pagamento, garantia, entrega" autocomplete="off">
+        </div>
+        <input type="hidden" id="lm_faq_edit_id" value="">
+      </div>
+    `;
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalFaqCancel" type="button">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalFaqSave" type="button">Salvar</button>
+    `;
+    document.getElementById('lm_modalFaqCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalFaqSave').onclick = lmSaveFaq;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    setTimeout(() => { document.getElementById('lm_faq_question').focus(); }, 30);
+  }
+
+  async function lmEditFAQ(faqId) {
+    try {
+      const assistant = await lmResolveKbAssistant();
+      const chatbotId = assistant.shortCode;
+      const kbRes = await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId));
+      const faqs = (kbRes && kbRes.knowledgeBase && kbRes.knowledgeBase.faqs) ? kbRes.knowledgeBase.faqs : [];
+      const faq = faqs.find(f => f.id === decodeURIComponent(faqId));
+      if (!faq) { lmToast('FAQ não encontrada.'); return; }
+      lmOpenEditFaqModal(faq);
+    } catch (err) {
+      lmToast('Erro ao carregar FAQ: ' + err.message);
+    }
+  }
+
+  function lmOpenEditFaqModal(faq) {
+    document.getElementById('lm-modalTitle').textContent = 'Editar pergunta frequente';
+    document.getElementById('lm-modalBody').innerHTML = `
+      <div class="lm-form">
+        <div class="lm-field">
+          <label for="lm_faq_question">Pergunta</label>
+          <input type="text" id="lm_faq_question" value="${lmEscapeHtml(faq.question)}" autocomplete="off" required>
+          <span id="lm_faq_error" class="lm-form-error" style="display:none;"></span>
+        </div>
+        <div class="lm-field">
+          <label for="lm_faq_answer">Resposta</label>
+          <textarea id="lm_faq_answer" rows="3" autocomplete="off" required>${lmEscapeHtml(faq.answer)}</textarea>
+        </div>
+        <div class="lm-field">
+          <label for="lm_faq_category">Categoria</label>
+          <input type="text" id="lm_faq_category" value="${lmEscapeHtml(faq.category || 'geral')}" autocomplete="off">
+        </div>
+        <input type="hidden" id="lm_faq_edit_id" value="${lmEscapeHtml(faq.id)}">
+      </div>
+    `;
+    document.getElementById('lm-modalFooter').innerHTML = `
+      <button class="lm-btn lm-secondary" id="lm_modalFaqCancel" type="button">Cancelar</button>
+      <button class="lm-btn lm-primary" id="lm_modalFaqSave" type="button">Salvar</button>
+    `;
+    document.getElementById('lm_modalFaqCancel').onclick = lmCloseModal;
+    document.getElementById('lm_modalFaqSave').onclick = lmSaveFaq;
+    document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    setTimeout(() => { document.getElementById('lm_faq_question').focus(); }, 30);
+  }
+
+  async function lmSaveFaq() {
+    const questionEl = document.getElementById('lm_faq_question');
+    const answerEl = document.getElementById('lm_faq_answer');
+    const categoryEl = document.getElementById('lm_faq_category');
+    const editIdEl = document.getElementById('lm_faq_edit_id');
+    const errBox = document.getElementById('lm_faq_error');
+    if (errBox) errBox.style.display = 'none';
+    if (!questionEl || !answerEl || !categoryEl) return;
+    const question = questionEl.value.trim();
+    const answer = answerEl.value.trim();
+    const category = categoryEl.value.trim() || 'geral';
+    const editId = editIdEl ? editIdEl.value : '';
+    if (!question || !answer) {
+      if (errBox) { errBox.textContent = 'Preencha pergunta e resposta.'; errBox.style.display = 'block'; }
+      return;
+    }
+    try {
+      const assistant = await lmResolveKbAssistant();
+      const chatbotId = assistant.shortCode;
+      if (editId) {
+        await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/faq/' + encodeURIComponent(editId), 'PUT', { question, answer, category });
+        lmToast('FAQ atualizada.', 'success');
+      } else {
+        await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/faq', 'POST', { question, answer, category });
+        lmToast('FAQ adicionada.', 'success');
+      }
+      lmCloseModal();
+      lmLoadKnowledgeBase();
+    } catch (err) {
+      if (errBox) { errBox.textContent = err.message || 'Erro ao salvar FAQ.'; errBox.style.display = 'block'; }
+    }
+  }
+
+  async function lmToggleFAQ(faqId, toActive) {
+    try {
+      const assistant = await lmResolveKbAssistant();
+      const chatbotId = assistant.shortCode;
+      await lmApi('/api/knowledge/' + encodeURIComponent(chatbotId) + '/faq/' + encodeURIComponent(faqId), 'PUT', { active: toActive });
+      lmToast('FAQ ' + (toActive ? 'ativada.' : 'desativada.'), 'success');
       lmLoadKnowledgeBase();
     } catch (err) {
       lmToast('Erro: ' + err.message);

@@ -947,6 +947,58 @@ class KnowledgeBaseManager {
     }
 
     /**
+     * Atualizar FAQ existente (pergunta, resposta, categoria, ativo)
+     * Preserva o id, addedAt e hits do registro original.
+     */
+    async updateFAQ(chatbotId, faqId, data = {}) {
+        this._resolveSafeKbFilePath(chatbotId);
+        const kb = this.knowledgeBases.get(chatbotId);
+
+        if (!kb) {
+            return false;
+        }
+
+        const faqIndex = kb.faqs.findIndex(f => f.id === faqId);
+        if (faqIndex === -1) {
+            return false;
+        }
+
+        const faq = kb.faqs[faqIndex];
+        const oldRaw = JSON.stringify(kb);
+
+        if (data.question !== undefined) {
+            if (!data.question || String(data.question).trim() === '') {
+                throw new Error('question nao pode ser vazia');
+            }
+            faq.question = String(data.question).trim();
+        }
+        if (data.answer !== undefined) {
+            if (!data.answer || String(data.answer).trim() === '') {
+                throw new Error('answer nao pode ser vazia');
+            }
+            faq.answer = String(data.answer).trim();
+        }
+        if (data.category !== undefined) {
+            faq.category = data.category || 'geral';
+        }
+        if (data.active !== undefined) {
+            faq.active = Boolean(data.active);
+        }
+
+        kb.lastUpdated = new Date().toISOString();
+
+        const result = await this._commitKnowledgeBase(chatbotId, oldRaw, {
+            onFailure: async () => {
+                this.knowledgeBases.set(chatbotId, JSON.parse(oldRaw));
+            }
+        });
+        if (!result.ok) throw result.error;
+
+        console.log(`✅ FAQ atualizada: ${faq.id}`);
+        return faq;
+    }
+
+    /**
      * Adicionar documento de texto
      */
     addDocument(chatbotId, title, content, metadata = {}) {

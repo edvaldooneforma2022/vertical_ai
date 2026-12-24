@@ -1800,6 +1800,52 @@ function setupRoutes(app) {
     });
 
     /**
+     * PUT /api/knowledge/:chatbotId/faq/:faqId
+     * Atualizar FAQ existente (pergunta, resposta, categoria, ativo)
+     */
+    app.put('/api/knowledge/:chatbotId/faq/:faqId', requireKbWriteOwnership, async (req, res) => {
+        try {
+            const { chatbotId, faqId } = req.params;
+            const { question, answer, category, active } = req.body;
+            const apiKey = req.cliente?.apiKey || req.session?.validatedApiKey || req.headers['x-api-key'] || req.body.apiKey;
+
+            if (question === undefined && answer === undefined && category === undefined && active === undefined) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Informe ao menos um campo para atualizar'
+                });
+            }
+
+            const kbKey = await resolveCanonicalKbKey(chatbotId, apiKey);
+            if (!kbKey) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Identidade do assistente nao resolvida. Nao e possivel atualizar conhecimento sem identidade canonica.'
+                });
+            }
+
+            const updated = await knowledgeBaseManager.updateFAQ(kbKey, faqId, { question, answer, category, active });
+            if (!updated) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'FAQ nao encontrada'
+                });
+            }
+
+            res.json({
+                success: true,
+                faq: updated
+            });
+        } catch (error) {
+            console.error('❌ Erro ao atualizar FAQ:', error);
+            res.status(500).json({
+                success: false,
+                error: 'Erro ao atualizar FAQ'
+            });
+        }
+    });
+
+    /**
      * POST /api/knowledge/:chatbotId/faqs/bulk
      * Adicionar múltiplas FAQs
      */
