@@ -243,6 +243,15 @@ const {
     createCanonicalChatbotOwnershipMiddleware,
     sanitizeContentDispositionSegment
 } = require('./lib/chatbot-ownership');
+const {
+    validatePublicHttpUrlSyntax,
+    resolveAndVerifyPublicUrl,
+    safeFetchPublicUrl,
+    sanitizeNetworkErrorMessage,
+    resolveSafeChatUrlPolicy,
+    prepareSanitizedChatPageData,
+    mergeChatExtractionResult
+} = require('./lib/utils/ssrf-guard');
 // SAFE PATCH - SCHED-005: Módulo de agendamento com calendário real
 let schedulingManager = null;
 try {
@@ -5565,7 +5574,8 @@ app.post("/admin/backup/test", requireApiKey, (req, res) => {
 app.get("/chat.html", async (req, res) => {
     try {
         let robotName = req.query.robotName || req.query.name || "Assistente IA";
-        let url = req.query.url || "";
+        let url = "";
+        const requestedUrl = typeof req.query.url === 'string' ? req.query.url.trim() : "";
         let instructions = req.query.instructions || "";
         const wlId = typeof req.query.wlId === 'string' ? req.query.wlId.trim() : (typeof req.query.shortCode === 'string' ? req.query.shortCode.trim() : '');
         const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
@@ -5574,6 +5584,8 @@ app.get("/chat.html", async (req, res) => {
         let publicShortCode = '';
         let publicChatToken = '';
         let calHash = '';
+        let trustedSalesUrl = null;
+        let isPublicVisitorRoute = true;
 
         if (wlId) {
             const flagEnabled = process.env.FEATURE_PUBLIC_ASSISTANT_CONTEXT !== 'false'
@@ -5596,8 +5608,8 @@ app.get("/chat.html", async (req, res) => {
             serverApiKey = ctx._internalApiKey;
             publicShortCode = wlId;
             calHash = ctx.calendarHash || '';
+            trustedSalesUrl = typeof ctx.salesUrl === 'string' ? ctx.salesUrl.trim() : null;
             if (!req.query.robotName && !req.query.name) robotName = ctx.robotName;
-            if (!req.query.url) url = ctx.salesUrl;
             if (req.query.instructions === undefined) instructions = ctx.instructions;
         } else if (rawAuthKey) {
             const val = await validateApiKey(rawAuthKey);
@@ -5612,7 +5624,24 @@ app.get("/chat.html", async (req, res) => {
                 serverApiKey = rawAuthKey;
                 publicChatToken = tokenResult.token;
                 calHash = schedulingManager ? schedulingManager.generatePublicHash(rawAuthKey) : '';
+                isPublicVisitorRoute = false;
             }
+        }
+
+        if (typeof resolveSafeChatUrlPolicy === 'function') {
+            const chatHtmlUrlPolicy = resolveSafeChatUrlPolicy({
+                isPublicVisitor: isPublicVisitorRoute,
+                trustedSalesUrl,
+                requestedUrl
+            });
+            if (chatHtmlUrlPolicy.overrideBlocked && logger && typeof logger.warn === 'function') {
+                logger.warn('[SSRF-A7B1] Ignored visitor-supplied URL in /chat.html');
+            }
+            url = chatHtmlUrlPolicy.url || "";
+        } else if (isPublicVisitorRoute) {
+            url = trustedSalesUrl || "";
+        } else if (requestedUrl && /^https?:\/\/[^@\s\\]+$/i.test(requestedUrl)) {
+            url = requestedUrl;
         }
 
         // 🎨 Buscar whitelabel do banco de dados (prioriza wlId, fallback tenant interno)
@@ -5664,7 +5693,8 @@ app.get("/chat.html", async (req, res) => {
 app.get("/chatbot", async (req, res) => {
     try {
         let robotName = req.query.robotName || req.query.name || "Assistente IA";
-        let url = req.query.url || "";
+        let url = "";
+        const requestedUrl = typeof req.query.url === 'string' ? req.query.url.trim() : "";
         let instructions = req.query.instructions || "";
         const wlId = typeof req.query.wlId === 'string' ? req.query.wlId.trim() : (typeof req.query.shortCode === 'string' ? req.query.shortCode.trim() : '');
         const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
@@ -5673,6 +5703,8 @@ app.get("/chatbot", async (req, res) => {
         let publicShortCode = '';
         let publicChatToken = '';
         let calHash = '';
+        let trustedSalesUrl = null;
+        let isPublicVisitorRoute = true;
 
         if (wlId) {
             const flagEnabled = process.env.FEATURE_PUBLIC_ASSISTANT_CONTEXT !== 'false'
@@ -5695,8 +5727,8 @@ app.get("/chatbot", async (req, res) => {
             serverApiKey = ctx._internalApiKey;
             publicShortCode = wlId;
             calHash = ctx.calendarHash || '';
+            trustedSalesUrl = typeof ctx.salesUrl === 'string' ? ctx.salesUrl.trim() : null;
             if (!req.query.robotName && !req.query.name) robotName = ctx.robotName;
-            if (!req.query.url) url = ctx.salesUrl;
             if (req.query.instructions === undefined) instructions = ctx.instructions;
         } else if (rawAuthKey) {
             const val = await validateApiKey(rawAuthKey);
@@ -5711,8 +5743,19 @@ app.get("/chatbot", async (req, res) => {
                 serverApiKey = rawAuthKey;
                 publicChatToken = tokenResult.token;
                 calHash = schedulingManager ? schedulingManager.generatePublicHash(rawAuthKey) : '';
+                isPublicVisitorRoute = false;
             }
         }
+
+        const chatbotUrlPolicy = resolveSafeChatUrlPolicy({
+            isPublicVisitor: isPublicVisitorRoute,
+            trustedSalesUrl,
+            requestedUrl
+        });
+        if (chatbotUrlPolicy.overrideBlocked) {
+            logger.warn('[SSRF-A7B1] Ignored visitor-supplied URL in /chatbot');
+        }
+        url = chatbotUrlPolicy.url || "";
 
         // 🎨 Extrair parâmetros de whitelabel da URL
         let whitelabel = {
@@ -5966,6 +6009,12 @@ async function extractPageDataWithRetry(url, maxRetries = 3) {
                 )
             ]);
 
+            // URL bloqueada por SSRF ou abortada por anomalia de transporte não deve sofrer novas tentativas
+            if (result && (result.blocked || result.aborted)) {
+                logger.warn(`[SSRF-A7B1] Retentativas abortadas (${result.blockedCode || result.errorCode || 'SSRF_OR_TRANSPORT_ABORT'})`);
+                return result;
+            }
+
             // Verificar se a extração foi bem-sucedida
             if (result && (result.cleanText || result.title || result.description)) {
                 logger.info(`✅ Extração bem-sucedida na tentativa ${attempt}`);
@@ -6013,19 +6062,83 @@ async function extractPageDataWithRetry(url, maxRetries = 3) {
     };
 }
 
+function buildBlockedExtractionResult(startTime, errorMessage, code = 'SSRF_BLOCKED') {
+    return {
+        title: "",
+        description: "",
+        benefits: [],
+        testimonials: [],
+        cta: "",
+        summary: errorMessage || "URL bloqueada por política de segurança.",
+        cleanText: "",
+        imagesText: [],
+        url: "",
+        extractionTime: Date.now() - startTime,
+        method: "blocked",
+        blocked: true,
+        blockedCode: code,
+        error: errorMessage || "URL bloqueada por política de segurança.",
+        bonuses_detected: [],
+        price_detected: [],
+        contatos: {
+            telefone: [],
+            whatsapp: [],
+            email: [],
+            site: [],
+            endereco: []
+        }
+    };
+}
+
+function buildAbortedExtractionResult(startTime, errorMessage, code = 'EXTRACTION_ABORTED') {
+    return {
+        title: "",
+        description: "",
+        benefits: [],
+        testimonials: [],
+        cta: "",
+        summary: errorMessage || "Não foi possível extrair dados da página.",
+        cleanText: "",
+        imagesText: [],
+        url: "",
+        extractionTime: Date.now() - startTime,
+        method: "failed",
+        aborted: true,
+        errorCode: code,
+        error: errorMessage || "Não foi possível extrair dados da página.",
+        bonuses_detected: [],
+        price_detected: [],
+        contatos: {
+            telefone: [],
+            whatsapp: [],
+            email: [],
+            site: [],
+            endereco: []
+        }
+    };
+}
+
 async function extractPageData(url) {
     const startTime = Date.now();
     try {
         if (!url) throw new Error("URL is required");
 
-        const cacheKey = url;
+        const syntaxCheck = validatePublicHttpUrlSyntax(url);
+        if (!syntaxCheck.valid) {
+            analytics.failedExtractions++;
+            logger.warn(`[SSRF-A7B1] Extraction blocked at syntax check (${syntaxCheck.code || 'SSRF_BLOCKED'})`);
+            return buildBlockedExtractionResult(startTime, syntaxCheck.error, syntaxCheck.code);
+        }
+
+        const normalizedTargetUrl = syntaxCheck.normalizedUrl;
+        const cacheKey = normalizedTargetUrl;
         const cached = getCacheData(cacheKey);
         if (cached) {
-            logger.info(`Cache hit for ${url}`);
+            logger.info(`Cache hit for ${normalizedTargetUrl}`);
             return cached;
         }
 
-        logger.info(`Starting extraction for: ${url}`);
+        logger.info(`Starting extraction for: ${normalizedTargetUrl}`);
 
         const extractedData = {
             title: "",
@@ -6036,7 +6149,7 @@ async function extractPageData(url) {
             summary: "",
             cleanText: "",
             imagesText: [],
-            url: url,
+            url: normalizedTargetUrl,
             extractionTime: 0,
             method: "unknown",
             bonuses_detected: [],
@@ -6046,7 +6159,7 @@ async function extractPageData(url) {
                 telefone: [],
                 whatsapp: [],
                 email: [],
-                site: [url],
+                site: [normalizedTargetUrl],
                 endereco: []
             }
         };
@@ -6058,7 +6171,7 @@ async function extractPageData(url) {
         // A heurística V9.3 buscará o link de pagamento real no HTML.
         // ═══════════════════════════════════════════════════════════════════
         try {
-            const _v95Url = (url || '').toLowerCase();
+            const _v95Url = (normalizedTargetUrl || '').toLowerCase();
             const _knownPlatforms = [
                 { pattern: 'hotmart.com', name: 'Hotmart' },
                 { pattern: 'go.hotmart.com', name: 'Hotmart' },
@@ -6084,8 +6197,8 @@ async function extractPageData(url) {
 
         let html = "";
         try {
-            logger.info("Attempting Axios + Cheerio extraction...");
-            const response = await axios.get(url, {
+            logger.info("Attempting verified HTTP(S) + Cheerio extraction...");
+            const fetchResult = await safeFetchPublicUrl(normalizedTargetUrl, {
                 headers: {
                     "User-Agent": "Mozilla/5.0 (compatible; LinkMagico-Bot/6.0; +https://linkmagico.app.br)",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -6093,19 +6206,51 @@ async function extractPageData(url) {
                 },
                 timeout: 30000,
                 maxRedirects: 5,
-                validateStatus: status => status >= 200 && status < 400
+                maxBytes: 5 * 1024 * 1024
             });
-            html = response.data || "";
-            const finalUrl = response.request?.res?.responseUrl || url;
-            if (finalUrl && finalUrl !== url) {
-                extractedData.url = finalUrl;
-                // 🔥 [V9.6] Preservar URL original como fallback para checkout
-                extractedData._originalUrl = url;
+
+            if (!fetchResult.ok) {
+                if (fetchResult.blocked) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B1] Extraction aborted by SSRF guard (${fetchResult.code || 'SSRF_BLOCKED'})`);
+                    return buildBlockedExtractionResult(
+                        startTime,
+                        fetchResult.error || 'URL bloqueada por política de segurança',
+                        fetchResult.code || 'SSRF_BLOCKED'
+                    );
+                }
+                if (fetchResult.abortFallbacks) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B1] Extraction fallbacks aborted due to transport error (${fetchResult.code || 'EXTRACTION_ABORTED'})`);
+                    return buildAbortedExtractionResult(
+                        startTime,
+                        fetchResult.error || 'Não foi possível acessar a URL informada',
+                        fetchResult.code || 'EXTRACTION_ABORTED'
+                    );
+                }
+                logger.warn(`Verified HTTP extraction failed for ${normalizedTargetUrl}: ${fetchResult.code || 'FETCH_ERROR'} - ${fetchResult.error}`);
+            } else {
+                html = fetchResult.data || "";
+                const finalUrl = fetchResult.finalUrl || normalizedTargetUrl;
+                if (finalUrl && finalUrl !== normalizedTargetUrl) {
+                    extractedData.url = finalUrl;
+                    // 🔥 [V9.6] Preservar URL original como fallback para checkout
+                    extractedData._originalUrl = normalizedTargetUrl;
+                }
+                extractedData.method = "axios-cheerio";
+                logger.info(`Verified HTTP extraction successful, HTML length: ${String(html).length}`);
             }
-            extractedData.method = "axios-cheerio";
-            logger.info(`Axios extraction successful, HTML length: ${String(html).length}`);
         } catch (axiosError) {
-            logger.warn(`Axios extraction failed for ${url}: ${axiosError.message || axiosError}`);
+            if (axiosError && (axiosError.blocked || axiosError.name === 'SsrfBlockedError')) {
+                analytics.failedExtractions++;
+                logger.warn(`[SSRF-A7B1] Extraction exception blocked (${axiosError.code || 'SSRF_BLOCKED'})`);
+                return buildBlockedExtractionResult(
+                    startTime,
+                    axiosError.publicMessage || 'URL bloqueada por política de segurança',
+                    axiosError.code || 'SSRF_BLOCKED'
+                );
+            }
+            logger.warn(`Verified HTTP extraction exception for ${normalizedTargetUrl}: ${sanitizeNetworkErrorMessage(axiosError)}`);
         }
 
         if (html && html.length > 100) {
@@ -6880,7 +7025,8 @@ async function extractPageData(url) {
 
     } catch (error) {
         analytics.failedExtractions++;
-        logger.error(`Page extraction failed for ${url}:`, error.message || error);
+        const safeErrorMsg = sanitizeNetworkErrorMessage(error, 'Erro ao extrair dados da página.');
+        logger.error(`Page extraction failed:`, safeErrorMsg);
         return {
             title: "",
             description: "",
@@ -6890,17 +7036,17 @@ async function extractPageData(url) {
             summary: "Erro ao extrair dados da página. Verifique se a URL está acessível.",
             cleanText: "",
             imagesText: [],
-            url: url || "",
+            url: "",
             extractionTime: Date.now() - startTime,
             method: "failed",
-            error: error.message || String(error),
+            error: safeErrorMsg,
             bonuses_detected: [],
             price_detected: [],
             contatos: {
                 telefone: [],
                 whatsapp: [],
                 email: [],
-                site: [url],
+                site: [],
                 endereco: []
             }
         };
@@ -7411,10 +7557,19 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
         // Tenta descobrir checkout via navegação real se não houver checkoutLink
         // Protegido por FEATURE_V11_ENGINE + ENABLE_V11_DISCOVERY + try/catch
         // ═══════════════════════════════════════════════════════════════════
+        const _canRunUrlSecondaryModules = Boolean(
+            pageData &&
+            !pageData.blocked &&
+            !pageData.aborted &&
+            pageData.url &&
+            typeof validatePublicHttpUrlSyntax === 'function' &&
+            validatePublicHttpUrlSyntax(String(pageData.url)).valid
+        );
+
         try {
             const _v11Enabled = featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_V11_ENGINE');
             const _v11DiscoveryEnv = process.env.ENABLE_V11_DISCOVERY === 'true';
-            if (_v11Enabled && _v11DiscoveryEnv && _v11DiscoverCheckout && pageData && !pageData.checkoutLink && pageData.url) {
+            if (_v11Enabled && _v11DiscoveryEnv && _v11DiscoverCheckout && _canRunUrlSecondaryModules && !pageData.checkoutLink) {
                 console.log('[V11] 🔍 Iniciando Checkout Discovery para:', (pageData.url || '').substring(0, 80));
                 const _v11Detected = await _v11DiscoverCheckout(pageData.url);
                 if (_v11Detected) {
@@ -7442,7 +7597,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
             const _v112Enabled = featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_V11_2_RAG');
 
             // ISOLAMENTO: V11.2 SOMENTE ativa em modo automático
-            if (_v112Enabled && _v112SalesMode === 'auto' && pageData && pageData.url) {
+            if (_v112Enabled && _v112SalesMode === 'auto' && _canRunUrlSecondaryModules) {
                 console.log('[V11.2] 🚀 Pipeline RAG iniciando para:', (pageData.url || '').substring(0, 80));
                 const _v112StartTime = Date.now();
 
@@ -7521,7 +7676,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
 
                 // ─── PASSO 5: ACTIVE CHECKOUT DISCOVERY — Clique automático (Nível 3) ───
                 // Só ativa se AINDA não temos checkout após RAG + links passivos
-                if (!pageData.checkoutLink && _v112ClickDiscovery && pageData.url) {
+                if (!pageData.checkoutLink && _v112ClickDiscovery && _canRunUrlSecondaryModules) {
                     try {
                         console.log('[V11.2] 🖱️ Nível 3 — Iniciando Active Click Discovery...');
                         const _v112ClickResult = await _v112ClickDiscovery(pageData.url, {
@@ -9421,9 +9576,19 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
     try {
         const body = req.body || {};
         const publicCtx = req._publicAssistantContext || null;
+        const isPublicVisitor = Boolean(publicCtx || req._publicAssistantAuthorized);
         const message = body.message;
         const pageData = body.pageData;
-        const url = body.url || publicCtx?.salesUrl;
+        const cuUrlPolicy = resolveSafeChatUrlPolicy({
+            isPublicVisitor,
+            trustedSalesUrl: publicCtx?.salesUrl || null,
+            requestedUrl: body.url,
+            requestedPageUrl: pageData && typeof pageData === 'object' ? pageData.url : null
+        });
+        if (cuUrlPolicy.overrideBlocked || cuUrlPolicy.trustedUrlBlocked || cuUrlPolicy.syntaxBlocked) {
+            logger.warn(`[SSRF-A7B1] Ignored or blocked unsafe URL in /api/chat-universal (${cuUrlPolicy.code || 'SSRF_BLOCKED'})`);
+        }
+        let url = cuUrlPolicy.url;
         const reqConvId = body.conversationId;
         const instructions = body.instructions !== undefined ? body.instructions : (publicCtx?.instructions || "");
         const robotName = body.robotName || publicCtx?.robotName;
@@ -9486,25 +9651,24 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
             setTimeout(() => analytics.activeChats.delete(conversationId), 30 * 60 * 1000);
         }
 
-        let processedPageData = pageData;
+        let processedPageData = prepareSanitizedChatPageData(pageData, cuUrlPolicy, isPublicVisitor);
 
         // 🔥 [V12.1] Verificar conteúdo REAL (widget pode enviar { url: '...' } sem conteúdo)
         const _cuHasReal = processedPageData && (processedPageData.cleanText || processedPageData.title || processedPageData.summary);
         if (!_cuHasReal && url) {
             try {
-                const _cuExtracted = await extractPageData(url);
-                if (processedPageData && typeof processedPageData === 'object') {
-                    // MERGE SEGURO: extração como base, widget override só campos não-null
-                    const _cuMerged = { ..._cuExtracted };
-                    for (const [k, v] of Object.entries(processedPageData)) {
-                        if (v !== undefined && v !== null && v !== '') {
-                            _cuMerged[k] = v;
-                        }
-                    }
-                    processedPageData = _cuMerged;
-                } else {
-                    processedPageData = _cuExtracted;
-                }
+                const _cuAttemptedUrl = url;
+                const _cuExtracted = await extractPageData(_cuAttemptedUrl);
+                const _cuMergeOutcome = mergeChatExtractionResult({
+                    existingPageData: processedPageData,
+                    rawInputPageData: pageData,
+                    extractionResult: _cuExtracted,
+                    isPublicVisitor,
+                    urlPolicy: cuUrlPolicy,
+                    attemptedUrl: _cuAttemptedUrl
+                });
+                processedPageData = _cuMergeOutcome.processedPageData;
+                url = _cuMergeOutcome.effectiveUrl;
             } catch (_cuErr) {
                 console.warn('[V12.1@chat-universal] Erro na extração:', _cuErr.message);
                 if (!processedPageData) processedPageData = {};
@@ -10412,9 +10576,19 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
     try {
         const body = req.body || {};
         const publicCtx = req._publicAssistantContext || null;
+        const isPublicVisitor = Boolean(publicCtx || req._publicAssistantAuthorized);
         const message = body.message;
         const pageData = body.pageData;
-        const url = body.url || publicCtx?.salesUrl;
+        const pciUrlPolicy = resolveSafeChatUrlPolicy({
+            isPublicVisitor,
+            trustedSalesUrl: publicCtx?.salesUrl || null,
+            requestedUrl: body.url,
+            requestedPageUrl: pageData && typeof pageData === 'object' ? pageData.url : null
+        });
+        if (pciUrlPolicy.overrideBlocked || pciUrlPolicy.trustedUrlBlocked || pciUrlPolicy.syntaxBlocked) {
+            logger.warn(`[SSRF-A7B1] Ignored or blocked unsafe URL in /api/process-chat-inteligente (${pciUrlPolicy.code || 'SSRF_BLOCKED'})`);
+        }
+        let url = pciUrlPolicy.url;
         const reqConvId = body.conversationId;
         const instructions = body.instructions !== undefined ? body.instructions : (publicCtx?.instructions || "");
         const robotName = body.robotName || publicCtx?.robotName;
@@ -10477,30 +10651,32 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             setTimeout(() => analytics.activeChats.delete(conversationId), 30 * 60 * 1000);
         }
 
-        let processedPageData = pageData;
+        let processedPageData = prepareSanitizedChatPageData(pageData, pciUrlPolicy, isPublicVisitor);
 
         // MISSAO 42 — Decision Trace: rastrear qual camada modificou a resposta
         let _m42DecisionTrace = { layers: [], final_authority: 'unknown' };
 
         // 🚨 CORREÇÃO CRÍTICA: O widget envia pageData apenas com URL
         const hasContent = processedPageData && (processedPageData.cleanText || processedPageData.title || processedPageData.summary);
-        const targetUrl = url || (processedPageData && processedPageData.url);
+        let targetUrl = isPublicVisitor ? pciUrlPolicy.trustedUrl : (url || (processedPageData && processedPageData.url));
 
         if (!hasContent && targetUrl) {
             console.log(`🔄 [WIDGET FIX] PageData incompleto. Extração para: ${targetUrl}`);
             try {
                 const _widgetCheckoutPreserve = processedPageData?.checkoutLink || null;
-                const extractionResult = await extractPageData(targetUrl);
-                // MERGE SEGURO: extração base, widget override só campos não-null
-                const _intMerged = { ...extractionResult };
-                if (processedPageData && typeof processedPageData === 'object') {
-                    for (const [k, v] of Object.entries(processedPageData)) {
-                        if (v !== undefined && v !== null && v !== '') {
-                            _intMerged[k] = v;
-                        }
-                    }
-                }
-                processedPageData = _intMerged;
+                const _pciAttemptedUrl = targetUrl;
+                const extractionResult = await extractPageData(_pciAttemptedUrl);
+                const _pciMergeOutcome = mergeChatExtractionResult({
+                    existingPageData: processedPageData,
+                    rawInputPageData: pageData,
+                    extractionResult,
+                    isPublicVisitor,
+                    urlPolicy: pciUrlPolicy,
+                    attemptedUrl: _pciAttemptedUrl
+                });
+                processedPageData = _pciMergeOutcome.processedPageData;
+                url = _pciMergeOutcome.effectiveUrl;
+                targetUrl = _pciMergeOutcome.effectiveUrl;
                 // Widget checkout preservado (prioridade máxima)
                 if (_widgetCheckoutPreserve) {
                     processedPageData.checkoutLink = _widgetCheckoutPreserve;
@@ -10510,7 +10686,19 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 console.error('❌ Erro na extração automática do widget:', extractErr);
             }
         } else if (!processedPageData && targetUrl) {
-            processedPageData = await extractPageData(targetUrl);
+            const _pciAttemptedUrl = targetUrl;
+            const extractionResult = await extractPageData(_pciAttemptedUrl);
+            const _pciMergeOutcome = mergeChatExtractionResult({
+                existingPageData: null,
+                rawInputPageData: pageData,
+                extractionResult,
+                isPublicVisitor,
+                urlPolicy: pciUrlPolicy,
+                attemptedUrl: _pciAttemptedUrl
+            });
+            processedPageData = _pciMergeOutcome.processedPageData;
+            url = _pciMergeOutcome.effectiveUrl;
+            targetUrl = _pciMergeOutcome.effectiveUrl;
         }
 
         // 🔍 [V9.1 AUTO-CHECKOUT] Preservar checkoutLink do widget
@@ -11468,9 +11656,9 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     }
 
                     // 🔥 [V9.6] FAILSAFE ABSOLUTO (com fallback para URL original)
-                    if (!finalResponse.includes('http')) {
+                    if (!processedPageData?.blocked && !processedPageData?.aborted && !finalResponse.includes('http')) {
                         const _v95Fallback = processedPageData?._originalUrl || processedPageData?.url || '';
-                        if (_v95Fallback) {
+                        if (_v95Fallback && validatePublicHttpUrlSyntax(String(_v95Fallback)).valid) {
                             finalResponse += `\n\n👉 Para comprar agora, acesse o link oficial:\n${_v95Fallback}`;
                         }
                     }
@@ -12261,24 +12449,46 @@ app.post("/api/extract", ...[billingMiddleware].filter(Boolean), async (req, res
             });
         }
 
-        try {
-            new URL(url);
-        } catch (urlErr) {
+        const urlValidation = validatePublicHttpUrlSyntax(url);
+        if (!urlValidation.valid) {
             return res.status(400).json({
                 success: false,
-                error: "URL inválido"
+                blocked: true,
+                code: urlValidation.code || 'SSRF_BLOCKED',
+                error: urlValidation.error || "URL inválida ou não permitida"
             });
         }
 
+        const safeUrl = urlValidation.normalizedUrl;
+
         // SAFE PATCH - BUG-EXT-001: Permitir bypass do cache se forceRefresh=true
         if (forceRefresh) {
-            dataCache.delete(url);
-            console.log(`🔄 [FORCE REFRESH] Cache limpo para: ${url}`);
+            dataCache.delete(safeUrl);
+            console.log(`🔄 [FORCE REFRESH] Cache limpo para: ${safeUrl}`);
         }
 
-        logger.info(`Starting extraction for URL: ${url} (forceRefresh: ${!!forceRefresh})`);
+        logger.info(`Starting extraction for URL: ${safeUrl} (forceRefresh: ${!!forceRefresh})`);
 
-        const extractedData = await extractPageData(url);
+        const extractedData = await extractPageData(safeUrl);
+
+        if (extractedData && extractedData.blocked) {
+            return res.status(400).json({
+                success: false,
+                blocked: true,
+                code: extractedData.blockedCode || 'SSRF_BLOCKED',
+                error: extractedData.error || "URL bloqueada por política de segurança"
+            });
+        }
+
+        if (extractedData && extractedData.aborted) {
+            const abortStatus = extractedData.errorCode === 'ETIMEDOUT' ? 504 : 422;
+            return res.status(abortStatus).json({
+                success: false,
+                aborted: true,
+                code: extractedData.errorCode || 'EXTRACTION_ABORTED',
+                error: extractedData.error || "Não foi possível extrair os dados da página"
+            });
+        }
 
         if (instructions) extractedData.custom_instructions = instructions;
         if (robotName) extractedData.robot_name = robotName;
@@ -12292,13 +12502,12 @@ app.post("/api/extract", ...[billingMiddleware].filter(Boolean), async (req, res
 
     } catch (error) {
         analytics.errors++;
-        console.error("❌ Erro no endpoint /api/extract:", error);
-        logger.error("Extract endpoint error:", error.message || error);
+        const safeErr = sanitizeNetworkErrorMessage(error, "Erro interno ao extrair página");
+        logger.error("Extract endpoint error:", safeErr);
 
         return res.status(500).json({
             success: false,
-            error: "Erro interno ao extrair página: " + (error.message || "Erro desconhecido"),
-            details: error.message
+            error: safeErr
         });
     }
 });
