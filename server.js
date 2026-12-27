@@ -254,6 +254,7 @@ const {
     prepareSanitizedChatPageData,
     mergeChatExtractionResult
 } = require('./lib/utils/ssrf-guard');
+const { extractionRateLimitMiddleware } = require('./lib/extraction-rate-limiter');
 
 function formatSafeLogUrl(rawUrl, emptyValue = '[empty-url]') {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) return emptyValue;
