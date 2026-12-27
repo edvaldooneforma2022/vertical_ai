@@ -2,6 +2,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
+const { validatePublicHttpUrlSyntax, resolveAndVerifyPublicUrl, safeFetchPublicUrl } = require('./lib/utils/ssrf-guard');
 
 class ComplianceManager {
     constructor() {
@@ -61,12 +62,25 @@ class ComplianceManager {
         try {
             const urlObj = new URL(url);
             const robotsUrl = `${urlObj.origin}/robots.txt`;
-            
+
+            // SSRF guard: validar URL e resolver DNS antes de acessar
+            const syntax = validatePublicHttpUrlSyntax(robotsUrl);
+            if (!syntax.valid) {
+                await this.logRobotsCheck(url, null, false, `URL bloqueada: ${syntax.code}`);
+                return { allowed: false, reason: 'URL bloqueada por política de segurança' };
+            }
+
+            const verified = await resolveAndVerifyPublicUrl(syntax.normalizedUrl);
+            if (!verified.ok) {
+                await this.logRobotsCheck(url, null, false, `DNS bloqueado: ${verified.code}`);
+                return { allowed: false, reason: 'Destino bloqueado por política de segurança' };
+            }
+
             console.log(`Verificando robots.txt em: ${robotsUrl}`);
-            
-            const fetch = (await import('node-fetch')).default;
-            const response = await fetch(robotsUrl, {
+
+            const response = await safeFetchPublicUrl(syntax.normalizedUrl, {
                 timeout: 5000,
+                maxBytes: 256 * 1024, // 256 KB max para robots.txt
                 headers: {
                     'User-Agent': 'LinkMagico-Bot/6.0 (+https://linkmagico.app.br/robot-info)'
                 }
@@ -78,7 +92,7 @@ class ComplianceManager {
                 return { allowed: true, reason: 'No robots.txt found' };
             }
 
-            const robotsText = await response.text();
+            const robotsText = typeof response.data === 'string' ? response.data : '';
             const rules = this.parseRobotsTxt(robotsText);
             
             // Verifica se nosso bot é explicitamente bloqueado

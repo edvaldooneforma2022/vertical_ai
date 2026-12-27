@@ -248,10 +248,38 @@ const {
     resolveAndVerifyPublicUrl,
     safeFetchPublicUrl,
     sanitizeNetworkErrorMessage,
+    sanitizeLogUrl,
+    sanitizeLogUrlsInText,
     resolveSafeChatUrlPolicy,
     prepareSanitizedChatPageData,
     mergeChatExtractionResult
 } = require('./lib/utils/ssrf-guard');
+
+function formatSafeLogUrl(rawUrl, emptyValue = '[empty-url]') {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return emptyValue;
+    return sanitizeLogUrl(rawUrl);
+}
+
+function formatSafeLogText(rawText) {
+    if (typeof rawText !== 'string' || !rawText) return '';
+    return sanitizeLogUrlsInText(rawText);
+}
+
+function formatTenantLogRef(apiKey, tenantId = null) {
+    if (tenantId !== null && tenantId !== undefined && String(tenantId).trim()) {
+        return `uuid:${String(tenantId).trim()}`;
+    }
+    if (typeof apiKey === 'string' && apiKey.trim()) {
+        const normalizedKey = apiKey.trim();
+        const digest = (typeof _dcSha256Hex === 'function')
+            ? _dcSha256Hex(normalizedKey)
+            : ((typeof crypto !== 'undefined' && crypto && typeof crypto.createHash === 'function')
+                ? crypto.createHash('sha256').update(normalizedKey).digest('hex')
+                : require('crypto').createHash('sha256').update(normalizedKey).digest('hex'));
+        return `key_sha256:${digest.slice(0, 12)}`;
+    }
+    return 'unknown';
+}
 // SAFE PATCH - SCHED-005: Módulo de agendamento com calendário real
 let schedulingManager = null;
 try {
@@ -1456,7 +1484,7 @@ class SuperInteligenciaConversacional {
                     }, tenantId).catch(err => {
                         console.warn('⚠️ [V8.0] Erro ao persistir memória:', err.message);
                     });
-                    console.log(`🧠 [V8.0] Memória persistida para usuário ${userId.substring(0, 8)}...`);
+                    console.log(`🧠 [V8.0] Memória persistida para ${typeof formatTenantLogRef === 'function' ? formatTenantLogRef(userId, tenantId) : (tenantId ? `uuid:${String(tenantId).trim()}` : 'masked-ref')}`);
                 }
             } catch (err) {
                 console.warn('⚠️ [V8.0] Erro ao salvar memória persistente:', err.message);
@@ -2353,7 +2381,7 @@ class LeadCaptureSystem {
         if (!USE_POSTGRES || !tenantUuid) return false;
         try {
             if (this.tenantUuid && String(this.tenantUuid) !== String(tenantUuid)) {
-                console.warn(`[APPOINTMENTS] Recarga bloqueada: singleton ${this.apiKey.substring(0, 8)}... pertence a tenant ${this.tenantUuid}, não ${tenantUuid}`);
+                console.warn(`[APPOINTMENTS] Recarga bloqueada: singleton ${formatTenantLogRef(this.apiKey, this.tenantUuid)} pertence a tenant ${this.tenantUuid}, não ${tenantUuid}`);
                 return false;
             }
 
@@ -3672,18 +3700,50 @@ class SistemaExtracaoApurado {
         ];
     }
 
-    async extrairDadosCompletos(url) {
+    async extrairDadosCompletos(url, options = {}) {
         try {
-            console.log('🌐 [EXTRACAO APRIMORADA] Conectando à:', url);
-            const { data } = await axios.get(url, {
-                timeout: 30000,
+            const syntaxCheck = validatePublicHttpUrlSyntax(url);
+            if (!syntaxCheck.valid) {
+                return {
+                    erro: syntaxCheck.error || 'URL bloqueada por política de segurança',
+                    blocked: true,
+                    code: syntaxCheck.code || 'SSRF_BLOCKED'
+                };
+            }
+
+            const safeUrl = syntaxCheck.normalizedUrl;
+            const fetchOpts = {
+                timeout: options.timeout || 30000,
+                maxRedirects: Number.isInteger(options.maxRedirects) ? options.maxRedirects : 5,
+                maxBytes: options.maxBytes || (5 * 1024 * 1024),
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
                 }
-            });
+            };
+            if (options.dnsLookup) fetchOpts.dnsLookup = options.dnsLookup;
+            if (options.httpModule) fetchOpts.httpModule = options.httpModule;
+            if (options.httpsModule) fetchOpts.httpsModule = options.httpsModule;
 
+            const fetchFn = options.safeFetchPublicUrl || safeFetchPublicUrl;
+            const safeConnLogUrl = (typeof formatSafeLogUrl === 'function')
+                ? formatSafeLogUrl(safeUrl)
+                : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(safeUrl) : '[url-redacted]');
+            console.log('🌐 [EXTRACAO APRIMORADA] Conectando à:', safeConnLogUrl);
+            const fetchResult = await fetchFn(safeUrl, fetchOpts);
+
+            if (!fetchResult || !fetchResult.ok) {
+                return {
+                    erro: (fetchResult && fetchResult.error) || 'Falha na extração da página',
+                    blocked: Boolean(fetchResult && fetchResult.blocked),
+                    aborted: Boolean(fetchResult && fetchResult.abortFallbacks),
+                    code: (fetchResult && fetchResult.code) || 'EXTRACTION_FAILED'
+                };
+            }
+
+            const data = typeof fetchResult.data === 'string' ? fetchResult.data : '';
             const $ = cheerio.load(data);
             const dadosExtraidos = {
+                url: fetchResult.finalUrl || safeUrl,
                 titulo: this.limparTexto($('title').text()),
                 descricao: this.limparTexto($('meta[name="description"]').attr('content')),
                 textos: this.extrairTextosRelevantes($),
@@ -3699,8 +3759,19 @@ class SistemaExtracaoApurado {
             console.log(`✅ [EXTRACAO] Concluída: ${dadosExtraidos.bonus.length} bônus encontrados`);
             return dadosExtraidos;
         } catch (error) {
+            if (error && error.blocked) {
+                return {
+                    erro: error.publicMessage || 'URL bloqueada por política de segurança',
+                    blocked: true,
+                    code: error.code || 'SSRF_BLOCKED'
+                };
+            }
             console.error('❌ [EXTRACAO] Erro:', error.message);
-            return { erro: 'Falha na extração: ' + error.message };
+            return {
+                erro: 'Falha na extração: ' + sanitizeNetworkErrorMessage(error, 'Erro ao extrair página'),
+                aborted: true,
+                code: (error && error.code) || 'EXTRACTION_FAILED'
+            };
         }
     }
 
@@ -4752,7 +4823,7 @@ app.post("/api/track-conversion", (req, res) => {
         }
 
         _saveConversions(apiKey, data);
-        console.log(`[CONVERSION] 📈 ${type} registrado para tenant ${maskApiKey(apiKey)}`);
+        console.log(`[CONVERSION] 📈 ${type} registrado para tenant ${formatTenantLogRef(apiKey)}`);
         res.json({ success: true, tracked: type });
     } catch(e) {
         console.error("[CONVERSION] ❌ Erro:", e.message);
@@ -5079,7 +5150,7 @@ app.delete("/admin/leads/:id", requireApiKey, (req, res) => {
         const removed = leadSystem.deleteLeadById(req.params.id);
 
         if (removed) {
-            console.log(`🗑️ Lead ${req.params.id} removido pelo admin (tenant ${apiKey.substring(0, 8)}...)`);
+            console.log(`🗑️ Lead ${req.params.id} removido pelo admin (tenant ${formatTenantLogRef(apiKey, authenticatedTenantId)})`);
             res.json({ success: true, message: "Lead removido com sucesso", lead: removed });
         } else {
             res.status(404).json({ success: false, error: "Lead não encontrado" });
@@ -5581,6 +5652,7 @@ app.get("/chat.html", async (req, res) => {
         const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
 
         let serverApiKey = null;
+        let publicTenantId = null;
         let publicShortCode = '';
         let publicChatToken = '';
         let calHash = '';
@@ -5606,6 +5678,7 @@ app.get("/chat.html", async (req, res) => {
                 return res.status(ctx.status || 404).send('Assistente não encontrado ou indisponível');
             }
             serverApiKey = ctx._internalApiKey;
+            publicTenantId = ctx.tenantId || (ctx.tenant && ctx.tenant.id) || null;
             publicShortCode = wlId;
             calHash = ctx.calendarHash || '';
             trustedSalesUrl = typeof ctx.salesUrl === 'string' ? ctx.salesUrl.trim() : null;
@@ -5622,6 +5695,7 @@ app.get("/chat.html", async (req, res) => {
                     return res.status(503).send('Serviço temporariamente indisponível para sessão pública');
                 }
                 serverApiKey = rawAuthKey;
+                publicTenantId = (val.tenant && val.tenant.id) || null;
                 publicChatToken = tokenResult.token;
                 calHash = schedulingManager ? schedulingManager.generatePublicHash(rawAuthKey) : '';
                 isPublicVisitorRoute = false;
@@ -5661,7 +5735,7 @@ app.get("/chat.html", async (req, res) => {
                         showPoweredBy: wlResult.settings.showPoweredBy !== false,
                         welcomeMessage: wlResult.settings.welcomeMessage || null
                     };
-                    console.log(`🎨 Whitelabel carregado do banco para /chat.html (wlId=${publicShortCode || 'session'} tenant=${maskApiKey(serverApiKey)})`);
+                    console.log(`🎨 Whitelabel carregado do banco para /chat.html (wlId=${publicShortCode || 'session'} tenant=${formatTenantLogRef(serverApiKey, publicTenantId)})`);
                 }
             } catch (wlError) {
                 console.warn('Não foi possível carregar whitelabel para chat.html:', wlError.message);
@@ -5671,7 +5745,18 @@ app.get("/chat.html", async (req, res) => {
         let pageData = {};
         if (url) {
             try {
-                pageData = await extractPageData(url);
+                const _chatHtmlExtractOpts = (publicTenantId || serverApiKey || publicShortCode || !isPublicVisitorRoute)
+                    ? {
+                        ...(publicTenantId ? { tenantId: publicTenantId } : {}),
+                        ...(!publicTenantId && serverApiKey ? { apiKey: serverApiKey } : {}),
+                        ...(publicShortCode ? { shortCode: publicShortCode } : {}),
+                        isPublicVisitor: isPublicVisitorRoute,
+                        authenticated: !isPublicVisitorRoute
+                    }
+                    : undefined;
+                pageData = _chatHtmlExtractOpts
+                    ? await extractPageData(url, _chatHtmlExtractOpts)
+                    : await extractPageData(url);
             } catch (extractError) {
                 console.warn('Failed to extract page data in chat.html:', extractError.message || extractError);
             }
@@ -5700,6 +5785,7 @@ app.get("/chatbot", async (req, res) => {
         const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
 
         let serverApiKey = null;
+        let publicTenantId = null;
         let publicShortCode = '';
         let publicChatToken = '';
         let calHash = '';
@@ -5725,6 +5811,7 @@ app.get("/chatbot", async (req, res) => {
                 return res.status(ctx.status || 404).send('<h1>Assistente indisponível</h1><p>Link inválido, expirado ou desativado.</p>');
             }
             serverApiKey = ctx._internalApiKey;
+            publicTenantId = ctx.tenantId || (ctx.tenant && ctx.tenant.id) || null;
             publicShortCode = wlId;
             calHash = ctx.calendarHash || '';
             trustedSalesUrl = typeof ctx.salesUrl === 'string' ? ctx.salesUrl.trim() : null;
@@ -5741,6 +5828,7 @@ app.get("/chatbot", async (req, res) => {
                     return res.status(503).send('Serviço temporariamente indisponível para sessão pública');
                 }
                 serverApiKey = rawAuthKey;
+                publicTenantId = (val.tenant && val.tenant.id) || null;
                 publicChatToken = tokenResult.token;
                 calHash = schedulingManager ? schedulingManager.generatePublicHash(rawAuthKey) : '';
                 isPublicVisitorRoute = false;
@@ -5800,7 +5888,7 @@ app.get("/chatbot", async (req, res) => {
                             showPoweredBy: wlResult.settings.showPoweredBy !== false,
                             welcomeMessage: wlResult.settings.welcomeMessage || null
                         };
-                        console.log(`🎨 Whitelabel carregado do banco para /chatbot (tenant: ${maskApiKey(serverApiKey)})`);
+                        console.log(`🎨 Whitelabel carregado do banco para /chatbot (tenant: ${formatTenantLogRef(serverApiKey, publicTenantId)})`);
                     }
                 }
             } catch (wlError) {
@@ -5811,7 +5899,18 @@ app.get("/chatbot", async (req, res) => {
         let pageData = {};
         if (url) {
             try {
-                pageData = await extractPageData(url);
+                const _chatbotExtractOpts = (publicTenantId || serverApiKey || publicShortCode || !isPublicVisitorRoute)
+                    ? {
+                        ...(publicTenantId ? { tenantId: publicTenantId } : {}),
+                        ...(!publicTenantId && serverApiKey ? { apiKey: serverApiKey } : {}),
+                        ...(publicShortCode ? { shortCode: publicShortCode } : {}),
+                        isPublicVisitor: isPublicVisitorRoute,
+                        authenticated: !isPublicVisitorRoute
+                    }
+                    : undefined;
+                pageData = _chatbotExtractOpts
+                    ? await extractPageData(url, _chatbotExtractOpts)
+                    : await extractPageData(url);
             } catch (extractError) {
                 console.warn('Failed to extract page data:', extractError.message || extractError);
             }
@@ -5873,18 +5972,290 @@ app.use((req, res, next) => {
 
 const dataCache = new Map();
 const CACHE_TTL = 30 * 60 * 1000;
+const DATA_CACHE_MAX_ENTRIES = 200;
+const DATA_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 
-function setCacheData(key, data) {
-    dataCache.set(key, { data, timestamp: Date.now() });
+function _dcSha256Hex(input) {
+    const str = String(input || '');
+    if (typeof require === 'function') {
+        try {
+            const c = require('crypto');
+            if (c && typeof c.createHash === 'function') {
+                return c.createHash('sha256').update(str).digest('hex');
+            }
+        } catch (_) {}
+    }
+    // Implementação FIPS 180-4 SHA-256 síncrona para ambientes sandbox sem crypto nativo
+    const K = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) {
+        let cp = str.charCodeAt(i);
+        if (cp < 0x80) bytes.push(cp);
+        else if (cp < 0x800) bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+        else if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
+            const cp2 = str.charCodeAt(++i);
+            cp = 0x10000 + (((cp & 0x3ff) << 10) | (cp2 & 0x3ff));
+            bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        } else {
+            bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        }
+    }
+    const bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    const hiLen = Math.floor(bitLen / 0x100000000);
+    const loLen = bitLen >>> 0;
+    bytes.push((hiLen >>> 24) & 0xff, (hiLen >>> 16) & 0xff, (hiLen >>> 8) & 0xff, hiLen & 0xff);
+    bytes.push((loLen >>> 24) & 0xff, (loLen >>> 16) & 0xff, (loLen >>> 8) & 0xff, loLen & 0xff);
+    const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+    const w = new Array(64);
+    for (let off = 0; off < bytes.length; off += 64) {
+        for (let t = 0; t < 16; t++) {
+            const p = off + t * 4;
+            w[t] = ((bytes[p] << 24) | (bytes[p + 1] << 16) | (bytes[p + 2] << 8) | bytes[p + 3]) >>> 0;
+        }
+        for (let t = 16; t < 64; t++) {
+            const s0 = rotr(7, w[t - 15]) ^ rotr(18, w[t - 15]) ^ (w[t - 15] >>> 3);
+            const s1 = rotr(17, w[t - 2]) ^ rotr(19, w[t - 2]) ^ (w[t - 2] >>> 10);
+            w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+        }
+        let [a, b, c, d, e, f, g, h] = H;
+        for (let t = 0; t < 64; t++) {
+            const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+            const ch = (e & f) ^ ((~e) & g);
+            const temp1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+            const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) >>> 0;
+            h = g; g = f; f = e; e = (d + temp1) >>> 0;
+            d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+        }
+        H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+        H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map(v => ('00000000' + v.toString(16)).slice(-8)).join('');
+}
+
+function canonicalizeDataCacheUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+    const trimmed = rawUrl.trim();
+    if (typeof URL === 'function') {
+        try {
+            const parsed = new URL(trimmed);
+            parsed.hash = '';
+            return parsed.toString();
+        } catch (_) {}
+    }
+    const hashIdx = trimmed.indexOf('#');
+    return hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+}
+
+function buildDataCacheDescriptor(rawUrl, options = {}) {
+    const canonicalUrl = canonicalizeDataCacheUrl(rawUrl);
+    if (!canonicalUrl) return null;
+    const ctx = (options && typeof options === 'object') ? options : {};
+    const env = (typeof process !== 'undefined' && process && process.env) ? process.env : {};
+
+    const tenantRaw = ctx.tenantId || ctx.tenantUuid || '';
+    const assistantRaw = ctx.assistantId || ctx.shortCode || ctx.chatbotId || '';
+    const apiKeyRaw = (!tenantRaw && ctx.apiKey) ? String(ctx.apiKey).trim() : '';
+    const isAuthenticated = ctx.authenticated === true || ctx.isPublicVisitor === false;
+    const uncacheable = Boolean(isAuthenticated && !tenantRaw && !apiKeyRaw);
+
+    const tenantScope = tenantRaw
+        ? `tenant:${String(tenantRaw).trim()}`
+        : (apiKeyRaw ? `key:${_dcSha256Hex(apiKeyRaw)}` : (isAuthenticated ? 'auth:unscoped' : 'public'));
+    const assistantScope = String(assistantRaw).trim();
+    const assistantHash = assistantScope ? _dcSha256Hex(assistantScope) : '';
+    const salesScope = `${String(ctx.salesMode || '')}|${String(ctx.salesPreset || '')}`;
+    const remoteFlags = [
+        ctx.allowRemoteReaders !== undefined ? String(Boolean(ctx.allowRemoteReaders)) : (env.ENABLE_REMOTE_READERS || env.FEATURE_REMOTE_READERS || 'd'),
+        ctx.allowGoogleCache !== undefined ? String(Boolean(ctx.allowGoogleCache)) : (env.ENABLE_GOOGLE_CACHE || 'd'),
+        ctx.allowJinaReader !== undefined ? String(Boolean(ctx.allowJinaReader)) : (env.ENABLE_JINA_READER || 'd'),
+        ctx.allowQueryToRemoteReaders === false
+            ? '0'
+            : ((ctx.allowQueryToRemoteReaders === true || env.REMOTE_READER_ALLOW_QUERY === 'true') ? '1' : '0'),
+        ctx.enableOCR !== undefined ? String(Boolean(ctx.enableOCR)) : 'd',
+        ctx.enableDynamic !== undefined ? String(Boolean(ctx.enableDynamic)) : 'd',
+        ctx.enableFloating !== undefined ? String(Boolean(ctx.enableFloating)) : 'd'
+    ].join(',');
+
+    const hasExplicitContext = Boolean(
+        tenantRaw ||
+        assistantScope ||
+        apiKeyRaw ||
+        ctx.salesMode ||
+        ctx.salesPreset ||
+        ctx.allowRemoteReaders !== undefined ||
+        ctx.allowGoogleCache !== undefined ||
+        ctx.allowJinaReader !== undefined ||
+        ctx.allowQueryToRemoteReaders !== undefined ||
+        ctx.enableOCR !== undefined ||
+        ctx.enableDynamic !== undefined ||
+        ctx.enableFloating !== undefined ||
+        ctx.authenticated !== undefined ||
+        ctx.isPublicVisitor !== undefined ||
+        env.ENABLE_REMOTE_READERS === 'false' ||
+        env.FEATURE_REMOTE_READERS === 'false' ||
+        env.ENABLE_GOOGLE_CACHE === 'false' ||
+        env.ENABLE_JINA_READER === 'false' ||
+        env.REMOTE_READER_ALLOW_QUERY === 'true'
+    );
+
+    const urlHash = _dcSha256Hex(canonicalUrl);
+    const key = hasExplicitContext
+        ? `dc_${_dcSha256Hex(JSON.stringify({ v: 'dc-v2', urlHash, tenantScope, assistantHash, salesScope, remoteFlags }))}`
+        : canonicalUrl;
+
+    return {
+        key,
+        canonicalUrl,
+        urlHash,
+        tenantScope,
+        assistantHash,
+        uncacheable,
+        hasExplicitContext
+    };
+}
+
+function cloneCachedExtractionData(value) {
+    if (!value || typeof value !== 'object') return value;
+    try {
+        return JSON.parse(JSON.stringify(value));
+    } catch (_) {
+        return { ...value };
+    }
+}
+
+function setCacheData(key, data, meta = null) {
+    if (!key || !data || typeof data !== 'object') return false;
+    if (meta && meta.uncacheable) return false;
+    if (
+        data.blocked ||
+        data.aborted ||
+        data.abortFallbacks ||
+        data.partialFailure ||
+        data.secondaryBlocked ||
+        data.secondaryAborted ||
+        data.error ||
+        data.method === 'blocked' ||
+        data.method === 'failed'
+    ) {
+        return false;
+    }
+
+    let storageKey = String(key);
+    let urlHash = meta && meta.urlHash ? String(meta.urlHash) : '';
+    const tenantScope = meta && meta.tenantScope ? String(meta.tenantScope) : 'public';
+    const assistantHash = meta && meta.assistantHash ? String(meta.assistantHash) : '';
+
+    if (!meta && /^https?:\/\//i.test(storageKey)) {
+        storageKey = canonicalizeDataCacheUrl(storageKey);
+        if (!urlHash) urlHash = _dcSha256Hex(storageKey);
+    }
+    if (!urlHash && typeof data.url === 'string' && data.url.trim()) {
+        urlHash = _dcSha256Hex(canonicalizeDataCacheUrl(data.url));
+    }
+
+    const cloned = cloneCachedExtractionData(data);
+    let entryBytes = 256;
+    try {
+        const serialized = JSON.stringify(cloned);
+        entryBytes = serialized ? serialized.length * 2 : 256;
+    } catch (_) {}
+
+    if (entryBytes > Math.floor(DATA_CACHE_MAX_BYTES / 2)) {
+        return false;
+    }
+
+    const now = Date.now();
+    let totalBytes = 0;
+    for (const [existingKey, existingEntry] of dataCache.entries()) {
+        if (!existingEntry || (now - existingEntry.timestamp) >= CACHE_TTL) {
+            dataCache.delete(existingKey);
+        } else {
+            totalBytes += existingEntry.bytes || 256;
+        }
+    }
+
+    if (dataCache.has(storageKey)) {
+        const prev = dataCache.get(storageKey);
+        totalBytes = Math.max(0, totalBytes - (prev && prev.bytes ? prev.bytes : 256));
+        dataCache.delete(storageKey);
+    }
+
+    while (dataCache.size >= DATA_CACHE_MAX_ENTRIES || (totalBytes + entryBytes) > DATA_CACHE_MAX_BYTES) {
+        const oldestKey = dataCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldest = dataCache.get(oldestKey);
+        totalBytes = Math.max(0, totalBytes - (oldest && oldest.bytes ? oldest.bytes : 256));
+        dataCache.delete(oldestKey);
+    }
+
+    dataCache.set(storageKey, {
+        data: cloned,
+        timestamp: now,
+        urlHash,
+        tenantScope,
+        assistantHash,
+        bytes: entryBytes
+    });
+    return true;
 }
 
 function getCacheData(key) {
-    const cached = dataCache.get(key);
-    if (cached && (Date.now() - cached.timestamp) < CACHE_TTL) {
-        return cached.data;
+    if (!key) return null;
+    let lookupKey = String(key);
+    if (/^https?:\/\//i.test(lookupKey)) {
+        lookupKey = canonicalizeDataCacheUrl(lookupKey);
     }
-    dataCache.delete(key);
+    const cached = dataCache.get(lookupKey);
+    if (cached && (Date.now() - cached.timestamp) < CACHE_TTL) {
+        // LRU touch on read
+        dataCache.delete(lookupKey);
+        dataCache.set(lookupKey, cached);
+        return cloneCachedExtractionData(cached.data);
+    }
+    dataCache.delete(lookupKey);
     return null;
+}
+
+function invalidateDataCache(rawUrl, scope = {}) {
+    const desc = buildDataCacheDescriptor(rawUrl, scope);
+    if (!desc) return 0;
+    const ctx = (scope && typeof scope === 'object') ? scope : {};
+    const hasTenantScope = Boolean(ctx.tenantId || ctx.tenantUuid || ctx.apiKey);
+    const legacyKey = desc.canonicalUrl;
+    let removed = 0;
+
+    for (const [entryKey, entry] of Array.from(dataCache.entries())) {
+        const entryUrlHash = (entry && entry.urlHash)
+            || (/^https?:\/\//i.test(entryKey) ? _dcSha256Hex(canonicalizeDataCacheUrl(entryKey)) : '');
+        if (entryUrlHash !== desc.urlHash && entryKey !== legacyKey) continue;
+
+        const entryTenantScope = (entry && entry.tenantScope) || 'public';
+        if (hasTenantScope) {
+            if (entryTenantScope !== desc.tenantScope) continue;
+            if (desc.assistantHash && entry && entry.assistantHash !== desc.assistantHash) continue;
+        } else {
+            if (entryTenantScope !== 'public') continue;
+        }
+
+        if (dataCache.delete(entryKey)) {
+            removed++;
+        }
+    }
+    return removed;
 }
 
 // ===== Utility functions =====
@@ -5992,22 +6363,84 @@ function extractCleanTextFromHTML(html) {
 }
 
 // ===== Page extraction =====
-async function extractPageDataWithRetry(url, maxRetries = 3) {
+async function extractPageDataWithRetry(url, maxRetries = 3, options = {}) {
+    const retryStartTime = Date.now();
     let lastError = null;
+    const optsObj = (options && typeof options === 'object') ? options : {};
+    const externalSignal = optsObj.signal || null;
+    const hasRetryOpts = Boolean(Object.keys(optsObj).length > 0);
+    const retryLogUrl = (typeof formatSafeLogUrl === 'function')
+        ? formatSafeLogUrl(url)
+        : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(url) : '[url-redacted]');
+    const buildRetryAborted = (code = 'ETIMEDOUT', msg = 'Tempo limite excedido ao acessar a página informada') => {
+        if (typeof buildAbortedExtractionResult === 'function') {
+            return buildAbortedExtractionResult(retryStartTime, msg, code);
+        }
+        return {
+            title: '', description: '', benefits: [], testimonials: [], cta: '',
+            summary: msg, cleanText: '', imagesText: [], url: '',
+            extractionTime: Date.now() - retryStartTime,
+            method: 'failed', aborted: true, errorCode: code, error: msg,
+            bonuses_detected: [], price_detected: [],
+            contatos: { telefone: [], whatsapp: [], email: [], site: [], endereco: [] }
+        };
+    };
+
+    if (externalSignal && externalSignal.aborted) {
+        return buildRetryAborted('ETIMEDOUT', 'Extração cancelada antes de iniciar');
+    }
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        let retryTimerId = null;
+        let abortLinkHandler = null;
+        const attemptController = (typeof AbortController === 'function') ? new AbortController() : null;
+        if (attemptController && externalSignal) {
+            if (externalSignal.aborted) {
+                attemptController.abort(externalSignal.reason);
+            } else if (typeof externalSignal.addEventListener === 'function') {
+                abortLinkHandler = () => {
+                    try { attemptController.abort(externalSignal.reason); } catch (_) {}
+                };
+                externalSignal.addEventListener('abort', abortLinkHandler, { once: true });
+            }
+        }
+
+        let extractPromise = null;
         try {
-            logger.info(`Tentativa ${attempt}/${maxRetries} de extrair: ${url}`);
+            logger.info(`Tentativa ${attempt}/${maxRetries} de extrair: ${retryLogUrl}`);
 
             // Timeout progressivo: 30s, 45s, 60s
             const timeout = 30000 + (attempt - 1) * 15000;
+            const attemptOpts = attemptController
+                ? { ...optsObj, signal: attemptController.signal }
+                : (hasRetryOpts ? optsObj : undefined);
 
-            const result = await Promise.race([
-                extractPageData(url),
-                new Promise((_, reject) =>
-                    setTimeout(() => reject(new Error(`Timeout após ${timeout / 1000}s`)), timeout)
-                )
-            ]);
+            extractPromise = attemptOpts ? extractPageData(url, attemptOpts) : extractPageData(url);
+            const timeoutPromise = new Promise((_, reject) => {
+                retryTimerId = setTimeout(() => {
+                    const tErr = new Error(`Timeout após ${timeout / 1000}s`);
+                    tErr.code = 'ETIMEDOUT';
+                    tErr.aborted = true;
+                    if (attemptController) {
+                        try { attemptController.abort(tErr); } catch (_) {}
+                    }
+                    reject(tErr);
+                }, timeout);
+            });
+
+            let result;
+            try {
+                result = await Promise.race([extractPromise, timeoutPromise]);
+            } finally {
+                if (retryTimerId) {
+                    clearTimeout(retryTimerId);
+                    retryTimerId = null;
+                }
+            }
+
+            if (externalSignal && externalSignal.aborted) {
+                return buildRetryAborted('ETIMEDOUT', 'Extração cancelada por timeout externo');
+            }
 
             // URL bloqueada por SSRF ou abortada por anomalia de transporte não deve sofrer novas tentativas
             if (result && (result.blocked || result.aborted)) {
@@ -6024,19 +6457,68 @@ async function extractPageDataWithRetry(url, maxRetries = 3) {
             throw new Error('Extração retornou dados vazios');
 
         } catch (error) {
+            if (extractPromise && typeof extractPromise.catch === 'function') {
+                extractPromise.catch(() => {});
+            }
             lastError = error;
             logger.warn(`❌ Tentativa ${attempt} falhou: ${error.message}`);
+
+            if (
+                (externalSignal && externalSignal.aborted) ||
+                (error && (error.aborted || error.code === 'ETIMEDOUT' || error.name === 'TimeoutError'))
+            ) {
+                const abortMsg = (typeof sanitizeNetworkErrorMessage === 'function')
+                    ? sanitizeNetworkErrorMessage(error, 'Tempo limite excedido ao acessar a página informada')
+                    : 'Tempo limite excedido ao acessar a página informada';
+                return buildRetryAborted('ETIMEDOUT', abortMsg);
+            }
 
             if (attempt < maxRetries) {
                 const waitTime = 2000 * attempt; // 2s, 4s, 6s
                 logger.info(`⏳ Aguardando ${waitTime / 1000}s antes da próxima tentativa...`);
-                await new Promise(resolve => setTimeout(resolve, waitTime));
+                let backoffTimer = null;
+                let backoffAbort = null;
+                try {
+                    await new Promise((resolve) => {
+                        if (externalSignal && externalSignal.aborted) return resolve();
+                        backoffTimer = setTimeout(resolve, waitTime);
+                        if (externalSignal && typeof externalSignal.addEventListener === 'function') {
+                            backoffAbort = () => {
+                                if (backoffTimer) {
+                                    clearTimeout(backoffTimer);
+                                    backoffTimer = null;
+                                }
+                                resolve();
+                            };
+                            externalSignal.addEventListener('abort', backoffAbort, { once: true });
+                        }
+                    });
+                } finally {
+                    if (backoffTimer) {
+                        clearTimeout(backoffTimer);
+                        backoffTimer = null;
+                    }
+                    if (externalSignal && backoffAbort && typeof externalSignal.removeEventListener === 'function') {
+                        externalSignal.removeEventListener('abort', backoffAbort);
+                    }
+                }
+                if (externalSignal && externalSignal.aborted) {
+                    return buildRetryAborted('ETIMEDOUT', 'Extração cancelada durante espera para nova tentativa');
+                }
+            }
+        } finally {
+            if (retryTimerId) {
+                clearTimeout(retryTimerId);
+                retryTimerId = null;
+            }
+            if (externalSignal && abortLinkHandler && typeof externalSignal.removeEventListener === 'function') {
+                externalSignal.removeEventListener('abort', abortLinkHandler);
             }
         }
     }
 
-    // Se todas as tentativas falharam, retornar fallback
-    logger.error(`❌ Todas as ${maxRetries} tentativas falharam para: ${url}`);
+    // Se todas as tentativas falharam, retornar fallback sem vazar query strings/credenciais nos logs
+    logger.error(`❌ Todas as ${maxRetries} tentativas falharam para: ${retryLogUrl}`);
     return {
         title: "Chatbot Inteligente",
         description: "Assistente virtual pronto para ajudar",
@@ -6044,9 +6526,9 @@ async function extractPageDataWithRetry(url, maxRetries = 3) {
         testimonials: [],
         cta: "",
         summary: "Este é um assistente inteligente que pode responder suas perguntas. A extração automática do conteúdo não foi possível, mas você ainda pode fazer perguntas!",
-        cleanText: `Informações sobre: ${url}\n\nEste é um assistente virtual inteligente pronto para responder suas dúvidas.\n\nPor favor, faça sua pergunta e farei o melhor para ajudá-lo!`,
+        cleanText: `Informações sobre: ${retryLogUrl}\n\nEste é um assistente virtual inteligente pronto para responder suas dúvidas.\n\nPor favor, faça sua pergunta e farei o melhor para ajudá-lo!`,
         imagesText: [],
-        url: url,
+        url: retryLogUrl,
         extractionTime: 0,
         method: "fallback",
         error: lastError ? lastError.message : "Extração falhou após múltiplas tentativas",
@@ -6056,7 +6538,7 @@ async function extractPageDataWithRetry(url, maxRetries = 3) {
             telefone: [],
             whatsapp: [],
             email: [],
-            site: [url],
+            site: [retryLogUrl],
             endereco: []
         }
     };
@@ -6118,7 +6600,7 @@ function buildAbortedExtractionResult(startTime, errorMessage, code = 'EXTRACTIO
     };
 }
 
-async function extractPageData(url) {
+async function extractPageData(url, options = {}) {
     const startTime = Date.now();
     try {
         if (!url) throw new Error("URL is required");
@@ -6131,14 +6613,112 @@ async function extractPageData(url) {
         }
 
         const normalizedTargetUrl = syntaxCheck.normalizedUrl;
-        const cacheKey = normalizedTargetUrl;
-        const cached = getCacheData(cacheKey);
-        if (cached) {
-            logger.info(`Cache hit for ${normalizedTargetUrl}`);
-            return cached;
+        const _ctxOpts = (options && typeof options === 'object') ? options : {};
+        const _extSignal = _ctxOpts.signal || null;
+        const _isExtAborted = () => Boolean(_extSignal && _extSignal.aborted);
+        const _safeLogUrl = (raw) => (typeof formatSafeLogUrl === 'function')
+            ? formatSafeLogUrl(raw)
+            : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(raw) : '[url-redacted]');
+        const _buildCancelAbort = (msg = 'Tempo limite excedido ao acessar a página informada', code = 'ETIMEDOUT') =>
+            buildAbortedExtractionResult(startTime, msg, code);
+        if (_isExtAborted()) {
+            return _buildCancelAbort('Extração cancelada antes de iniciar', 'ETIMEDOUT');
+        }
+        const _inlineSafeHash = (val) => {
+            const str = String(val || '');
+            if (typeof _dcSha256Hex === 'function') return _dcSha256Hex(str);
+            if (typeof require === 'function') {
+                try {
+                    const c = require('crypto');
+                    if (c && typeof c.createHash === 'function') {
+                        return c.createHash('sha256').update(str).digest('hex');
+                    }
+                } catch (_) {}
+            }
+            // Deterministic non-reversible FNV-1a dual-lane digest fallback for minimal VM sandboxes without crypto
+            let h1 = 0x811c9dc5;
+            let h2 = 0x9e3779b1;
+            for (let i = 0; i < str.length; i++) {
+                const ch = str.charCodeAt(i);
+                h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+                h2 = Math.imul(h2 ^ ((ch + i) & 0xff), 0x85ebca6b) >>> 0;
+            }
+            return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+        };
+        const _canonLogUrl = _safeLogUrl(normalizedTargetUrl);
+
+        const _cacheDesc = (typeof buildDataCacheDescriptor === 'function')
+            ? buildDataCacheDescriptor(normalizedTargetUrl, _ctxOpts)
+            : (() => {
+                const _uObj = new URL(normalizedTargetUrl);
+                _uObj.hash = '';
+                const _canonicalUrl = _uObj.toString();
+                const _env = (typeof process !== 'undefined' && process && process.env) ? process.env : {};
+                const _tenantRaw = _ctxOpts.tenantId || _ctxOpts.tenantUuid || '';
+                const _assistantRaw = _ctxOpts.assistantId || _ctxOpts.shortCode || _ctxOpts.chatbotId || '';
+                const _apiKeyRaw = (!_tenantRaw && _ctxOpts.apiKey) ? String(_ctxOpts.apiKey).trim() : '';
+                const _isAuth = _ctxOpts.authenticated === true || _ctxOpts.isPublicVisitor === false;
+                const _uncacheable = Boolean(_isAuth && !_tenantRaw && !_apiKeyRaw);
+                const _tenantScope = _tenantRaw
+                    ? `tenant:${String(_tenantRaw).trim()}`
+                    : (_apiKeyRaw ? `key:${_inlineSafeHash(_apiKeyRaw)}` : (_isAuth ? 'auth:unscoped' : 'public'));
+                const _assistantScope = String(_assistantRaw).trim();
+                const _assistantHash = _assistantScope ? _inlineSafeHash(_assistantScope) : '';
+                const _salesScope = `${String(_ctxOpts.salesMode || '')}|${String(_ctxOpts.salesPreset || '')}`;
+                const _remoteFlags = [
+                    _ctxOpts.allowRemoteReaders !== undefined ? String(Boolean(_ctxOpts.allowRemoteReaders)) : (_env.ENABLE_REMOTE_READERS || _env.FEATURE_REMOTE_READERS || 'd'),
+                    _ctxOpts.allowGoogleCache !== undefined ? String(Boolean(_ctxOpts.allowGoogleCache)) : (_env.ENABLE_GOOGLE_CACHE || 'd'),
+                    _ctxOpts.allowJinaReader !== undefined ? String(Boolean(_ctxOpts.allowJinaReader)) : (_env.ENABLE_JINA_READER || 'd'),
+                    (_ctxOpts.allowQueryToRemoteReaders === false
+                        ? '0'
+                        : ((_ctxOpts.allowQueryToRemoteReaders === true || _env.REMOTE_READER_ALLOW_QUERY === 'true') ? '1' : '0')),
+                    _ctxOpts.enableOCR !== undefined ? String(Boolean(_ctxOpts.enableOCR)) : 'd',
+                    _ctxOpts.enableDynamic !== undefined ? String(Boolean(_ctxOpts.enableDynamic)) : 'd',
+                    _ctxOpts.enableFloating !== undefined ? String(Boolean(_ctxOpts.enableFloating)) : 'd'
+                ].join(',');
+                const _hasExplicit = Boolean(
+                    _tenantRaw || _assistantScope || _apiKeyRaw ||
+                    _ctxOpts.salesMode || _ctxOpts.salesPreset ||
+                    _ctxOpts.allowRemoteReaders !== undefined ||
+                    _ctxOpts.allowGoogleCache !== undefined ||
+                    _ctxOpts.allowJinaReader !== undefined ||
+                    _ctxOpts.allowQueryToRemoteReaders !== undefined ||
+                    _ctxOpts.enableOCR !== undefined ||
+                    _ctxOpts.enableDynamic !== undefined ||
+                    _ctxOpts.enableFloating !== undefined ||
+                    _ctxOpts.authenticated !== undefined ||
+                    _ctxOpts.isPublicVisitor !== undefined ||
+                    _env.ENABLE_REMOTE_READERS === 'false' ||
+                    _env.FEATURE_REMOTE_READERS === 'false' ||
+                    _env.ENABLE_GOOGLE_CACHE === 'false' ||
+                    _env.ENABLE_JINA_READER === 'false' ||
+                    _env.REMOTE_READER_ALLOW_QUERY === 'true'
+                );
+                const _urlHash = _inlineSafeHash(_canonicalUrl);
+                return {
+                    key: _hasExplicit
+                        ? `dc_${_inlineSafeHash(JSON.stringify({ v: 'dc-v2', urlHash: _urlHash, tenantScope: _tenantScope, assistantHash: _assistantHash, salesScope: _salesScope, remoteFlags: _remoteFlags }))}`
+                        : _canonicalUrl,
+                    canonicalUrl: _canonicalUrl,
+                    urlHash: _urlHash,
+                    tenantScope: _tenantScope,
+                    assistantHash: _assistantHash,
+                    uncacheable: _uncacheable,
+                    hasExplicitContext: _hasExplicit
+                };
+            })();
+
+        const _hasExplicitContext = Boolean(_cacheDesc && _cacheDesc.hasExplicitContext);
+        const cacheKey = _cacheDesc ? _cacheDesc.key : normalizedTargetUrl;
+        if (_cacheDesc && !_cacheDesc.uncacheable) {
+            const cached = getCacheData(cacheKey);
+            if (cached) {
+                logger.info(`Cache hit for ${_canonLogUrl}`);
+                return cached;
+            }
         }
 
-        logger.info(`Starting extraction for: ${normalizedTargetUrl}`);
+        logger.info(`Starting extraction for: ${_canonLogUrl}`);
 
         const extractedData = {
             title: "",
@@ -6198,7 +6778,8 @@ async function extractPageData(url) {
         let html = "";
         try {
             logger.info("Attempting verified HTTP(S) + Cheerio extraction...");
-            const fetchResult = await safeFetchPublicUrl(normalizedTargetUrl, {
+            let _fetchAbortHandler = null;
+            const _rawFetchPromise = safeFetchPublicUrl(normalizedTargetUrl, {
                 headers: {
                     "User-Agent": "Mozilla/5.0 (compatible; LinkMagico-Bot/6.0; +https://linkmagico.app.br)",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -6206,8 +6787,44 @@ async function extractPageData(url) {
                 },
                 timeout: 30000,
                 maxRedirects: 5,
-                maxBytes: 5 * 1024 * 1024
+                maxBytes: 5 * 1024 * 1024,
+                ...(_extSignal ? { signal: _extSignal } : {})
             });
+            let fetchResult;
+            if (_extSignal) {
+                const _signalAbortPromise = new Promise((_, rej) => {
+                    if (_extSignal.aborted) {
+                        const aErr = new Error('Extração HTTP cancelada por timeout');
+                        aErr.code = 'ETIMEDOUT';
+                        aErr.aborted = true;
+                        return rej(aErr);
+                    }
+                    if (typeof _extSignal.addEventListener === 'function') {
+                        _fetchAbortHandler = () => {
+                            const aErr = new Error('Extração HTTP cancelada por timeout');
+                            aErr.code = 'ETIMEDOUT';
+                            aErr.aborted = true;
+                            rej(aErr);
+                        };
+                        _extSignal.addEventListener('abort', _fetchAbortHandler, { once: true });
+                    }
+                });
+                try {
+                    fetchResult = await Promise.race([_rawFetchPromise, _signalAbortPromise]);
+                } finally {
+                    if (_fetchAbortHandler && typeof _extSignal.removeEventListener === 'function') {
+                        _extSignal.removeEventListener('abort', _fetchAbortHandler);
+                    }
+                    if (_isExtAborted() && _rawFetchPromise && typeof _rawFetchPromise.catch === 'function') {
+                        _rawFetchPromise.catch(() => {});
+                    }
+                }
+            } else {
+                fetchResult = await _rawFetchPromise;
+            }
+            if (_isExtAborted()) {
+                return _buildCancelAbort('Extração HTTP cancelada por timeout', 'ETIMEDOUT');
+            }
 
             if (!fetchResult.ok) {
                 if (fetchResult.blocked) {
@@ -6228,7 +6845,7 @@ async function extractPageData(url) {
                         fetchResult.code || 'EXTRACTION_ABORTED'
                     );
                 }
-                logger.warn(`Verified HTTP extraction failed for ${normalizedTargetUrl}: ${fetchResult.code || 'FETCH_ERROR'} - ${fetchResult.error}`);
+                logger.warn(`Verified HTTP extraction failed for ${_canonLogUrl}: ${fetchResult.code || 'FETCH_ERROR'} - ${fetchResult.error}`);
             } else {
                 html = fetchResult.data || "";
                 const finalUrl = fetchResult.finalUrl || normalizedTargetUrl;
@@ -6241,6 +6858,13 @@ async function extractPageData(url) {
                 logger.info(`Verified HTTP extraction successful, HTML length: ${String(html).length}`);
             }
         } catch (axiosError) {
+            if (_isExtAborted() || (axiosError && axiosError.aborted && axiosError.code === 'ETIMEDOUT')) {
+                analytics.failedExtractions++;
+                return _buildCancelAbort(
+                    sanitizeNetworkErrorMessage(axiosError, 'Tempo limite excedido ao acessar a página informada'),
+                    'ETIMEDOUT'
+                );
+            }
             if (axiosError && (axiosError.blocked || axiosError.name === 'SsrfBlockedError')) {
                 analytics.failedExtractions++;
                 logger.warn(`[SSRF-A7B1] Extraction exception blocked (${axiosError.code || 'SSRF_BLOCKED'})`);
@@ -6250,7 +6874,7 @@ async function extractPageData(url) {
                     axiosError.code || 'SSRF_BLOCKED'
                 );
             }
-            logger.warn(`Verified HTTP extraction exception for ${normalizedTargetUrl}: ${sanitizeNetworkErrorMessage(axiosError)}`);
+            logger.warn(`Verified HTTP extraction exception for ${_canonLogUrl}: ${sanitizeNetworkErrorMessage(axiosError)}`);
         }
 
         if (html && html.length > 100) {
@@ -6307,7 +6931,7 @@ async function extractPageData(url) {
                         extractedData.whatsappLink = `https://wa.me/${_wpNum}`;
                     }
                     if (extractedData.whatsappLink) {
-                        console.log(`📱 [V14.2.1] WhatsApp promovido: ${extractedData.whatsappLink}`);
+                        console.log(`📱 [V14.2.1] WhatsApp promovido: ${_safeLogUrl(extractedData.whatsappLink)}`);
                     }
                 } catch (_wpErr) {
                     console.warn('[V14.2.1] Erro ao promover WhatsApp (sem impacto):', _wpErr.message);
@@ -6381,45 +7005,46 @@ async function extractPageData(url) {
 
                         // 🔗 UNIVERSAL: Extrair TODOS os links da página
                         const _allDiscoveredLinks = [];
+                        const _cheerioBaseUrl = extractedData.url || normalizedTargetUrl;
 
                         $('a[href]').each((_, el) => {
                             const _href = ($(el).attr('href') || '').trim();
                             const _text = ($(el).text() || '').toLowerCase().trim();
 
-                            // Resolver URLs relativas
+                            // Resolver URLs relativas contra a URL efetiva validada
                             let _resolvedHref = _href;
                             try {
-                                if (_href && !_href.startsWith('http') && !_href.startsWith('#') && !_href.startsWith('javascript:') && !_href.startsWith('mailto:') && !_href.startsWith('tel:')) {
-                                    _resolvedHref = new URL(_href, url).href;
+                                if (_href && !/^https?:\/\//i.test(_href) && !_href.startsWith('#') && !/^(?:javascript|mailto|tel):/i.test(_href)) {
+                                    _resolvedHref = new URL(_href, _cheerioBaseUrl).href;
                                 }
                             } catch(_) {}
 
-                            // Salvar TODOS os links descobertos
-                            if (_resolvedHref && _resolvedHref.startsWith('http')) {
-                                _allDiscoveredLinks.push({ href: _resolvedHref, text: _text.substring(0, 100) });
-                            }
+                            const _hrefSyntax = (_resolvedHref && typeof validatePublicHttpUrlSyntax === 'function')
+                                ? validatePublicHttpUrlSyntax(_resolvedHref)
+                                : { valid: Boolean(_resolvedHref && _resolvedHref.startsWith('http')), normalizedUrl: _resolvedHref };
 
-                            if (!_resolvedHref.startsWith('http')) return;
-                            const _hrefLower = _href.toLowerCase();
+                            if (!_hrefSyntax.valid) return;
+                            const _safeDiscoveredHref = _hrefSyntax.normalizedUrl;
+
+                            // Salvar TODOS os links públicos válidos descobertos
+                            _allDiscoveredLinks.push({ href: _safeDiscoveredHref, text: _text.substring(0, 100) });
+
+                            const _hrefLower = _safeDiscoveredHref.toLowerCase();
 
                             let _sc = 0;
                             _ckKeywordsHigh.forEach(k => { if (_text.includes(k) || _hrefLower.includes(k)) _sc += 50; });
                             _ckKeywordsMed.forEach(k =>  { if (_text.includes(k) || _hrefLower.includes(k)) _sc += 20; });
                             _ckPayDomains.forEach(d =>   { if (_hrefLower.includes(d)) _sc += 60; });
 
-                            // Penalizar links internos/âncora
-                            if (_hrefLower.includes('#') && !_hrefLower.startsWith('http')) _sc -= 30;
                             // V17.1 REGRA UNIVERSAL: ELIMINAR links que são a própria URL de entrada
-                            // A URL de entrada é SEMPRE página de vendas, NUNCA checkout
                             try {
-                                if (_href === url) _sc = -999;
-                                // Normalizar para comparar sem trailing slash/params
-                                const _urlBase = url.split('?')[0].replace(/\/$/, '');
-                                const _hrefBase = _href.split('?')[0].replace(/\/$/, '');
-                                if (_urlBase === _hrefBase) _sc = -999;
+                                const _urlObj = new URL(_cheerioBaseUrl);
+                                const _hrefObj = new URL(_safeDiscoveredHref);
+                                if (_hrefObj.href === _urlObj.href) _sc = -999;
+                                if (_urlObj.origin === _hrefObj.origin && _urlObj.pathname.replace(/\/$/, '') === _hrefObj.pathname.replace(/\/$/, '')) _sc = -999;
                             } catch(_) {}
 
-                            if (_sc > _ckBestScore) { _ckBestScore = _sc; _ckBestLink = _resolvedHref; }
+                            if (_sc > _ckBestScore) { _ckBestScore = _sc; _ckBestLink = _safeDiscoveredHref; }
                         });
 
                         // 🔗 UNIVERSAL: Salvar TODOS os links para o pipeline
@@ -6434,7 +7059,7 @@ async function extractPageData(url) {
                             for (const _link of _allDiscoveredLinks) {
                                 if (_waPatterns.some(p => (_link.href || '').toLowerCase().includes(p))) {
                                     extractedData.whatsappLink = _link.href;
-                                    console.log(`📱 [DISCOVERY] WhatsApp descoberto: ${_link.href.substring(0, 80)}`);
+                                    console.log(`📱 [DISCOVERY] WhatsApp descoberto: ${_safeLogUrl(_link.href).substring(0, 80)}`);
                                     break;
                                 }
                             }
@@ -6447,23 +7072,26 @@ async function extractPageData(url) {
                                 const onclick = ($(el).attr('onclick') || '').toLowerCase();
                                 const waMatch = onclick.match(/(?:wa\.me|api\.whatsapp\.com|whatsapp\.com\/send)[^"'\s]*/i);
                                 if (waMatch) {
-                                    extractedData.whatsappLink = 'https://' + waMatch[0];
-                                    console.log(`📱 [DISCOVERY] WhatsApp via onclick: ${extractedData.whatsappLink.substring(0, 80)}`);
+                                    const _waSyntax = validatePublicHttpUrlSyntax('https://' + waMatch[0]);
+                                    if (_waSyntax.valid) {
+                                        extractedData.whatsappLink = _waSyntax.normalizedUrl;
+                                        console.log(`📱 [DISCOVERY] WhatsApp via onclick: ${_safeLogUrl(extractedData.whatsappLink).substring(0, 80)}`);
+                                    }
                                 }
                             });
                         }
 
-                        if (_ckBestLink && _ckBestScore >= 50) {
-                            extractedData.checkoutLink = _ckBestLink;
+                        if (_ckBestLink && _ckBestScore >= 50 && validatePublicHttpUrlSyntax(_ckBestLink).valid) {
+                            extractedData.checkoutLink = validatePublicHttpUrlSyntax(_ckBestLink).normalizedUrl;
                             extractedData.checkoutSource = 'heuristic-v93';
-                            logger.info(`🔗 [CHECKOUT-SERVER] Link REAL detectado via heurística: ${_ckBestLink.substring(0, 80)} (score: ${_ckBestScore})`);
+                            logger.info(`🔗 [CHECKOUT-SERVER] Link REAL detectado via heurística: ${_safeLogUrl(extractedData.checkoutLink).substring(0, 80)} (score: ${_ckBestScore})`);
                         }
                     }
                 } catch (_ckServerErr) {
                     logger.warn('⚠️ [CHECKOUT-SERVER] Erro na detecção (sem impacto):', _ckServerErr.message);
                 }
 
-                logger.info(`Cheerio extraction completed for ${url}`);
+                logger.info(`Cheerio extraction completed for ${_canonLogUrl}`);
                 analytics.successfulExtractions++;
             } catch (cheerioError) {
                 logger.warn(`Cheerio parsing failed: ${cheerioError.message || cheerioError}`);
@@ -6486,16 +7114,18 @@ async function extractPageData(url) {
                     /href\s*=\s*["']((?:https?:\/\/)?[^"']*(?:pricing|planos|plans|subscribe|assinar|pagamento|checkout|buy|comprar|pay)[^"']*)["']/gi
                 ];
                 const _rscCandidates = [];
+                const _rscBaseUrl = extractedData.url || normalizedTargetUrl;
                 for (const pattern of _rscPatterns) {
                     let match;
                     while ((match = pattern.exec(html)) !== null && _rscCandidates.length < 10) {
                         let _rscUrl = match[1];
-                        if (_rscUrl.startsWith('/') && url) {
-                            try { _rscUrl = new URL(_rscUrl, url).href; } catch (_) {}
+                        if (_rscUrl.startsWith('/') && _rscBaseUrl) {
+                            try { _rscUrl = new URL(_rscUrl, _rscBaseUrl).href; } catch (_) {}
                         }
-                        if (_rscUrl && _rscUrl.startsWith('http') && !_rscCandidates.includes(_rscUrl)) {
-                            if (!/\.(js|css|png|jpg|svg|woff|ttf|json)$/i.test(_rscUrl)) {
-                                _rscCandidates.push(_rscUrl);
+                        const _rscSyntax = _rscUrl ? validatePublicHttpUrlSyntax(_rscUrl) : { valid: false };
+                        if (_rscSyntax.valid && !_rscCandidates.includes(_rscSyntax.normalizedUrl)) {
+                            if (!/\.(js|css|png|jpg|svg|woff|ttf|json)$/i.test(_rscSyntax.parsedUrl.pathname || '')) {
+                                _rscCandidates.push(_rscSyntax.normalizedUrl);
                             }
                         }
                     }
@@ -6503,8 +7133,8 @@ async function extractPageData(url) {
                 if (_rscCandidates.length > 0) {
                     extractedData.checkoutLink = _rscCandidates[0];
                     extractedData._checkoutSource = 'rsc_link_scan';
-                    console.log('[RSC-LINK-SCAN] ✅ Checkout no HTML bruto: ' + extractedData.checkoutLink.substring(0, 80));
-                    console.log('[RSC-LINK-SCAN] 📊 Candidatos: ' + JSON.stringify(_rscCandidates.slice(0, 5)));
+                    console.log('[RSC-LINK-SCAN] ✅ Checkout no HTML bruto: ' + _safeLogUrl(extractedData.checkoutLink).substring(0, 80));
+                    console.log('[RSC-LINK-SCAN] 📊 Candidatos: ' + JSON.stringify(_rscCandidates.slice(0, 5).map(_safeLogUrl)));
                 } else {
                     console.log('[RSC-LINK-SCAN] ⏩ Nenhum link de conversão no HTML bruto');
                 }
@@ -6539,27 +7169,71 @@ async function extractPageData(url) {
             if (_isMemoryCritical()) {
                 const _mem = _getMemoryUsage();
                 logger.warn(`[OOM-GUARD] ⚠️ Memória alta (${_mem.rss}MB) — pulando Puppeteer fallback`);
+            } else if (_isExtAborted()) {
+                return _buildCancelAbort('Extração Puppeteer cancelada antes de iniciar', 'ETIMEDOUT');
             } else {
             _puppeteerUsedInRequest = true;
             logger.info("Trying Puppeteer (via client) for dynamic rendering...");
             let browser = null;
             let page = null;
+            let _ppLegacyAbortHandler = null;
             try {
                 browser = await _ppClientLegacy.getBrowser();
                 if (!browser) throw new Error('Browser não disponível');
+                if (_isExtAborted()) {
+                    return _buildCancelAbort('Extração Puppeteer cancelada antes de abrir página', 'ETIMEDOUT');
+                }
                 page = await browser.newPage();
+                if (_extSignal && typeof _extSignal.addEventListener === 'function') {
+                    _ppLegacyAbortHandler = () => {
+                        if (page) {
+                            const closingPage = page;
+                            page = null;
+                            Promise.resolve(closingPage.close()).catch(() => {});
+                        }
+                    };
+                    _extSignal.addEventListener('abort', _ppLegacyAbortHandler, { once: true });
+                    if (_extSignal.aborted) {
+                        _ppLegacyAbortHandler();
+                        return _buildCancelAbort('Extração Puppeteer cancelada por timeout', 'ETIMEDOUT');
+                    }
+                }
                 await page.setUserAgent("Mozilla/5.0 (compatible; LinkMagico-Bot/6.0)");
                 await page.setRequestInterception(true);
-                page.on("request", (req) => {
-                    const rt = req.resourceType();
-                    if (["stylesheet", "font", "image", "media"].includes(rt)) req.abort();
-                    else req.continue();
-                });
+                const _ssrfHandler1 = require('./lib/puppeteer-ssrf-interceptor').createSsrfInterceptionHandler();
+                page.on("request", _ssrfHandler1);
 
+                let _legacyGotoAborted = null;
                 try {
-                    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
+                    const _ppTargetUrl = extractedData.url || normalizedTargetUrl;
+                    await page.goto(_ppTargetUrl, { waitUntil: "domcontentloaded", timeout: 25000 });
                 } catch (gotoErr) {
+                    if (_isExtAborted()) {
+                        return _buildCancelAbort('Extração Puppeteer cancelada durante navegação', 'ETIMEDOUT');
+                    }
+                    if (gotoErr && (gotoErr.blocked || gotoErr.name === 'SsrfBlockedError')) {
+                        analytics.failedExtractions++;
+                        logger.warn(`[SSRF-A7B2A] Puppeteer navigation blocked (${gotoErr.code || 'SSRF_BLOCKED'})`);
+                        return buildBlockedExtractionResult(
+                            startTime,
+                            gotoErr.publicMessage || 'URL bloqueada por política de segurança',
+                            gotoErr.code || 'SSRF_BLOCKED'
+                        );
+                    }
+                    if (gotoErr && (gotoErr.aborted || gotoErr.code === 'ETIMEDOUT' || gotoErr.code === 'ERR_TOO_MANY_REDIRECTS' || gotoErr.name === 'TimeoutError')) {
+                        _legacyGotoAborted = gotoErr;
+                        analytics.failedExtractions++;
+                        logger.warn(`[SSRF-A7B2A] Puppeteer navigation aborted/timeout (${gotoErr.code || 'ETIMEDOUT'})`);
+                        return buildAbortedExtractionResult(
+                            startTime,
+                            sanitizeNetworkErrorMessage(gotoErr, 'Tempo limite excedido ao acessar a página informada'),
+                            gotoErr.code === 'ERR_TOO_MANY_REDIRECTS' ? 'ERR_TOO_MANY_REDIRECTS' : 'ETIMEDOUT'
+                        );
+                    }
                     logger.warn("Puppeteer goto failed:", gotoErr.message || gotoErr);
+                }
+                if (_isExtAborted() || !page) {
+                    return _buildCancelAbort('Extração Puppeteer cancelada após navegação', 'ETIMEDOUT');
                 }
 
                 try {
@@ -6580,7 +7254,13 @@ async function extractPageData(url) {
                         });
                     });
                 } catch (scrollErr) {
+                    if (_isExtAborted()) {
+                        return _buildCancelAbort('Extração Puppeteer cancelada durante scroll', 'ETIMEDOUT');
+                    }
                     logger.warn("Puppeteer scroll failed:", scrollErr.message || scrollErr);
+                }
+                if (_isExtAborted() || !page) {
+                    return _buildCancelAbort('Extração Puppeteer cancelada antes de ler DOM', 'ETIMEDOUT');
                 }
 
                 const content = await page.content();
@@ -6591,6 +7271,9 @@ async function extractPageData(url) {
                         document.querySelector("h1")?.textContent || "";
                     return { metaDescription, title };
                 });
+                if (_isExtAborted()) {
+                    return _buildCancelAbort('Extração Puppeteer cancelada — resultado descartado', 'ETIMEDOUT');
+                }
 
                 const finalText = extractCleanTextFromHTML(content);
 
@@ -6649,25 +7332,48 @@ async function extractPageData(url) {
                             }
                             return r;
                         });
-                        const _csTimeout = new Promise((_, rej) => setTimeout(() => rej(new Error('CONVERSION-SCAN timeout 300ms')), 300));
-                        const _csResult = await Promise.race([_csScanPromise, _csTimeout]);
+                        let _csTimerId = null;
+                        const _csTimeout = new Promise((_, rej) => {
+                            _csTimerId = setTimeout(() => rej(new Error('CONVERSION-SCAN timeout 300ms')), 300);
+                        });
+                        if (_csScanPromise && typeof _csScanPromise.catch === 'function') {
+                            _csScanPromise.catch(() => {});
+                        }
+                        let _csResult;
+                        try {
+                            _csResult = await Promise.race([_csScanPromise, _csTimeout]);
+                        } finally {
+                            if (_csTimerId) {
+                                clearTimeout(_csTimerId);
+                                _csTimerId = null;
+                            }
+                        }
+                        if (_isExtAborted()) {
+                            return _buildCancelAbort('Extração Puppeteer cancelada durante conversion scan', 'ETIMEDOUT');
+                        }
 
                         console.log(`[CONVERSION-SCAN] 🔍 scanned=${_csResult.scanned} | checkoutCandidates=${_csResult.checkoutCandidates.length} | whatsappCandidates=${_csResult.whatsappCandidates.length}`);
 
-                        // Injetar APENAS se ausente (nunca sobrescreve)
+                        // Injetar APENAS se ausente e URL pública HTTP/HTTPS válida (nunca sobrescreve)
                         if (_csNeedCheckout && _csResult.checkoutCandidates.length > 0) {
-                            extractedData.checkoutLink = _csResult.checkoutCandidates[0];
-                            extractedData._checkoutSource = 'conversion_scan';
-                            console.log(`[CONVERSION-SCAN] ✅ Checkout descoberto: ${extractedData.checkoutLink.substring(0, 80)}`);
+                            const _validCk = _csResult.checkoutCandidates.map(c => validatePublicHttpUrlSyntax(c)).find(r => r.valid);
+                            if (_validCk) {
+                                extractedData.checkoutLink = _validCk.normalizedUrl;
+                                extractedData._checkoutSource = 'conversion_scan';
+                                console.log(`[CONVERSION-SCAN] ✅ Checkout descoberto: ${_safeLogUrl(extractedData.checkoutLink).substring(0, 80)}`);
+                            }
                         }
                         if (_csNeedWA && _csResult.whatsappCandidates.length > 0) {
-                            extractedData.whatsappLink = _csResult.whatsappCandidates[0];
-                            if (!extractedData.contatos) extractedData.contatos = {};
-                            if (!extractedData.contatos.whatsappLinks) extractedData.contatos.whatsappLinks = [];
-                            if (!extractedData.contatos.whatsappLinks.includes(_csResult.whatsappCandidates[0])) {
-                                extractedData.contatos.whatsappLinks.push(_csResult.whatsappCandidates[0]);
+                            const _validWa = _csResult.whatsappCandidates.map(w => validatePublicHttpUrlSyntax(w)).find(r => r.valid);
+                            if (_validWa) {
+                                extractedData.whatsappLink = _validWa.normalizedUrl;
+                                if (!extractedData.contatos) extractedData.contatos = {};
+                                if (!extractedData.contatos.whatsappLinks) extractedData.contatos.whatsappLinks = [];
+                                if (!extractedData.contatos.whatsappLinks.includes(_validWa.normalizedUrl)) {
+                                    extractedData.contatos.whatsappLinks.push(_validWa.normalizedUrl);
+                                }
+                                console.log(`[CONVERSION-SCAN] ✅ WhatsApp descoberto: ${_safeLogUrl(extractedData.whatsappLink).substring(0, 80)}`);
                             }
-                            console.log(`[CONVERSION-SCAN] ✅ WhatsApp descoberto: ${extractedData.whatsappLink.substring(0, 80)}`);
                         }
                         // Salvar todos os candidatos no extractedData (metadata, sem promoção)
                         extractedData._conversionScan = {
@@ -6683,12 +7389,23 @@ async function extractPageData(url) {
                 }
 
             } catch (puppeteerErr) {
+                if (_isExtAborted()) {
+                    return _buildCancelAbort('Extração Puppeteer cancelada por timeout', 'ETIMEDOUT');
+                }
                 logger.warn("Puppeteer extraction failed:", puppeteerErr.message || puppeteerErr);
                 analytics.failedExtractions++;
             } finally {
+                if (_extSignal && _ppLegacyAbortHandler && typeof _extSignal.removeEventListener === 'function') {
+                    _extSignal.removeEventListener('abort', _ppLegacyAbortHandler);
+                }
+                _ppLegacyAbortHandler = null;
                 // 🧹 Liberação agressiva — fechar página + anular referência
                 try {
-                    if (page) { await page.close(); page = null; }
+                    if (page) {
+                        const closingPage = page;
+                        page = null;
+                        await closingPage.close();
+                    }
                 } catch (e) { }
             }
             } // fecha else do OOM GUARD
@@ -6709,7 +7426,27 @@ async function extractPageData(url) {
         } else if (_skipByScore) {
             console.log(`[ENHANCED] ⏩ Skip — score estimado=${_estimatedScore} >= 70`);
         }
-        if (enhancedExtractor && !_skipEnhanced && !_skipByPuppeteerLock && !_skipByScore) {
+        if (_isExtAborted()) {
+            return _buildCancelAbort('Extração cancelada antes do estágio aprimorado', 'ETIMEDOUT');
+        }
+        const _enhancedTargetUrl = (!extractedData.blocked && !extractedData.aborted)
+            ? (extractedData.url || normalizedTargetUrl)
+            : null;
+        if (enhancedExtractor && _enhancedTargetUrl && !_skipEnhanced && !_skipByPuppeteerLock && !_skipByScore) {
+            let _enhTimeoutId = null;
+            let _enhAbortLink = null;
+            const _enhController = (typeof AbortController === 'function') ? new AbortController() : null;
+            if (_enhController && _extSignal) {
+                if (_extSignal.aborted) {
+                    _enhController.abort(_extSignal.reason);
+                } else if (typeof _extSignal.addEventListener === 'function') {
+                    _enhAbortLink = () => {
+                        try { _enhController.abort(_extSignal.reason); } catch (_) {}
+                    };
+                    _extSignal.addEventListener('abort', _enhAbortLink, { once: true });
+                }
+            }
+            let enhancedPromise = null;
             try {
                 // 🛡️ OOM GUARD
                 if (_isMemoryCritical()) {
@@ -6718,26 +7455,83 @@ async function extractPageData(url) {
                     throw new Error(`OOM-GUARD: ${_mem2.rss}MB`);
                 }
 
-                logger.info(`🚀 [ENHANCED] Starting enhanced extraction for ${url}`);
+                logger.info(`🚀 [ENHANCED] Starting enhanced extraction for ${_safeLogUrl(_enhancedTargetUrl)}`);
 
-                // Timeout de 15 segundos (reduzido de 30s — proteção universal SPA)
-                const _enhancedFn = () => enhancedExtractor.extractComplete(url, {
-                    enableOCR: true,
+                // Timeout de 15 segundos propagado cooperativamente via timeout + AbortSignal
+                const _enhOpts = {
+                    enableOCR: _ctxOpts.enableOCR !== undefined ? Boolean(_ctxOpts.enableOCR) : true,
                     maxOCRImages: 2, // 🔴 Reduzido de 3 para 2 (512MB safe)
-                    enableFloating: true,
-                    enableDynamic: true
-                });
+                    enableFloating: _ctxOpts.enableFloating !== undefined ? Boolean(_ctxOpts.enableFloating) : true,
+                    enableDynamic: _ctxOpts.enableDynamic !== undefined ? Boolean(_ctxOpts.enableDynamic) : true,
+                    timeout: 15000,
+                    ...(_enhController ? { signal: _enhController.signal } : (_extSignal ? { signal: _extSignal } : {}))
+                };
+                const _enhancedFn = () => {
+                    if ((_enhController && _enhController.signal.aborted) || _isExtAborted()) {
+                        const cancelledErr = new Error('Enhanced extraction cancelada antes de iniciar na fila');
+                        cancelledErr.code = 'ETIMEDOUT';
+                        cancelledErr.aborted = true;
+                        return Promise.reject(cancelledErr);
+                    }
+                    return enhancedExtractor.extractComplete(_enhancedTargetUrl, _enhOpts);
+                };
 
                 // Wrappear com concurrency limiter (se disponível)
-                const enhancedPromise = _concurrencyLimiter
+                enhancedPromise = _concurrencyLimiter
                     ? _concurrencyLimiter(_enhancedFn)
                     : _enhancedFn();
 
-                const timeoutPromise = new Promise((_, reject) =>
-                    setTimeout(() => reject(new Error('Enhanced extraction timeout (15s)')), 15000)
-                );
+                const timeoutPromise = new Promise((_, reject) => {
+                    _enhTimeoutId = setTimeout(() => {
+                        const tErr = new Error('Enhanced extraction timeout (15s)');
+                        tErr.code = 'ETIMEDOUT';
+                        tErr.aborted = true;
+                        if (_enhController) {
+                            try { _enhController.abort(tErr); } catch (_) {}
+                        }
+                        reject(tErr);
+                    }, 15000);
+                });
 
-                const enhancedContent = await Promise.race([enhancedPromise, timeoutPromise]);
+                let enhancedContent;
+                try {
+                    enhancedContent = await Promise.race([enhancedPromise, timeoutPromise]);
+                } finally {
+                    if (_enhTimeoutId) {
+                        clearTimeout(_enhTimeoutId);
+                        _enhTimeoutId = null;
+                    }
+                }
+                if ((_enhController && _enhController.signal.aborted) || _isExtAborted()) {
+                    return _buildCancelAbort('Tempo limite excedido ao acessar a página informada', 'ETIMEDOUT');
+                }
+
+                if (enhancedContent && enhancedContent.blocked) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Enhanced extraction blocked (${enhancedContent.blockedCode || 'SSRF_BLOCKED'})`);
+                    return buildBlockedExtractionResult(
+                        startTime,
+                        (enhancedContent.errors && enhancedContent.errors[0]) || 'URL bloqueada por política de segurança',
+                        enhancedContent.blockedCode || 'SSRF_BLOCKED'
+                    );
+                }
+
+                if (enhancedContent && (enhancedContent.aborted || enhancedContent.abortFallbacks)) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Enhanced extraction aborted (${enhancedContent.errorCode || 'EXTRACTION_ABORTED'})`);
+                    return buildAbortedExtractionResult(
+                        startTime,
+                        (enhancedContent.errors && enhancedContent.errors[0]) || 'Não foi possível extrair os dados da página',
+                        enhancedContent.errorCode || 'EXTRACTION_ABORTED'
+                    );
+                }
+
+                if (enhancedContent && typeof enhancedContent.url === 'string' && enhancedContent.url.trim()) {
+                    const _enhSyntax = validatePublicHttpUrlSyntax(enhancedContent.url);
+                    if (_enhSyntax.valid) {
+                        extractedData.url = _enhSyntax.normalizedUrl;
+                    }
+                }
 
                 // Merge enhanced content with existing data
                 if (enhancedContent.ocrText && enhancedContent.ocrText.length > 20) {
@@ -6783,7 +7577,14 @@ async function extractPageData(url) {
                 // 📱 [P3 WIDGET-WA] Merge WhatsApp links detectados no DOM renderizado
                 // Cobre classe "Widget externo" — CTAs injetados pós-render via JS
                 try {
-                    const _enhWaLinks = enhancedContent.whatsappLinks || [];
+                    const _enhWaLinks = (enhancedContent.whatsappLinks || [])
+                        .map(item => {
+                            if (!item || !item.visible || typeof item.href !== 'string') return null;
+                            const syn = validatePublicHttpUrlSyntax(item.href);
+                            if (!syn.valid) return null;
+                            return { ...item, href: syn.normalizedUrl };
+                        })
+                        .filter(Boolean);
                     if (_enhWaLinks.length > 0) {
                         // Garantir estrutura de contatos
                         if (!extractedData.contatos) extractedData.contatos = {};
@@ -6791,10 +7592,7 @@ async function extractPageData(url) {
 
                         let _waAdded = 0;
                         for (const waItem of _enhWaLinks) {
-                            // Filtrar: apenas links visíveis (elementos renderizados e clicáveis)
-                            if (!waItem.visible) continue;
-                            const href = waItem.href || '';
-                            if (!href || !href.startsWith('http')) continue;
+                            const href = waItem.href;
                             if (!extractedData.contatos.whatsappLinks.includes(href)) {
                                 extractedData.contatos.whatsappLinks.push(href);
                                 _waAdded++;
@@ -6809,7 +7607,7 @@ async function extractPageData(url) {
                                 || _enhWaLinks.find(l => l.visible);
                             if (_bestWA) {
                                 extractedData.whatsappLink = _bestWA.href;
-                                console.log(`📱 [ENHANCED-WA] WhatsApp promovido do DOM: ${_bestWA.href.substring(0, 80)} (fixed=${_bestWA.isFixed}, aboveFold=${_bestWA.aboveFold})`);
+                                console.log(`📱 [ENHANCED-WA] WhatsApp promovido do DOM: ${_safeLogUrl(_bestWA.href).substring(0, 80)} (fixed=${_bestWA.isFixed}, aboveFold=${_bestWA.aboveFold})`);
                             }
                         }
 
@@ -6822,8 +7620,52 @@ async function extractPageData(url) {
                 }
 
             } catch (enhancedError) {
+                if (enhancedPromise && typeof enhancedPromise.catch === 'function') {
+                    enhancedPromise.catch(() => {});
+                }
+                if (_enhController && !_enhController.signal.aborted && _isExtAborted()) {
+                    try { _enhController.abort(enhancedError); } catch (_) {}
+                }
+                if (enhancedError && (enhancedError.blocked || enhancedError.name === 'SsrfBlockedError')) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Enhanced extraction blocked (${enhancedError.code || 'SSRF_BLOCKED'})`);
+                    return buildBlockedExtractionResult(
+                        startTime,
+                        enhancedError.publicMessage || 'URL bloqueada por política de segurança',
+                        enhancedError.code || 'SSRF_BLOCKED'
+                    );
+                }
+                if (
+                    _isExtAborted() ||
+                    (enhancedError &&
+                    (enhancedError.aborted ||
+                        enhancedError.code === 'ETIMEDOUT' ||
+                        enhancedError.code === 'ESOCKETTIMEDOUT' ||
+                        enhancedError.code === 'ERR_REQUEST_TIMEOUT' ||
+                        enhancedError.code === 'ERR_TOO_MANY_REDIRECTS' ||
+                        enhancedError.name === 'TimeoutError'))
+                ) {
+                    analytics.failedExtractions++;
+                    const _enhAbortCode = enhancedError && enhancedError.code === 'ERR_TOO_MANY_REDIRECTS'
+                        ? 'ERR_TOO_MANY_REDIRECTS'
+                        : (enhancedError && enhancedError.code && enhancedError.code !== 'TimeoutError' ? enhancedError.code : 'ETIMEDOUT');
+                    logger.warn(`[SSRF-A7B2A] Enhanced extraction aborted (${_enhAbortCode}) — interrompendo cascata`);
+                    return buildAbortedExtractionResult(
+                        startTime,
+                        sanitizeNetworkErrorMessage(enhancedError, 'Tempo limite excedido ao acessar a página informada'),
+                        _enhAbortCode
+                    );
+                }
                 logger.warn(`⚠️ [ENHANCED] Enhanced extraction failed, continuing with basic: ${enhancedError.message}`);
-                // Não interrompe o fluxo - continua com extração básica
+                // Não interrompe o fluxo em erro não-abortivo — continua com extração básica
+            } finally {
+                if (_enhTimeoutId) {
+                    clearTimeout(_enhTimeoutId);
+                    _enhTimeoutId = null;
+                }
+                if (_extSignal && _enhAbortLink && typeof _extSignal.removeEventListener === 'function') {
+                    _extSignal.removeEventListener('abort', _enhAbortLink);
+                }
             }
         }
 
@@ -6836,22 +7678,46 @@ async function extractPageData(url) {
         try {
             const _css2NeedCheckout = !extractedData.checkoutLink;
             const _css2NeedWA = !extractedData.whatsappLink && !(extractedData.contatos?.whatsappLinks?.length > 0);
-            const _css2ShouldRun = (_css2NeedCheckout || _css2NeedWA) && !_puppeteerUsedInRequest && !_isMemoryCritical();
+            const _css2ShouldRun = (_css2NeedCheckout || _css2NeedWA) &&
+                !_puppeteerUsedInRequest &&
+                !extractedData.blocked &&
+                !extractedData.aborted &&
+                !extractedData.abortFallbacks &&
+                !_isMemoryCritical();
 
-            if (_css2ShouldRun && _ppClientLegacy) {
+            if (_css2ShouldRun && _ppClientLegacy && !_isExtAborted()) {
                 console.log(`[CONVERSION-SCAN-STANDALONE] 🔍 Abrindo scan leve — checkout=${!_css2NeedCheckout} wa=${!_css2NeedWA}`);
                 let _css2Page = null;
+                let _css2AbortHandler = null;
                 try {
                     const _css2Browser = await _ppClientLegacy.getBrowser();
+                    if (_isExtAborted()) {
+                        return _buildCancelAbort('Scan standalone cancelado antes de abrir página', 'ETIMEDOUT');
+                    }
                     if (_css2Browser) {
                         _css2Page = await _css2Browser.newPage();
+                        if (_extSignal && typeof _extSignal.addEventListener === 'function') {
+                            _css2AbortHandler = () => {
+                                if (_css2Page) {
+                                    const closingCss2 = _css2Page;
+                                    _css2Page = null;
+                                    Promise.resolve(closingCss2.close()).catch(() => {});
+                                }
+                            };
+                            _extSignal.addEventListener('abort', _css2AbortHandler, { once: true });
+                            if (_extSignal.aborted) {
+                                _css2AbortHandler();
+                                return _buildCancelAbort('Scan standalone cancelado por timeout', 'ETIMEDOUT');
+                            }
+                        }
                         await _css2Page.setRequestInterception(true);
-                        _css2Page.on('request', (req) => {
-                            const rt = req.resourceType();
-                            if (['stylesheet', 'font', 'image', 'media', 'other'].includes(rt)) req.abort();
-                            else req.continue();
-                        });
-                        await _css2Page.goto(url, { waitUntil: 'domcontentloaded', timeout: 5000 });
+                        const _ssrfHandler2 = require('./lib/puppeteer-ssrf-interceptor').createSsrfInterceptionHandler();
+                        _css2Page.on('request', _ssrfHandler2);
+                        const _css2TargetUrl = extractedData.url || normalizedTargetUrl;
+                        await _css2Page.goto(_css2TargetUrl, { waitUntil: 'domcontentloaded', timeout: 5000 });
+                        if (_isExtAborted() || !_css2Page) {
+                            return _buildCancelAbort('Scan standalone cancelado após navegação', 'ETIMEDOUT');
+                        }
 
                         // Scan idêntico ao do Puppeteer principal (300ms timeout)
                         const _css2ScanPromise = _css2Page.evaluate(() => {
@@ -6885,24 +7751,52 @@ async function extractPageData(url) {
                             }
                             return r;
                         });
-                        const _css2Timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('STANDALONE-SCAN timeout 300ms')), 300));
-                        const _css2Result = await Promise.race([_css2ScanPromise, _css2Timeout]);
+                        let _css2TimeoutId = null;
+                        const _css2Timeout = new Promise((_, rej) => {
+                            _css2TimeoutId = setTimeout(() => {
+                                const tErr = new Error('STANDALONE-SCAN timeout 300ms');
+                                tErr.code = 'ETIMEDOUT';
+                                tErr.isScanMicroTimeout = true;
+                                rej(tErr);
+                            }, 300);
+                        });
+                        if (_css2ScanPromise && typeof _css2ScanPromise.catch === 'function') {
+                            _css2ScanPromise.catch(() => {});
+                        }
+                        let _css2Result;
+                        try {
+                            _css2Result = await Promise.race([_css2ScanPromise, _css2Timeout]);
+                        } finally {
+                            if (_css2TimeoutId) {
+                                clearTimeout(_css2TimeoutId);
+                                _css2TimeoutId = null;
+                            }
+                        }
+                        if (_isExtAborted()) {
+                            return _buildCancelAbort('Scan standalone cancelado — resultado descartado', 'ETIMEDOUT');
+                        }
 
                         console.log(`[CONVERSION-SCAN-STANDALONE] 🔍 scanned=${_css2Result.scanned} | checkoutCandidates=${_css2Result.checkoutCandidates.length} | whatsappCandidates=${_css2Result.whatsappCandidates.length}`);
 
                         if (_css2NeedCheckout && _css2Result.checkoutCandidates.length > 0) {
-                            extractedData.checkoutLink = _css2Result.checkoutCandidates[0];
-                            extractedData._checkoutSource = 'conversion_scan_standalone';
-                            console.log(`[CONVERSION-SCAN-STANDALONE] ✅ Checkout: ${extractedData.checkoutLink.substring(0, 80)}`);
+                            const _validCss2Ck = _css2Result.checkoutCandidates.map(c => validatePublicHttpUrlSyntax(c)).find(r => r.valid);
+                            if (_validCss2Ck) {
+                                extractedData.checkoutLink = _validCss2Ck.normalizedUrl;
+                                extractedData._checkoutSource = 'conversion_scan_standalone';
+                                console.log(`[CONVERSION-SCAN-STANDALONE] ✅ Checkout: ${_safeLogUrl(extractedData.checkoutLink).substring(0, 80)}`);
+                            }
                         }
                         if (_css2NeedWA && _css2Result.whatsappCandidates.length > 0) {
-                            extractedData.whatsappLink = _css2Result.whatsappCandidates[0];
-                            if (!extractedData.contatos) extractedData.contatos = {};
-                            if (!extractedData.contatos.whatsappLinks) extractedData.contatos.whatsappLinks = [];
-                            if (!extractedData.contatos.whatsappLinks.includes(_css2Result.whatsappCandidates[0])) {
-                                extractedData.contatos.whatsappLinks.push(_css2Result.whatsappCandidates[0]);
+                            const _validCss2Wa = _css2Result.whatsappCandidates.map(w => validatePublicHttpUrlSyntax(w)).find(r => r.valid);
+                            if (_validCss2Wa) {
+                                extractedData.whatsappLink = _validCss2Wa.normalizedUrl;
+                                if (!extractedData.contatos) extractedData.contatos = {};
+                                if (!extractedData.contatos.whatsappLinks) extractedData.contatos.whatsappLinks = [];
+                                if (!extractedData.contatos.whatsappLinks.includes(_validCss2Wa.normalizedUrl)) {
+                                    extractedData.contatos.whatsappLinks.push(_validCss2Wa.normalizedUrl);
+                                }
+                                console.log(`[CONVERSION-SCAN-STANDALONE] ✅ WhatsApp: ${_safeLogUrl(extractedData.whatsappLink).substring(0, 80)}`);
                             }
-                            console.log(`[CONVERSION-SCAN-STANDALONE] ✅ WhatsApp: ${extractedData.whatsappLink.substring(0, 80)}`);
                         }
                         extractedData._conversionScan = {
                             scanned: _css2Result.scanned,
@@ -6913,9 +7807,40 @@ async function extractPageData(url) {
                         _markPuppeteerUsed(); // Registrar uso para cooldown
                     }
                 } catch (_css2Err) {
+                    if (_isExtAborted()) {
+                        return _buildCancelAbort('Scan standalone cancelado por timeout', 'ETIMEDOUT');
+                    }
+                    if (_css2Err && (_css2Err.blocked || _css2Err.name === 'SsrfBlockedError')) {
+                        analytics.failedExtractions++;
+                        logger.warn(`[SSRF-A7B2A] Conversion scan blocked (${_css2Err.code || 'SSRF_BLOCKED'})`);
+                        return buildBlockedExtractionResult(
+                            startTime,
+                            _css2Err.publicMessage || 'URL bloqueada por política de segurança',
+                            _css2Err.code || 'SSRF_BLOCKED'
+                        );
+                    }
+                    if (_css2Err && !_css2Err.isScanMicroTimeout && (_css2Err.aborted || _css2Err.code === 'ETIMEDOUT' || _css2Err.name === 'TimeoutError')) {
+                        analytics.failedExtractions++;
+                        logger.warn(`[SSRF-A7B2A] Conversion scan aborted (${_css2Err.code || 'ETIMEDOUT'})`);
+                        return buildAbortedExtractionResult(
+                            startTime,
+                            sanitizeNetworkErrorMessage(_css2Err, 'Tempo limite excedido ao acessar a página informada'),
+                            _css2Err.code && _css2Err.code !== 'TimeoutError' ? _css2Err.code : 'ETIMEDOUT'
+                        );
+                    }
                     console.warn('[CONVERSION-SCAN-STANDALONE] ⚠️ Falhou (sem impacto):', _css2Err.message);
                 } finally {
-                    try { if (_css2Page) { await _css2Page.close(); _css2Page = null; } } catch (_) {}
+                    if (_extSignal && _css2AbortHandler && typeof _extSignal.removeEventListener === 'function') {
+                        _extSignal.removeEventListener('abort', _css2AbortHandler);
+                    }
+                    _css2AbortHandler = null;
+                    try {
+                        if (_css2Page) {
+                            const closingCss2 = _css2Page;
+                            _css2Page = null;
+                            await closingCss2.close();
+                        }
+                    } catch (_) {}
                 }
             } else if (_css2NeedCheckout || _css2NeedWA) {
                 console.log(`[CONVERSION-SCAN-STANDALONE] ⏩ Skip — puppeteerUsed=${_puppeteerUsedInRequest} memoryCritical=${_isMemoryCritical()}`);
@@ -6930,28 +7855,128 @@ async function extractPageData(url) {
         // Protegido por FEATURE_DEEP_CONTEXT_EXPLORER + try/catch + timeout
         // NÃO sobrescreve dados existentes — apenas ADICIONA o que falta
         // ═══════════════════════════════════════════════════════════════════
+        if (_isExtAborted()) {
+            return _buildCancelAbort('Extração cancelada antes do Deep Context Explorer', 'ETIMEDOUT');
+        }
         try {
             const _deepEnabled = _deepContextExplorer && featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_DEEP_CONTEXT_EXPLORER');
-            if (_deepEnabled) {
-                console.log(`[V14.3] 🌐 Deep Context Explorer ativado para: ${url.substring(0, 80)}`);
+            const _deepTargetUrl = (!extractedData.blocked && !extractedData.aborted)
+                ? (extractedData.url || normalizedTargetUrl)
+                : null;
+            if (_deepEnabled && _deepTargetUrl) {
+                console.log(`[V14.3] 🌐 Deep Context Explorer ativado para: ${_safeLogUrl(_deepTargetUrl).substring(0, 80)}`);
 
-                const deepTimeoutPromise = new Promise((_, reject) =>
-                    setTimeout(() => reject(new Error('Deep Context timeout (45s)')), 45000)
-                );
+                let _deepTimer = null;
+                let _deepAbortLink = null;
+                const _deepController = (typeof AbortController === 'function') ? new AbortController() : null;
+                if (_deepController && _extSignal) {
+                    if (_extSignal.aborted) {
+                        _deepController.abort(_extSignal.reason);
+                    } else if (typeof _extSignal.addEventListener === 'function') {
+                        _deepAbortLink = () => {
+                            try { _deepController.abort(_extSignal.reason); } catch (_) {}
+                        };
+                        _extSignal.addEventListener('abort', _deepAbortLink, { once: true });
+                    }
+                }
+                const deepTimeoutPromise = new Promise((_, reject) => {
+                    _deepTimer = setTimeout(() => {
+                        const tErr = new Error('Deep Context timeout (45s)');
+                        tErr.code = 'ETIMEDOUT';
+                        tErr.aborted = true;
+                        if (_deepController) {
+                            try { _deepController.abort(tErr); } catch (_) {}
+                        }
+                        reject(tErr);
+                    }, 45000);
+                });
 
-                const deepExplorePromise = _deepContextExplorer.exploreDeepContext(url, extractedData, {
+                const deepExplorePromise = _deepContextExplorer.exploreDeepContext(_deepTargetUrl, extractedData, {
                     maxPages: 5,
                     maxDepth: 3,
                     timeoutPerPage: 8000,
-                    globalTimeout: 45000
+                    globalTimeout: 45000,
+                    ...(_deepController ? { signal: _deepController.signal } : (_extSignal ? { signal: _extSignal } : {}))
                 });
 
-                const deepResult = await Promise.race([deepExplorePromise, deepTimeoutPromise]);
-                _deepContextExplorer.mergeDeepContext(extractedData, deepResult);
+                let deepResult;
+                try {
+                    deepResult = await Promise.race([deepExplorePromise, deepTimeoutPromise]);
+                } catch (_raceDeepErr) {
+                    if (deepExplorePromise && typeof deepExplorePromise.catch === 'function') {
+                        deepExplorePromise.catch(() => {});
+                    }
+                    throw _raceDeepErr;
+                } finally {
+                    if (_deepTimer) {
+                        clearTimeout(_deepTimer);
+                        _deepTimer = null;
+                    }
+                    if (_extSignal && _deepAbortLink && typeof _extSignal.removeEventListener === 'function') {
+                        _extSignal.removeEventListener('abort', _deepAbortLink);
+                    }
+                }
+                if ((_deepController && _deepController.signal.aborted) || _isExtAborted()) {
+                    return _buildCancelAbort('Tempo limite excedido ao acessar a página informada', 'ETIMEDOUT');
+                }
+                const _deepIsPartial = Boolean(
+                    deepResult &&
+                    deepResult.partialFailure &&
+                    !deepResult.mainBlocked &&
+                    !deepResult.mainAborted
+                );
+                if (deepResult && (deepResult.mainBlocked || (deepResult.blocked && !_deepIsPartial))) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Deep Context Explorer blocked (${deepResult.blockedCode || 'SSRF_BLOCKED'})`);
+                    return buildBlockedExtractionResult(
+                        startTime,
+                        (deepResult.errors && deepResult.errors[0]) || 'URL bloqueada por política de segurança',
+                        deepResult.blockedCode || 'SSRF_BLOCKED'
+                    );
+                }
+                if (deepResult && (deepResult.mainAborted || ((deepResult.aborted || deepResult.abortFallbacks) && !_deepIsPartial))) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Deep Context Explorer aborted (${deepResult.errorCode || 'EXTRACTION_ABORTED'})`);
+                    return buildAbortedExtractionResult(
+                        startTime,
+                        (deepResult.errors && deepResult.errors[0]) || 'Não foi possível extrair os dados da página',
+                        deepResult.errorCode || 'EXTRACTION_ABORTED'
+                    );
+                }
+                if (_deepIsPartial) {
+                    logger.warn(`[SSRF-A7B2A] Deep Context secondary subpage interrupted (${deepResult.blockedCode || deepResult.errorCode || 'SUBPAGE_BLOCKED'}) — preserving main extraction`);
+                    extractedData.partialFailure = true;
+                    extractedData.secondaryPartialFailure = true;
+                    if (deepResult.secondaryBlocked) extractedData.secondaryBlocked = true;
+                    if (deepResult.secondaryAborted) extractedData.secondaryAborted = true;
+                    extractedData.blockedSubpages = Array.isArray(deepResult.blockedSubpages) ? deepResult.blockedSubpages : [];
+                    extractedData.securityWarnings = Array.isArray(deepResult.errors) ? [...deepResult.errors] : [];
+                    _deepContextExplorer.mergeDeepContext(extractedData, deepResult);
+                } else if (!deepResult || (!deepResult.blocked && !deepResult.aborted)) {
+                    _deepContextExplorer.mergeDeepContext(extractedData, deepResult);
+                }
 
                 console.log(`[V14.3] ✅ Deep Context completo: ${deepResult.pagesExplored} páginas, confidence=${deepResult.confidenceScore}%`);
             }
         } catch (_deepErr) {
+            if (_deepErr && (_deepErr.blocked || _deepErr.name === 'SsrfBlockedError')) {
+                analytics.failedExtractions++;
+                logger.warn(`[SSRF-A7B2A] Deep Context Explorer blocked (${_deepErr.code || 'SSRF_BLOCKED'})`);
+                return buildBlockedExtractionResult(
+                    startTime,
+                    _deepErr.publicMessage || 'URL bloqueada por política de segurança',
+                    _deepErr.code || 'SSRF_BLOCKED'
+                );
+            }
+            if (_deepErr && (_deepErr.aborted || _deepErr.code === 'ETIMEDOUT' || _deepErr.name === 'TimeoutError')) {
+                analytics.failedExtractions++;
+                logger.warn(`[SSRF-A7B2A] Deep Context Explorer aborted/timeout (${_deepErr.code || 'ETIMEDOUT'})`);
+                return buildAbortedExtractionResult(
+                    startTime,
+                    sanitizeNetworkErrorMessage(_deepErr, 'Tempo limite excedido ao acessar a página informada'),
+                    _deepErr.code && _deepErr.code !== 'TimeoutError' ? _deepErr.code : 'ETIMEDOUT'
+                );
+            }
             console.warn('[V14.3] ⚠️ Deep Context Explorer falhou (dados originais mantidos):', _deepErr.message);
         }
 
@@ -6962,25 +7987,95 @@ async function extractPageData(url) {
         // 🔒 BLOQUEADO se Puppeteer já rodou nesta request (anti-cascata)
         // NÃO sobrescreve dados existentes — apenas COMPLEMENTA
         // ═══════════════════════════════════════════════════════════════════
+        if (_isExtAborted()) {
+            return _buildCancelAbort('Extração cancelada antes do Puppeteer fallback', 'ETIMEDOUT');
+        }
         try {
-            if (_puppeteerExtractor && process.env.FEATURE_PUPPETEER === 'true' && !_puppeteerUsedInRequest && !_isMemoryCritical()) {
+            const _ppTargetUrl = (!extractedData.blocked && !extractedData.aborted && !extractedData.abortFallbacks)
+                ? (extractedData.url || normalizedTargetUrl)
+                : null;
+            if (_puppeteerExtractor && process.env.FEATURE_PUPPETEER === 'true' && !_puppeteerUsedInRequest && !_isMemoryCritical() && _ppTargetUrl) {
                 const _ppBefore = (extractedData.cleanText || '').length;
-                const _ppEnriched = await _puppeteerExtractor.enrichWithPuppeteerFallback(
-                    url,
-                    extractedData,
-                    extractCleanTextFromHTML
-                );
+                const _ppRawPromise = (_hasExplicitContext || _extSignal)
+                    ? _puppeteerExtractor.enrichWithPuppeteerFallback(
+                        _ppTargetUrl,
+                        extractedData,
+                        extractCleanTextFromHTML,
+                        _ctxOpts
+                    )
+                    : _puppeteerExtractor.enrichWithPuppeteerFallback(
+                        _ppTargetUrl,
+                        extractedData,
+                        extractCleanTextFromHTML
+                    );
+                let _ppEnriched;
+                if (_extSignal) {
+                    let _ppAbortHandler = null;
+                    const _ppAbortPromise = new Promise((_, rej) => {
+                        if (_extSignal.aborted) {
+                            const err = new Error('Puppeteer fallback cancelado por timeout');
+                            err.code = 'ETIMEDOUT';
+                            err.aborted = true;
+                            return rej(err);
+                        }
+                        if (typeof _extSignal.addEventListener === 'function') {
+                            _ppAbortHandler = () => {
+                                const err = new Error('Puppeteer fallback cancelado por timeout');
+                                err.code = 'ETIMEDOUT';
+                                err.aborted = true;
+                                rej(err);
+                            };
+                            _extSignal.addEventListener('abort', _ppAbortHandler, { once: true });
+                        }
+                    });
+                    try {
+                        _ppEnriched = await Promise.race([_ppRawPromise, _ppAbortPromise]);
+                    } finally {
+                        if (_ppAbortHandler && typeof _extSignal.removeEventListener === 'function') {
+                            _extSignal.removeEventListener('abort', _ppAbortHandler);
+                        }
+                        if (_isExtAborted() && _ppRawPromise && typeof _ppRawPromise.catch === 'function') {
+                            _ppRawPromise.catch(() => {});
+                        }
+                    }
+                    if (_isExtAborted()) {
+                        return _buildCancelAbort('Puppeteer fallback cancelado por timeout', 'ETIMEDOUT');
+                    }
+                } else {
+                    _ppEnriched = await _ppRawPromise;
+                }
+                if (_ppEnriched && _ppEnriched.blocked) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Puppeteer fallback blocked (${_ppEnriched.blockedCode || 'SSRF_BLOCKED'})`);
+                    return buildBlockedExtractionResult(
+                        startTime,
+                        _ppEnriched.error || 'URL bloqueada por política de segurança',
+                        _ppEnriched.blockedCode || 'SSRF_BLOCKED'
+                    );
+                }
+                if (_ppEnriched && (_ppEnriched.aborted || _ppEnriched.abortFallbacks)) {
+                    analytics.failedExtractions++;
+                    logger.warn(`[SSRF-A7B2A] Puppeteer fallback aborted (${_ppEnriched.errorCode || 'EXTRACTION_ABORTED'})`);
+                    return buildAbortedExtractionResult(
+                        startTime,
+                        _ppEnriched.error || 'Não foi possível extrair os dados da página',
+                        _ppEnriched.errorCode || 'EXTRACTION_ABORTED'
+                    );
+                }
                 if (_ppEnriched && _ppEnriched !== extractedData) {
                     // Transferir campos enriquecidos
+                    if (_ppEnriched.url && validatePublicHttpUrlSyntax(_ppEnriched.url).valid) {
+                        extractedData.url = validatePublicHttpUrlSyntax(_ppEnriched.url).normalizedUrl;
+                    }
                     if (_ppEnriched.cleanText && _ppEnriched.cleanText.length > _ppBefore) {
                         extractedData.cleanText = _ppEnriched.cleanText;
                         extractedData.method = _ppEnriched.method || extractedData.method;
                     }
-                    if (_ppEnriched.checkoutLink && !extractedData.checkoutLink) {
+                    if (_ppEnriched.checkoutLink && !extractedData.checkoutLink && validatePublicHttpUrlSyntax(_ppEnriched.checkoutLink).valid) {
                         extractedData.checkoutLink = _ppEnriched.checkoutLink;
                         extractedData.checkoutSource = _ppEnriched.checkoutSource || 'puppeteer-fallback';
                     }
-                    if (_ppEnriched.whatsappLink && !extractedData.whatsappLink) {
+                    if (_ppEnriched.whatsappLink && !extractedData.whatsappLink && validatePublicHttpUrlSyntax(_ppEnriched.whatsappLink).valid) {
                         extractedData.whatsappLink = _ppEnriched.whatsappLink;
                     }
                     // FAQ: transferir se enriquecido
@@ -6999,6 +8094,9 @@ async function extractPageData(url) {
                 }
             }
         } catch (_ppErr) {
+            if (_isExtAborted() || (_ppErr && (_ppErr.aborted || _ppErr.code === 'ETIMEDOUT'))) {
+                return _buildCancelAbort('Puppeteer fallback cancelado por timeout', 'ETIMEDOUT');
+            }
             console.warn('[PUPPETEER-FALLBACK] ⚠️ Falhou (dados originais mantidos):', _ppErr.message);
         }
 
@@ -7019,8 +8117,22 @@ async function extractPageData(url) {
 
         extractedData.extractionTime = Date.now() - startTime;
 
-        setCacheData(cacheKey, extractedData);
-        logger.info(`Extraction completed for ${url} in ${extractedData.extractionTime}ms using ${extractedData.method}`);
+        if (
+            !_isExtAborted() &&
+            (!_cacheDesc || !_cacheDesc.uncacheable) &&
+            !extractedData.blocked &&
+            !extractedData.aborted &&
+            !extractedData.abortFallbacks &&
+            !extractedData.partialFailure &&
+            !extractedData.secondaryBlocked &&
+            !extractedData.secondaryAborted &&
+            !extractedData.error &&
+            extractedData.method !== 'blocked' &&
+            extractedData.method !== 'failed'
+        ) {
+            setCacheData(cacheKey, extractedData, _cacheDesc);
+        }
+        logger.info(`Extraction completed for ${_canonLogUrl} in ${extractedData.extractionTime}ms using ${extractedData.method}`);
         return extractedData;
 
     } catch (error) {
@@ -7186,6 +8298,15 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
         throw new Error('IDENTITY_ERROR: tenantId e identityKey são obrigatórios');
     }
     const startTime = Date.now();
+    const _gaiLogUrl = (u, emptyVal = '[empty-url]') => (typeof formatSafeLogUrl === 'function')
+        ? formatSafeLogUrl(u, emptyVal)
+        : ((!u || typeof u !== 'string' || !u.trim()) ? emptyVal : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]'));
+    const _gaiLogText = (t) => (typeof formatSafeLogText === 'function')
+        ? formatSafeLogText(t)
+        : (typeof sanitizeLogUrlsInText === 'function' ? sanitizeLogUrlsInText(t) : String(t || ''));
+    const _gaiTenantRef = (typeof formatTenantLogRef === 'function')
+        ? formatTenantLogRef(apiKey, tenantId)
+        : (tenantId ? `uuid:${String(tenantId).trim()}` : '[redacted-key]');
     try {
         if (!userMessage || !String(userMessage).trim()) {
             return NOT_FOUND_MSG;
@@ -7207,7 +8328,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                 /\?\s*$/.test(cleanUserMessage.trim()) && /(humano|rob[oô]|ia|intelig[eê]ncia artificial|bot|chatbot)/i.test(cleanUserMessage) && !/(falar|quero|preciso|chamar|conectar|transferir)/i.test(cleanUserMessage);
 
             if (_isInformationalAboutAI) {
-                console.log(`[V13-HARD-SUPPORT] ℹ️ Pergunta informativa sobre IA — NÃO interceptar: "${cleanUserMessage.substring(0,50)}"`);
+                console.log(`[V13-HARD-SUPPORT] ℹ️ Pergunta informativa sobre IA — NÃO interceptar: "${_gaiLogText(cleanUserMessage).substring(0, 50)}"`);
                 // Deixar o pipeline responder naturalmente
             } else if (
                 _hardMsg.includes('falar com algu') ||
@@ -7239,7 +8360,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                 const _hardResponse = _hardWhatsAppUrl
                     ? `Perfeito 👍 vou te conectar com um atendente agora.\n\n📞 Fale direto no WhatsApp:\n${_hardWhatsAppUrl}\n\nEles vão te ajudar rapidinho 🙌`
                     : `Perfeito 👍 nosso time está pronto para te atender.\n\nDigite sua dúvida aqui mesmo que vou te ajudar! 🙌`;
-                console.log(`[V13-HARD-SUPPORT] 🚀 Handoff ativado | whatsapp=${_hardWhatsAppUrl || 'N/A'} | msg="${cleanUserMessage.substring(0,50)}"`);
+                console.log(`[V13-HARD-SUPPORT] 🚀 Handoff ativado | whatsapp=${_gaiLogUrl(_hardWhatsAppUrl, 'N/A')} | msg="${_gaiLogText(cleanUserMessage).substring(0, 50)}"`);
                 return _hardResponse;
             }
         } catch (_hardErr) {
@@ -7259,7 +8380,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
 
             if (_v17Enabled) {
                 const _v17Start = Date.now();
-                console.log(`🧠 [V17] Unified Brain ativado para: "${cleanUserMessage.substring(0, 50)}..."`);
+                console.log(`🧠 [V17] Unified Brain ativado para: "${_gaiLogText(cleanUserMessage).substring(0, 50)}..."`);
 
                 // 1. V17 DECIDE estratégia
                 const _v17Strategy = _v17Orchestrator.buildStrategy({
@@ -7361,7 +8482,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
 
                 const _v17Elapsed = Date.now() - _v17Start;
                 console.log(`🧠 [V17] ✅ COMPLETO em ${_v17Elapsed}ms | provider=${_v17Provider} | intent=${_v17Strategy.intent} | sellMode=${_v17Strategy.sellMode} | response=${_v17Response.length} chars`);
-                console.log(`🧠 [V17] Resposta: "${_v17Response.substring(0, 80)}..."`);
+                console.log(`🧠 [V17] Resposta: "${_gaiLogText(_v17Response).substring(0, 80)}..."`);
 
                 // 8. RETURN DIRETO — BYPASS TOTAL de V13, V15, V16, PP-GLOBAL, Sales Layer
                 return _v17Response;
@@ -7492,7 +8613,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                     const _commissionIdx = _fullText.indexOf('comiss');
                     const _revenueIdx = _fullText.indexOf('revenue');
                     const _indicaIdx = _fullText.indexOf('indique e ganhe');
-                    console.log(`\n[AUDIT-KNOWLEDGE]\nquestion="${(cleanUserMessage || userMessage || '').substring(0, 100)}"\ncleanTextLength=${(pageData.cleanText || '').length}\nv17SliceLength=800\nlegacySliceLength=6000\nwhitelabelIndex=${_whitelabelIdx}\naffiliateIndex=${_affiliateIdx}\npartnerIndex=${_partnerIdx}\npricingIndex=${_pricingIdx}\nguaranteeIndex=${_guaranteeIdx}\ncommissionIndex=${_commissionIdx}\nrevenueIndex=${_revenueIdx}\nindicaGanheIndex=${_indicaIdx}\ncontainsWhitelabelInV17Slice=${_whitelabelIdx >= 0 && _whitelabelIdx < 800}\ncontainsAffiliateInV17Slice=${_affiliateIdx >= 0 && _affiliateIdx < 800}\ncontainsPartnerInV17Slice=${_partnerIdx >= 0 && _partnerIdx < 800}\ncontainsPricingInV17Slice=${_pricingIdx >= 0 && _pricingIdx < 800}\ncontainsGuaranteeInV17Slice=${_guaranteeIdx >= 0 && _guaranteeIdx < 800}\ncontainsWhitelabelInLegacySlice=${_whitelabelIdx >= 0 && _whitelabelIdx < 6000}\ncontainsAffiliateInLegacySlice=${_affiliateIdx >= 0 && _affiliateIdx < 6000}\n[/AUDIT-KNOWLEDGE]\n`);
+                    console.log(`\n[AUDIT-KNOWLEDGE]\nquestion="${_gaiLogText(cleanUserMessage || userMessage || '').substring(0, 100).replace(/"/g, "'")}"\ncleanTextLength=${(pageData.cleanText || '').length}\nv17SliceLength=800\nlegacySliceLength=6000\nwhitelabelIndex=${_whitelabelIdx}\naffiliateIndex=${_affiliateIdx}\npartnerIndex=${_partnerIdx}\npricingIndex=${_pricingIdx}\nguaranteeIndex=${_guaranteeIdx}\ncommissionIndex=${_commissionIdx}\nrevenueIndex=${_revenueIdx}\nindicaGanheIndex=${_indicaIdx}\ncontainsWhitelabelInV17Slice=${_whitelabelIdx >= 0 && _whitelabelIdx < 800}\ncontainsAffiliateInV17Slice=${_affiliateIdx >= 0 && _affiliateIdx < 800}\ncontainsPartnerInV17Slice=${_partnerIdx >= 0 && _partnerIdx < 800}\ncontainsPricingInV17Slice=${_pricingIdx >= 0 && _pricingIdx < 800}\ncontainsGuaranteeInV17Slice=${_guaranteeIdx >= 0 && _guaranteeIdx < 800}\ncontainsWhitelabelInLegacySlice=${_whitelabelIdx >= 0 && _whitelabelIdx < 6000}\ncontainsAffiliateInLegacySlice=${_affiliateIdx >= 0 && _affiliateIdx < 6000}\n[/AUDIT-KNOWLEDGE]\n`);
                 }
             } catch (_auditErr) {
                 // Silencioso — log de auditoria nunca deve impactar fluxo
@@ -7545,7 +8666,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                     // Validação dupla aqui bloqueava checkouts confirmados manualmente
                     pageData.checkoutLink = _v113Confirmed;
                     pageData._checkoutSource = 'v113_confirmed';
-                    console.log(`[V11.3-AUDIT] ✅ Checkout CONFIRMADO do DB aplicado: tenant=${apiKey?.substring(0, 8)}... url=${_v113Confirmed.substring(0, 80)}`);
+                    console.log(`[V11.3-AUDIT] ✅ Checkout CONFIRMADO do DB aplicado: tenant=${_gaiTenantRef} url=${_gaiLogUrl(_v113Confirmed, 'N/A')}`);
                 }
             }
         } catch (_v113PreErr) {
@@ -7561,20 +8682,29 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
             pageData &&
             !pageData.blocked &&
             !pageData.aborted &&
+            !pageData.abortFallbacks &&
+            !pageData.mainBlocked &&
+            !pageData.mainAborted &&
             pageData.url &&
             typeof validatePublicHttpUrlSyntax === 'function' &&
             validatePublicHttpUrlSyntax(String(pageData.url)).valid
         );
+        const _validatedSecondaryUrl = _canRunUrlSecondaryModules
+            ? validatePublicHttpUrlSyntax(String(pageData.url)).normalizedUrl
+            : null;
+        const _secLogUrl = (u) => (typeof formatSafeLogUrl === 'function')
+            ? formatSafeLogUrl(u, 'N/A')
+            : ((!u || typeof u !== 'string' || !u.trim()) ? 'N/A' : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]'));
 
         try {
             const _v11Enabled = featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_V11_ENGINE');
             const _v11DiscoveryEnv = process.env.ENABLE_V11_DISCOVERY === 'true';
-            if (_v11Enabled && _v11DiscoveryEnv && _v11DiscoverCheckout && _canRunUrlSecondaryModules && !pageData.checkoutLink) {
-                console.log('[V11] 🔍 Iniciando Checkout Discovery para:', (pageData.url || '').substring(0, 80));
-                const _v11Detected = await _v11DiscoverCheckout(pageData.url);
-                if (_v11Detected) {
+            if (_v11Enabled && _v11DiscoveryEnv && _v11DiscoverCheckout && _canRunUrlSecondaryModules && _validatedSecondaryUrl && !pageData.checkoutLink) {
+                console.log('[V11] 🔍 Iniciando Checkout Discovery para:', _secLogUrl(_validatedSecondaryUrl));
+                const _v11Detected = await _v11DiscoverCheckout(_validatedSecondaryUrl);
+                if (_v11Detected && validatePublicHttpUrlSyntax(String(_v11Detected)).valid) {
                     pageData.checkoutLink = _v11Detected;
-                    console.log('[V11] ✅ Checkout descoberto via Puppeteer:', _v11Detected.substring(0, 100));
+                    console.log('[V11] ✅ Checkout descoberto via Puppeteer:', _secLogUrl(_v11Detected));
                 } else {
                     console.log('[V11] ℹ️ Nenhum checkout descoberto via Puppeteer');
                 }
@@ -7597,13 +8727,26 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
             const _v112Enabled = featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_V11_2_RAG');
 
             // ISOLAMENTO: V11.2 SOMENTE ativa em modo automático
-            if (_v112Enabled && _v112SalesMode === 'auto' && _canRunUrlSecondaryModules) {
-                console.log('[V11.2] 🚀 Pipeline RAG iniciando para:', (pageData.url || '').substring(0, 80));
+            if (_v112Enabled && _v112SalesMode === 'auto' && _canRunUrlSecondaryModules && _validatedSecondaryUrl) {
+                console.log('[V11.2] 🚀 Pipeline RAG iniciando para:', _secLogUrl(_validatedSecondaryUrl));
                 const _v112StartTime = Date.now();
 
                 // ─── PASSO 1: Crawl do domínio (max 5 páginas) ───
                 if (_v112CrawlDomain && _v112ExtractContent && _v112BuildKnowledge) {
-                    const _v112Pages = await _v112CrawlDomain(pageData.url, 5);
+                    const _v112Pages = await _v112CrawlDomain(_validatedSecondaryUrl, 5);
+                    const _v112CrawlMeta = _v112Pages && _v112Pages._crawlMeta ? _v112Pages._crawlMeta : null;
+                    if (_v112CrawlMeta && _v112CrawlMeta.partialFailure) {
+                        const _subBlockedCount = Array.isArray(_v112CrawlMeta.blockedSubpages)
+                            ? _v112CrawlMeta.blockedSubpages.length
+                            : 0;
+                        const _subCodes = Array.isArray(_v112CrawlMeta.blockedSubpages)
+                            ? _v112CrawlMeta.blockedSubpages
+                                .map(s => String((s && s.code) || 'SSRF_OR_ABORT'))
+                                .filter(Boolean)
+                                .slice(0, 5)
+                            : [];
+                        console.warn(`[V11.2] ⚠️ Crawl parcial em subpáginas (blocked=${Boolean(_v112CrawlMeta.secondaryBlocked)}, aborted=${Boolean(_v112CrawlMeta.secondaryAborted)}, count=${_subBlockedCount}, codes=${_subCodes.join(',') || 'PARTIAL_FAILURE'}) — mantendo extração principal válida`);
+                    }
 
                     if (_v112Pages && _v112Pages.length > 0) {
                         // ─── PASSO 2: Extrair conteúdo de cada página ───
@@ -7641,9 +8784,9 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                             for (const page of _v112Extracted) {
                                 if (page.links && page.links.length > 0) {
                                     const _v112FoundCheckout = _v112DetectCheckoutFromLinks(page.links);
-                                    if (_v112FoundCheckout) {
+                                    if (_v112FoundCheckout && validatePublicHttpUrlSyntax(String(_v112FoundCheckout)).valid) {
                                         pageData.checkoutLink = _v112FoundCheckout;
-                                        console.log('[V11.2] 🎯 Nível 2 — Checkout via links passivos:', _v112FoundCheckout.substring(0, 100));
+                                        console.log('[V11.2] 🎯 Nível 2 — Checkout via links passivos:', _secLogUrl(_v112FoundCheckout));
                                         break;
                                     }
                                 }
@@ -7676,17 +8819,17 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
 
                 // ─── PASSO 5: ACTIVE CHECKOUT DISCOVERY — Clique automático (Nível 3) ───
                 // Só ativa se AINDA não temos checkout após RAG + links passivos
-                if (!pageData.checkoutLink && _v112ClickDiscovery && _canRunUrlSecondaryModules) {
+                if (!pageData.checkoutLink && _v112ClickDiscovery && _canRunUrlSecondaryModules && _validatedSecondaryUrl) {
                     try {
                         console.log('[V11.2] 🖱️ Nível 3 — Iniciando Active Click Discovery...');
-                        const _v112ClickResult = await _v112ClickDiscovery(pageData.url, {
+                        const _v112ClickResult = await _v112ClickDiscovery(_validatedSecondaryUrl, {
                             timeout: 30000,
                             clickWait: 3000,
                             maxClicks: 3
                         });
-                        if (_v112ClickResult) {
+                        if (_v112ClickResult && validatePublicHttpUrlSyntax(String(_v112ClickResult)).valid) {
                             pageData.checkoutLink = _v112ClickResult;
-                            console.log('[V11.2] 🔥 Nível 3 — Checkout via CLICK DISCOVERY:', _v112ClickResult.substring(0, 100));
+                            console.log('[V11.2] 🔥 Nível 3 — Checkout via CLICK DISCOVERY:', _secLogUrl(_v112ClickResult));
                         } else {
                             console.log('[V11.2] ℹ️ Nível 3 — Nenhum checkout encontrado via clique');
                         }
@@ -7722,11 +8865,11 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                     const _v113PersistSalesUrl = pageData.url || pageData.salesUrl || null;
                     _v113SaveCheckoutLink(db, apiKey, pageData.checkoutLink, _v113Source, false, _v113PersistSalesUrl)
                         .then(saved => {
-                            if (saved) console.log(`[V11.3-AUDIT] 💾 Checkout auto-persistido: tenant=${apiKey?.substring(0, 8)}... url=${pageData.checkoutLink.substring(0, 60)}`);
+                            if (saved) console.log(`[V11.3-AUDIT] 💾 Checkout auto-persistido: tenant=${_gaiTenantRef} url=${_gaiLogUrl(pageData.checkoutLink, 'N/A')}`);
                         })
                         .catch(() => {}); // fire-and-forget, never blocks
                 } else {
-                    console.warn(`[V11.3-SECURITY] ⛔ Checkout NÃO persistido (domínio inválido): tenant=${apiKey?.substring(0, 8)}... url=${pageData.checkoutLink.substring(0, 60)}`);
+                    console.warn(`[V11.3-SECURITY] ⛔ Checkout NÃO persistido (domínio inválido): tenant=${_gaiTenantRef} url=${_gaiLogUrl(pageData.checkoutLink, 'N/A')}`);
                 }
             }
         } catch (_v113PersistErr) {
@@ -7745,7 +8888,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                     : null;
                 if (_resolved) {
                     pageData.checkoutLink = _resolved;
-                    console.log('[CHECKOUT-PRE-PROMPT] ✅ Link resolvido antes do prompt:', _resolved.substring(0, 80));
+                    console.log('[CHECKOUT-PRE-PROMPT] ✅ Link resolvido antes do prompt:', _gaiLogUrl(_resolved, 'N/A'));
                 }
             }
         } catch (_ckPreErr) { console.warn('[CHECKOUT-PRE-PROMPT] Erro (sem impacto):', _ckPreErr.message); }
@@ -7768,7 +8911,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
             const _v13AllModulesReady = _v13ClassifyIntent && _v13StateManager && _v13DecideAction && _v13BuildBlindadoPrompt && _v13ValidateResponse;
 
             if (_v13FlagEnabled && _v13SalesMode === 'auto' && _v13AllModulesReady) {
-                console.log(`[V13] 🔥 Pipeline Blindado ATIVADO | tenant=${apiKey?.substring(0, 8)}...`);
+                console.log(`[V13] 🔥 Pipeline Blindado ATIVADO | tenant=${_gaiTenantRef}`);
                 const _v13Start = Date.now();
                 let _v13Used = false;
 
@@ -7821,7 +8964,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                     const _v162FlagEnabled = _v162FlagFromManager || _v162FlagFromEnv;
 
                     if (_v162FlagEnabled && _v162DecisionEngine && _v162DecisionEngine.processDecision) {
-                        console.log(`[V16.2] 🔥 Decision Engine ATIVO | tenant=${apiKey?.substring(0, 8)}...`);
+                        console.log(`[V16.2] 🔥 Decision Engine ATIVO | tenant=${_gaiTenantRef}`);
 
                         _v162Override = await _v162DecisionEngine.processDecision({
                             userMessage: cleanUserMessage,
@@ -7961,7 +9104,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                         userMessage: cleanUserMessage
                     });
 
-                    console.log(`[V13.0.2] 🧩 4a/7 Base: type=${_v13Base.type} | text=${_v13Base.baseText.substring(0, 60)}... | lockCheckout=${_v13Base.meta?.lockCheckout || false}`);
+                    console.log(`[V13.0.2] 🧩 4a/7 Base: type=${_v13Base.type} | text=${_gaiLogText(_v13Base.baseText).substring(0, 60)}... | lockCheckout=${_v13Base.meta?.lockCheckout || false}`);
 
                     // ─── V13.1: PASSO 5 — IA HUMANIZA (prompt especializado) ───
                     let _v13Humanized = _v13Base.baseText;
@@ -8188,7 +9331,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                             _v13FinalCheckoutUrl = _v132Result.url;
                             _v13FinalCheckoutLabel = _v132Result.label || 'FINALIZAR COMPRA';
                             _v13CheckoutType = _v132Result.type || 'primary';
-                            console.log(`[V13.2] 🎯 Multi-Checkout: type=${_v13CheckoutType} | reason=${_v132Result.reason} | url=${_v13FinalCheckoutUrl.substring(0, 60)}`);
+                            console.log(`[V13.2] 🎯 Multi-Checkout: type=${_v13CheckoutType} | reason=${_v132Result.reason} | url=${_gaiLogUrl(_v13FinalCheckoutUrl, 'N/A')}`);
                         }
                     }
                     // V13.2.2: Guard blockCheckout (ex: SUPPORT nunca recebe checkout)
@@ -8202,7 +9345,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                         } else {
                             _v13FinalResponse += `\n\n━━━━━━━━━━━━━━━━━━━\n🚀 ${_v13FinalCheckoutLabel}\n${_v13FinalCheckoutUrl}\n━━━━━━━━━━━━━━━━━━━`;
                             _v13StateManager.markCheckoutSent(_v13ConvId);
-                            console.log(`[V13] 🧩 7/7 Checkout: ✅ INJETADO (${_v13CheckoutType}) | ${_v13FinalCheckoutUrl.substring(0, 60)}`);
+                            console.log(`[V13] 🧩 7/7 Checkout: ✅ INJETADO (${_v13CheckoutType}) | ${_gaiLogUrl(_v13FinalCheckoutUrl, 'N/A')}`);
 
                             // Auto-persistir checkout no DB
                             try {
@@ -8210,7 +9353,7 @@ async function generateAIResponse(userMessage, pageData = {}, conversationHistor
                                 if (_v13SalesUrl && _v113SaveCheckoutLink && apiKey) {
                                     _v113SaveCheckoutLink(db, apiKey, _v13FinalCheckoutUrl, `auto_v13_${_v13CheckoutType}`, false, _v13SalesUrl)
                                         .then(saved => {
-                                            if (saved) console.log(`[V13] 💾 Checkout auto-persistido (${_v13CheckoutType}): ${_v13FinalCheckoutUrl.substring(0, 60)}`);
+                                            if (saved) console.log(`[V13] 💾 Checkout auto-persistido (${_v13CheckoutType}): ${_gaiLogUrl(_v13FinalCheckoutUrl, 'N/A')}`);
                                         })
                                         .catch(() => {});
                                 }
@@ -8771,7 +9914,7 @@ NUNCA inclua tags HTML como <s> [OUT] ou qualquer marcação`;
                 try {
                     const { detectIntent: _v10DetectIntent } = require('./lib/decision-core');
                     _v10UserIntent = _v10DetectIntent(userMessage);
-                    console.log(`[V10.1] 🎯 Intent detectado: "${_v10UserIntent}" para msg: "${userMessage.substring(0, 50)}..."`);
+                    console.log(`[V10.1] 🎯 Intent detectado: "${_v10UserIntent}" para msg: "${_gaiLogText(String(userMessage || '')).substring(0, 50)}..."`);
                 } catch (_diErr) {
                     console.warn('[V10.1] ⚠️ detectIntent falhou (usando neutral):', _diErr.message);
                 }
@@ -8953,7 +10096,7 @@ ANTI-ERRO CRÍTICO:
                     usedProvider = "cache";
                     llmCacheHit = true;
                     llmOptimizer.trackUsage(cacheKey, 'cache', 0, 0);
-                    console.log(`⚡ [LLM-OPT] Cache HIT para: "${cleanUserMessage.substring(0, 40)}..."`);
+                    console.log(`⚡ [LLM-OPT] Cache HIT para: "${_gaiLogText(cleanUserMessage).substring(0, 40)}..."`);
                 }
             } else if (_hasCheckoutForCache) {
                 console.log(`🔗 [LLM-OPT] Cache BYPASS — checkoutLink presente, forçando resposta fresca`);
@@ -9021,7 +10164,7 @@ ANTI-ERRO CRÍTICO:
 
         // 🎯 [BUG-FIX-LINK] Diagnóstico de truncamento
         if (response && (response.includes('http') || response.includes('arsenalsecre'))) {
-            console.log('🔗 [URL-DEBUG] Resposta Original da IA:', response);
+            console.log('🔗 [URL-DEBUG] Resposta Original da IA:', _gaiLogText(response));
         }
 
         // 🎯 CORREÇÃO FINAL: Limpar resposta (Regex de colchetes ajustada para evitar truncamento de links)
@@ -9037,7 +10180,7 @@ ANTI-ERRO CRÍTICO:
             .trim();
 
         if (finalResponse !== response && (response.includes('http') || response.includes('arsenalsecre'))) {
-            console.log('🔗 [URL-DEBUG] Resposta Após Limpeza:', finalResponse);
+            console.log('🔗 [URL-DEBUG] Resposta Após Limpeza:', _gaiLogText(finalResponse));
         }
         const responseTime = Date.now() - startTime;
 
@@ -9047,7 +10190,7 @@ ANTI-ERRO CRÍTICO:
                 const cacheKey = chatbotId || apiKey;
                 llmOptimizer.cacheResponse(cacheKey, cleanUserMessage, finalResponse, { provider: usedProvider });
                 llmOptimizer.trackUsage(cacheKey, usedProvider, 0, 0);
-                console.log(`💾 [LLM-OPT] Resposta cacheada (${usedProvider}): "${cleanUserMessage.substring(0, 40)}..."`);
+                console.log(`💾 [LLM-OPT] Resposta cacheada (${usedProvider}): "${_gaiLogText(cleanUserMessage).substring(0, 40)}..."`);
             }
         } catch (cacheErr) {
             console.warn('⚠️ [LLM-OPT] Erro ao salvar cache (ignorado):', cacheErr.message);
@@ -9056,8 +10199,8 @@ ANTI-ERRO CRÍTICO:
         console.log(`🧠 [SUPERINTELIGÊNCIA] Resposta Gerada:`);
         console.log(`   Emoção: ${estadoEmocional.emocaoPrimaria} | Intenções: ${estadoEmocional.intencoesMultiplas.length}`);
         console.log(`   Jornada: ${journeyStage} | Sarcasmo: ${estadoEmocional.sarcasmo}`);
-        console.log(`   Usuário: "${cleanUserMessage.substring(0, 50)}..."`);
-        console.log(`   Resposta: "${finalResponse.substring(0, 50)}..."`);
+        console.log(`   Usuário: "${_gaiLogText(cleanUserMessage).substring(0, 50)}..."`);
+        console.log(`   Resposta: "${_gaiLogText(finalResponse).substring(0, 50)}..."`);
         console.log(`   Provedor: ${usedProvider}, Tempo: ${responseTime}ms`);
 
         logger.info(`AI response generated in ${responseTime}ms using ${usedProvider}`);
@@ -9397,7 +10540,7 @@ app.post("/api/capture-lead", async (req, res) => {
                 captureLeadTenantUuid = captureValidation.tenant.id;
             } else if (!captureValidation.isInfraError) {
                 // API Key inválida ou revogada — rejeitar captura
-                console.warn(`🚫 [CAPTURE-LEAD] API Key inválida: ${maskApiKey(apiKey)} reason=${captureValidation.reasonCode || 'UNKNOWN'}`);
+                console.warn(`🚫 [CAPTURE-LEAD] API Key inválida: ${formatTenantLogRef(apiKey)} reason=${captureValidation.reasonCode || 'UNKNOWN'}`);
                 return res.status(401).json({ success: false, error: "API Key inválida ou revogada" });
             } else {
                 // Erro de infraestrutura (DB indisponível) — rejeitar para não criar lead órfão
@@ -9452,7 +10595,7 @@ app.post("/api/capture-lead", async (req, res) => {
 
         analytics.leadsCaptured++;
 
-        console.log(`🎯 NOVO LEAD CAPTURADO: ${newLead.nome} (${newLead.email})`);
+        console.log(`🎯 NOVO LEAD CAPTURADO: id=${newLead?.id || 'n/a'} tenant=${formatTenantLogRef(apiKey, captureLeadTenantUuid)}`);
 
         // 🏢 [CRM V7.0] Sync hook — fire-and-forget, zero impacto no fluxo existente
         // [FASE 1] Usar UUID canônico validado em vez de apiKey como fallback
@@ -9571,6 +10714,12 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
         || req.cliente?.apiKey
         || req.session?.validatedApiKey
         || req.body.apiKey;
+    const _cuLogUrl = (u, emptyVal = null) => (typeof formatSafeLogUrl === 'function')
+        ? formatSafeLogUrl(u, emptyVal)
+        : ((!u || typeof u !== 'string' || !u.trim()) ? emptyVal : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]'));
+    const _cuTenantRef = (typeof formatTenantLogRef === 'function')
+        ? formatTenantLogRef(apiKey, effectiveTenantId)
+        : (effectiveTenantId ? `uuid:${String(effectiveTenantId).trim()}` : '[redacted-key]');
     const leadSystem = getLeadSystem(apiKey, effectiveTenantId);
     analytics.chatRequests++;
     try {
@@ -9644,7 +10793,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
         // 🔒 FASE 2 BLINDADA: Detecção de Intenção (V11.3.2 — FIX: cálculo prévio apenas da intenção)
         // NOTA: hasCheckout e forceCheckout são calculados DEPOIS de processedPageData existir (logo antes da blindagem)
         const buyIntent = detectBuyIntent(message);
-        console.log(`[V11.3-SALES] intent=${buyIntent} | apiKey=${apiKey?.substring(0,8)}... (checkout será verificado após extração)`);
+        console.log(`[V11.3-SALES] intent=${buyIntent} | tenant=${_cuTenantRef} (checkout será verificado após extração)`);
 
         if (conversationId) {
             analytics.activeChats.add(conversationId);
@@ -9658,7 +10807,18 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
         if (!_cuHasReal && url) {
             try {
                 const _cuAttemptedUrl = url;
-                const _cuExtracted = await extractPageData(_cuAttemptedUrl);
+                const _cuVerifiedAssistantId = req._publicAssistantContext?.shortCode
+                    || (typeof _shortCode === 'string' && _shortCode.trim() ? _shortCode.trim() : undefined);
+                const _cuExtractOpts = {
+                    ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+                    ...(!effectiveTenantId && apiKey ? { apiKey } : {}),
+                    ...(_cuVerifiedAssistantId ? (req._publicAssistantContext?.shortCode ? { shortCode: _cuVerifiedAssistantId } : { assistantId: _cuVerifiedAssistantId }) : {}),
+                    salesMode: _reqSalesMode,
+                    ...(_reqSalesPreset ? { salesPreset: _reqSalesPreset } : {}),
+                    isPublicVisitor,
+                    authenticated: !isPublicVisitor
+                };
+                const _cuExtracted = await extractPageData(_cuAttemptedUrl, _cuExtractOpts);
                 const _cuMergeOutcome = mergeChatExtractionResult({
                     existingPageData: processedPageData,
                     rawInputPageData: pageData,
@@ -9711,7 +10871,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                 const _widgetCheckout = req.body?.pageData?.checkoutLink || req.body?.context?.checkoutLink || null;
                 if (_widgetCheckout && processedPageData) {
                     processedPageData.checkoutLink = _widgetCheckout;
-                    console.log('[AUTO-CHECKOUT] ✅ Link recebido do widget:', _widgetCheckout.substring(0, 80));
+                    console.log('[AUTO-CHECKOUT] ✅ Link recebido do widget:', _cuLogUrl(_widgetCheckout, 'N/A'));
                 }
             }
         } catch(_ckErr) { console.warn('[AUTO-CHECKOUT] Erro (silencioso):', _ckErr.message); }
@@ -9725,9 +10885,9 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                 if (_dbCheckout) {
                     processedPageData.checkoutLink = _dbCheckout;
                     processedPageData.checkoutSource = 'db_confirmed';
-                    console.log(`[CHECKOUT-DB-INJECT@chat-universal] ✅ Injetado: ${_dbCheckout.substring(0, 80)}`);
+                    console.log(`[CHECKOUT-DB-INJECT@chat-universal] ✅ Injetado: ${_cuLogUrl(_dbCheckout, 'N/A')}`);
                 } else {
-                    console.log(`[CHECKOUT-DB-INJECT@chat-universal] ⚠️ Nenhum no DB para tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[CHECKOUT-DB-INJECT@chat-universal] ⚠️ Nenhum no DB para tenant=${_cuTenantRef}`);
                 }
             }
         } catch (_dbInjectErr) {
@@ -9736,9 +10896,9 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
 
         // 📊 [CHECKOUT-FINAL] Estado definitivo ANTES de qualquer decisão
         console.log('[CHECKOUT-FINAL@chat-universal]', JSON.stringify({
-            checkoutLink: processedPageData?.checkoutLink || null,
+            checkoutLink: _cuLogUrl(processedPageData?.checkoutLink),
             checkoutSource: processedPageData?.checkoutSource || null,
-            whatsappLink: processedPageData?.whatsappLink || null,
+            whatsappLink: _cuLogUrl(processedPageData?.whatsappLink),
             waLinksCount: processedPageData?.contatos?.whatsappLinks?.length || 0,
             textLen: (processedPageData?.cleanText || '').length
         }));
@@ -9752,7 +10912,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                     processedPageData.checkoutLink = _waCTAResult.checkoutLink;
                     processedPageData.checkoutSource = _waCTAResult.checkoutSource;
                     processedPageData._waCTAPromotion = _waCTAResult;
-                    console.log(`[WA-CTA@chat-universal] ✅ Promovido | confidence=${_waCTAResult.confidence} | url=${_waCTAResult.checkoutLink.substring(0, 60)}`);
+                    console.log(`[WA-CTA@chat-universal] ✅ Promovido | confidence=${_waCTAResult.confidence} | url=${_cuLogUrl(_waCTAResult.checkoutLink, 'N/A')}`);
                 }
             }
         } catch (_waCTAErr) {
@@ -9772,7 +10932,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                     });
                     if (_v187ExtractionResult && _v187ExtractionResult.pageData) {
                         processedPageData = _v187ExtractionResult.pageData;
-                        console.log(`[V18.7-EXTRACTION-AUTHORITY] ✅ pageData consolidado: status=${_v187ExtractionResult.extractionMeta?.status} conf=${_v187ExtractionResult.confidence} checkout=${!!processedPageData.checkoutLink} whatsapp=${!!processedPageData.whatsappLink} | tenant=${apiKey?.substring(0, 8)}...`);
+                        console.log(`[V18.7-EXTRACTION-AUTHORITY] ✅ pageData consolidado: status=${_v187ExtractionResult.extractionMeta?.status} conf=${_v187ExtractionResult.confidence} checkout=${!!processedPageData.checkoutLink} whatsapp=${!!processedPageData.whatsappLink} | tenant=${_cuTenantRef}`);
                     }
                 } catch (_v187Err) {
                     console.warn('[V18.7-EXTRACTION-AUTHORITY] ⚠️ Erro (mantendo pageData original):', _v187Err.message);
@@ -10001,7 +11161,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                             featureFlags
                         });
                         if (_v191BuyerStage && _v191BuyerStage.stage && _v191BuyerStage.stage !== 'neutral') {
-                            console.log(`[V19.1-BUYER-STAGE-AUTHORITY] ✅ Buyer Stage: ${_v191BuyerStage.stage} (journey=${_v191BuyerStage.journeyStage}) source=${_v191BuyerStage.source} conf=${_v191BuyerStage.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V19.1-BUYER-STAGE-AUTHORITY] ✅ Buyer Stage: ${_v191BuyerStage.stage} (journey=${_v191BuyerStage.journeyStage}) source=${_v191BuyerStage.source} conf=${_v191BuyerStage.confidence} | tenant=${_cuTenantRef}`);
                         }
                     } catch (_v191Err) {
                         console.warn('[V19.1-BUYER-STAGE-AUTHORITY] ⚠️ Erro (sem impacto):', _v191Err.message);
@@ -10020,7 +11180,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                             featureFlagEnabled: !!(featureFlags && featureFlags.FEATURE_STRATEGY_AUTHORITY)
                         });
                         if (_v913Strategy && _v913Strategy.reason === 'ok') {
-                            console.log(`[V9.13-STRATEGY-AUTHORITY] ✅ Strategy: personality=${_v913Strategy.personality} tone=${_v913Strategy.tone} style=${_v913Strategy.communicationStyle} approach=${_v913Strategy.approach} sellMode=${_v913Strategy.sellMode} journey=${_v913Strategy.journey} | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V9.13-STRATEGY-AUTHORITY] ✅ Strategy: personality=${_v913Strategy.personality} tone=${_v913Strategy.tone} style=${_v913Strategy.communicationStyle} approach=${_v913Strategy.approach} sellMode=${_v913Strategy.sellMode} journey=${_v913Strategy.journey} | tenant=${_cuTenantRef}`);
                         }
                     } catch (_v913Err) {
                         console.warn('[V9.13-STRATEGY-AUTHORITY] ⚠️ Erro (sem impacto):', _v913Err.message);
@@ -10113,15 +11273,15 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                 _v133AuthorityDecision = _v133Result.decision;
 
                 if (_v133AuthorityUrl && _v133Result.valid) {
-                    console.log(`[V13.3-AUTHORITY] ✅ Checkout definido pela autoridade: url=${_v133AuthorityUrl.substring(0, 60)} | source=${_v133Result.source} | type=${_v133Result.type} | reason=${_v133Result.reason} | tenant=${apiKey.substring(0, 8)}...`);
+                    console.log(`[V13.3-AUTHORITY] ✅ Checkout definido pela autoridade: url=${_cuLogUrl(_v133AuthorityUrl, 'N/A')} | source=${_v133Result.source} | type=${_v133Result.type} | reason=${_v133Result.reason} | tenant=${_cuTenantRef}`);
                 } else if (_v133AuthorityDecision === 'no_checkout') {
-                    console.log(`[V13.3-AUTHORITY] ℹ️ Sem checkout disponível (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                    console.log(`[V13.3-AUTHORITY] ℹ️ Sem checkout disponível (${_v133Result.reason}) | tenant=${_cuTenantRef}`);
                 } else if (_v133AuthorityDecision === 'bypass') {
-                    console.log(`[V13.3-AUTHORITY] ⏭️ Bypass (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                    console.log(`[V13.3-AUTHORITY] ⏭️ Bypass (${_v133Result.reason}) | tenant=${_cuTenantRef}`);
                 } else if (_v133AuthorityDecision === 'invalid') {
-                    console.warn(`[V13.3-AUTHORITY] ⛔ Checkout inválido (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                    console.warn(`[V13.3-AUTHORITY] ⛔ Checkout inválido (${_v133Result.reason}) | tenant=${_cuTenantRef}`);
                 } else if (_v133AuthorityDecision === 'error') {
-                    console.warn(`[V13.3-AUTHORITY] ⚠️ Erro na autoridade (${_v133Result.reason}) | tenant=${apiKey.substring(0, 8)}...`);
+                    console.warn(`[V13.3-AUTHORITY] ⚠️ Erro na autoridade (${_v133Result.reason}) | tenant=${_cuTenantRef}`);
                 }
             }
         } catch (_v133Err) {
@@ -10136,24 +11296,24 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
             const _blindHasCheckout = !!checkout;
             const _blindForceCheckout = _blindHasCheckout && buyIntent;
 
-            console.log(`[V11.3-SALES] hasCheckout=${_blindHasCheckout} | forced=${_blindForceCheckout} | checkout=${checkout ? checkout.substring(0, 60) + '...' : 'N/A'} | apiKey=${apiKey?.substring(0,8)}...`);
+            console.log(`[V11.3-SALES] hasCheckout=${_blindHasCheckout} | forced=${_blindForceCheckout} | checkout=${_cuLogUrl(checkout, 'N/A')} | tenant=${_cuTenantRef}`);
 
             // Aviso de funil (intenção sem checkout disponível)
             if (buyIntent && !_blindHasCheckout) {
-                console.warn(`[V11.3-CRITICAL] ⚠️ Intent detected but NO checkout available (funnel drop risk) | apiKey=${apiKey?.substring(0,8)}...`);
+                console.warn(`[V11.3-CRITICAL] ⚠️ Intent detected but NO checkout available (funnel drop risk) | tenant=${_cuTenantRef}`);
             }
 
             // 1. Override Absoluto (Force)
             if (_blindForceCheckout && checkout) {
                 if (!hasValidCheckout(finalResponse, checkout)) {
-                    console.log(`[V11.3-SALES] 🔥 OVERRIDE ATIVO: Forçando link no final | apiKey=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V11.3-SALES] 🔥 OVERRIDE ATIVO: Forçando link no final | tenant=${_cuTenantRef}`);
                     finalResponse += `\n\n━━━━━━━━━━━━━━━━━━━\n🚀 FINALIZAR COMPRA\n${checkout}\n━━━━━━━━━━━━━━━━━━━`;
                 }
             }
 
             // 2. Proteção Anti-Sumiço (Rede de segurança se deveria ter link e não tem URL nenhuma)
             if (_blindHasCheckout && !hasAnyUrl(finalResponse) && buyIntent) {
-                console.warn(`[V11.3-SALES-GUARD] 🛡️ Anti-Sumiço ativado: IA omitiu URL | apiKey=${apiKey?.substring(0,8)}...`);
+                console.warn(`[V11.3-SALES-GUARD] 🛡️ Anti-Sumiço ativado: IA omitiu URL | tenant=${_cuTenantRef}`);
                 finalResponse += `\n\n👉 Acesse aqui para continuar:\n${checkout}`;
             }
         } catch (blindErr) {
@@ -10170,7 +11330,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
             if (_v12SafeEnabled && _v12ValidateCheckout && processedPageData?.checkoutLink) {
                 const _v12Validation = _v12ValidateCheckout(apiKey, processedPageData.checkoutLink);
                 if (!_v12Validation.valid) {
-                    console.warn(`[V12-SAFE@chat-universal] ⛔ Checkout BLOQUEADO: reason=${_v12Validation.reason} | tenant=${apiKey?.substring(0,8)}... | url=${processedPageData.checkoutLink.substring(0,60)}`);
+                    console.warn(`[V12-SAFE@chat-universal] ⛔ Checkout BLOQUEADO: reason=${_v12Validation.reason} | tenant=${_cuTenantRef} | url=${_cuLogUrl(processedPageData.checkoutLink, 'N/A')}`);
                     // Remover checkout inválido da resposta
                     if (finalResponse.includes(processedPageData.checkoutLink)) {
                         finalResponse = finalResponse
@@ -10180,7 +11340,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                             .trim();
                     }
                 } else {
-                    console.log(`[V12-SAFE@chat-universal] ✅ Checkout válido: tenant=${apiKey?.substring(0,8)}... domain=${_v12Validation.domain || 'ok'}`);
+                    console.log(`[V12-SAFE@chat-universal] ✅ Checkout válido: tenant=${_cuTenantRef} domain=${_v12Validation.domain || 'ok'}`);
                 }
             }
         } catch (_v12SafeErr) {
@@ -10208,7 +11368,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
 
                 if (_v12Result && _v12Result.forced) {
                     finalResponse = _v12Result.text;
-                    console.log(`[V12-FORCE@chat-universal] 🔥 Aplicado: reason=${_v12Result.reason} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V12-FORCE@chat-universal] 🔥 Aplicado: reason=${_v12Result.reason} | tenant=${_cuTenantRef}`);
 
                     // ═══ V12.1 FIX: Auto-persistir checkout no DB quando Force Checkout aplica ═══
                     // Elimina necessidade de ativação manual — salva automaticamente
@@ -10220,7 +11380,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                             if (_forceDomainOk) {
                                 _v113SaveCheckoutLink(db, apiKey, _forceCheckoutLink, 'auto_force_checkout', false, _forceSalesUrl)
                                     .then(saved => {
-                                        if (saved) console.log(`[V12-FORCE] 💾 Checkout auto-persistido no DB: tenant=${apiKey?.substring(0,8)}... url=${_forceCheckoutLink.substring(0, 60)}`);
+                                        if (saved) console.log(`[V12-FORCE] 💾 Checkout auto-persistido no DB: tenant=${_cuTenantRef} url=${_cuLogUrl(_forceCheckoutLink, 'N/A')}`);
                                     })
                                     .catch(() => {}); // fire-and-forget
                             }
@@ -10255,7 +11415,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
 
                 if (_v12HealResult && _v12HealResult.healed) {
                     finalResponse = _v12HealResult.text;
-                    console.log(`[V12-HEAL@chat-universal] 🧠 Auto-correção: type=${_v12HealResult.failureType} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V12-HEAL@chat-universal] 🧠 Auto-correção: type=${_v12HealResult.failureType} | tenant=${_cuTenantRef}`);
 
                     // Registrar falha para aprendizado
                     if (_v12SaveFailure) {
@@ -10286,10 +11446,10 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                 });
 
                 if (_v12ValResult.errors.length > 0) {
-                    console.warn(`[V12-VALIDATOR@chat-universal] ❌ Erros: ${_v12ValResult.errors.join(', ')} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.warn(`[V12-VALIDATOR@chat-universal] ❌ Erros: ${_v12ValResult.errors.join(', ')} | tenant=${_cuTenantRef}`);
                 }
                 if (_v12ValResult.warnings.length > 0) {
-                    console.warn(`[V12-VALIDATOR@chat-universal] ⚠️ Avisos: ${_v12ValResult.warnings.join(', ')} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.warn(`[V12-VALIDATOR@chat-universal] ⚠️ Avisos: ${_v12ValResult.warnings.join(', ')} | tenant=${_cuTenantRef}`);
                 }
             }
         } catch (_v12ValErr) {
@@ -10333,7 +11493,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                     extractedData: processedPageData || {}
                 });
                 if (finalResponse !== _v15Before) {
-                    console.log(`[V15@chat-universal] 🧠 Context enforced | len=${finalResponse.length} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V15@chat-universal] 🧠 Context enforced | len=${finalResponse.length} | tenant=${_cuTenantRef}`);
                 }
             }
         } catch (_v15Err) {
@@ -10376,9 +11536,9 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
 
                         if (_v136IntentResult && _v136IntentResult.intent !== 'neutral' && _v136IntentResult.nextAction !== 'no_action') {
                             _cuIntent = _v136IntentResult.intent;
-                            console.log(`[V13.6-INTENT-AUTHORITY] ✅ Intenção unificada: ${_v136IntentResult.intent} | ação: ${_v136IntentResult.nextAction} | checkout: ${_v136IntentResult.allowCheckout} | whatsapp: ${_v136IntentResult.allowWhatsApp} | source: ${_v136IntentResult.source} | conf: ${_v136IntentResult.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V13.6-INTENT-AUTHORITY] ✅ Intenção unificada: ${_v136IntentResult.intent} | ação: ${_v136IntentResult.nextAction} | checkout: ${_v136IntentResult.allowCheckout} | whatsapp: ${_v136IntentResult.allowWhatsApp} | source: ${_v136IntentResult.source} | conf: ${_v136IntentResult.confidence} | tenant=${_cuTenantRef}`);
                         } else {
-                            console.log(`[V13.6-INTENT-AUTHORITY] ℹ️ Intenção neutra/sem ação (${_v136IntentResult?.reason || 'none'}) | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V13.6-INTENT-AUTHORITY] ℹ️ Intenção neutra/sem ação (${_v136IntentResult?.reason || 'none'}) | tenant=${_cuTenantRef}`);
                         }
                     }
                 } catch (_v136Err) {
@@ -10404,13 +11564,13 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                         });
 
                         if (_v134CtaResult.cta && _v134CtaResult.valid) {
-                            console.log(`[V13.4-CTA-AUTHORITY] ✅ CTA definido pela autoridade: ${_v134CtaResult.cta.text} | url=${_v134CtaResult.cta.url.substring(0, 50)} | source=${_v134CtaResult.source} | reason=${_v134CtaResult.reason} | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V13.4-CTA-AUTHORITY] ✅ CTA definido pela autoridade: ${_v134CtaResult.cta.text} | url=${_cuLogUrl(_v134CtaResult.cta.url, 'N/A')} | source=${_v134CtaResult.source} | reason=${_v134CtaResult.reason} | tenant=${_cuTenantRef}`);
                         } else if (_v134CtaResult.decision === 'no_cta') {
-                            console.log(`[V13.4-CTA-AUTHORITY] ℹ️ Sem CTA (${_v134CtaResult.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V13.4-CTA-AUTHORITY] ℹ️ Sem CTA (${_v134CtaResult.reason}) | tenant=${_cuTenantRef}`);
                         } else if (_v134CtaResult.decision === 'bypass') {
-                            console.log(`[V13.4-CTA-AUTHORITY] ⏭️ Bypass (${_v134CtaResult.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.log(`[V13.4-CTA-AUTHORITY] ⏭️ Bypass (${_v134CtaResult.reason}) | tenant=${_cuTenantRef}`);
                         } else if (_v134CtaResult.decision === 'error') {
-                            console.warn(`[V13.4-CTA-AUTHORITY] ⚠️ Erro na autoridade (${_v134CtaResult.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                            console.warn(`[V13.4-CTA-AUTHORITY] ⚠️ Erro na autoridade (${_v134CtaResult.reason}) | tenant=${_cuTenantRef}`);
                         }
                     }
                 } catch (_v134Err) {
@@ -10437,7 +11597,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                     if (_cuSafeLink && _v17LinkResolver && _v17LinkResolver.shouldShowCTA(_cuIntent, _cuSafeLink)) {
                         _cuCta = _v17LinkResolver.buildCTA(_cuSafeLink, _cuIntent);
                     }
-                    console.log('[V13.5-LINK@chat-universal] intent=' + _cuIntent + ' | link=' + (_cuSafeLink || 'N/A') + ' | source=' + _cuLinkResult.source + ' | cta=' + (!!_cuCta));
+                    console.log('[V13.5-LINK@chat-universal] intent=' + _cuIntent + ' | link=' + _cuLogUrl(_cuSafeLink, 'N/A') + ' | source=' + _cuLinkResult.source + ' | cta=' + (!!_cuCta));
                 } else if (_v134CtaResult && _v134CtaResult.cta) {
                     // 🔒 [V13.4] CTA Authority já decidiu — V17.2 consome, não decide
                     _cuCta = _v134CtaResult.cta;
@@ -10460,7 +11620,7 @@ app.post("/api/chat-universal", resolvePublicAssistantMiddleware({
                     channel: 'whatsapp'
                 });
                 if (_v21CtaResult.cta && _v21CtaResult.source === 'cta_priority_engine') {
-                    console.log(`[V21@chat-universal] CTA Priority: ${_v21CtaResult.reason} | url=${_v21CtaResult.cta.url.substring(0, 50)}`);
+                    console.log(`[V21@chat-universal] CTA Priority: ${_v21CtaResult.reason} | url=${_cuLogUrl(_v21CtaResult.cta.url, 'N/A')}`);
                     _cuCta = _v21CtaResult.cta;
                 }
             }
@@ -10571,6 +11731,15 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         || req.cliente?.apiKey
         || req.session?.validatedApiKey
         || req.body.apiKey;
+    const _pciLogUrl = (u, emptyVal = null) => (typeof formatSafeLogUrl === 'function')
+        ? formatSafeLogUrl(u, emptyVal)
+        : ((!u || typeof u !== 'string' || !u.trim()) ? emptyVal : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]'));
+    const _pciLogText = (t) => (typeof formatSafeLogText === 'function')
+        ? formatSafeLogText(t)
+        : (typeof sanitizeLogUrlsInText === 'function' ? sanitizeLogUrlsInText(t) : String(t || ''));
+    const _pciTenantRef = (typeof formatTenantLogRef === 'function')
+        ? formatTenantLogRef(apiKey, tenantId)
+        : (tenantId ? `uuid:${String(tenantId).trim()}` : '[redacted-key]');
     const leadSystem = getLeadSystem(apiKey, tenantId);
     analytics.chatRequests++;
     try {
@@ -10642,7 +11811,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
         console.log('🧠 [SUPER-INTELIGENCIA] Processando mensagem:', {
             messageLength: message.length,
-            url: url || 'none',
+            url: _pciLogUrl(url, 'none'),
             leadId: leadId || 'none'
         });
 
@@ -10660,12 +11829,24 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         const hasContent = processedPageData && (processedPageData.cleanText || processedPageData.title || processedPageData.summary);
         let targetUrl = isPublicVisitor ? pciUrlPolicy.trustedUrl : (url || (processedPageData && processedPageData.url));
 
+        const _pciVerifiedAssistantId = req._publicAssistantContext?.shortCode
+            || (typeof _intShortCode === 'string' && _intShortCode.trim() ? _intShortCode.trim() : undefined);
+        const _pciExtractOpts = {
+            ...(tenantId ? { tenantId } : {}),
+            ...(!tenantId && apiKey ? { apiKey } : {}),
+            ...(_pciVerifiedAssistantId ? (req._publicAssistantContext?.shortCode ? { shortCode: _pciVerifiedAssistantId } : { assistantId: _pciVerifiedAssistantId }) : {}),
+            salesMode: _intReqSalesMode,
+            ...(_intReqSalesPreset ? { salesPreset: _intReqSalesPreset } : {}),
+            isPublicVisitor,
+            authenticated: !isPublicVisitor
+        };
+
         if (!hasContent && targetUrl) {
-            console.log(`🔄 [WIDGET FIX] PageData incompleto. Extração para: ${targetUrl}`);
+            console.log(`🔄 [WIDGET FIX] PageData incompleto. Extração para: ${_pciLogUrl(targetUrl, 'none')}`);
             try {
                 const _widgetCheckoutPreserve = processedPageData?.checkoutLink || null;
                 const _pciAttemptedUrl = targetUrl;
-                const extractionResult = await extractPageData(_pciAttemptedUrl);
+                const extractionResult = await extractPageData(_pciAttemptedUrl, _pciExtractOpts);
                 const _pciMergeOutcome = mergeChatExtractionResult({
                     existingPageData: processedPageData,
                     rawInputPageData: pageData,
@@ -10677,17 +11858,18 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 processedPageData = _pciMergeOutcome.processedPageData;
                 url = _pciMergeOutcome.effectiveUrl;
                 targetUrl = _pciMergeOutcome.effectiveUrl;
+
                 // Widget checkout preservado (prioridade máxima)
                 if (_widgetCheckoutPreserve) {
                     processedPageData.checkoutLink = _widgetCheckoutPreserve;
-                    console.log('[V9.3.2-FIX1] ✅ checkoutLink do widget preservado:', _widgetCheckoutPreserve.substring(0, 80));
+                    console.log('[V9.3.2-FIX1] ✅ checkoutLink do widget preservado:', _pciLogUrl(_widgetCheckoutPreserve, 'N/A'));
                 }
             } catch (extractErr) {
                 console.error('❌ Erro na extração automática do widget:', extractErr);
             }
         } else if (!processedPageData && targetUrl) {
             const _pciAttemptedUrl = targetUrl;
-            const extractionResult = await extractPageData(_pciAttemptedUrl);
+            const extractionResult = await extractPageData(_pciAttemptedUrl, _pciExtractOpts);
             const _pciMergeOutcome = mergeChatExtractionResult({
                 existingPageData: null,
                 rawInputPageData: pageData,
@@ -10708,7 +11890,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 const _intWidgetCheckout = req.body?.pageData?.checkoutLink || req.body?.context?.checkoutLink || null;
                 if (_intWidgetCheckout && processedPageData) {
                     processedPageData.checkoutLink = _intWidgetCheckout;
-                    console.log('[AUTO-CHECKOUT@inteligente] ✅ Link do widget (prioridade máx):', _intWidgetCheckout.substring(0, 80));
+                    console.log('[AUTO-CHECKOUT@inteligente] ✅ Link do widget (prioridade máx):', _pciLogUrl(_intWidgetCheckout, 'N/A'));
                 }
             }
         } catch(_ckErr) { console.warn('[AUTO-CHECKOUT@inteligente] Erro (silencioso):', _ckErr.message); }
@@ -10722,9 +11904,9 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 if (_dbCheckout) {
                     processedPageData.checkoutLink = _dbCheckout;
                     processedPageData.checkoutSource = 'db_confirmed';
-                    console.log(`[CHECKOUT-DB-INJECT@chat-inteligente] ✅ Injetado: ${_dbCheckout.substring(0, 80)}`);
+                    console.log(`[CHECKOUT-DB-INJECT@chat-inteligente] ✅ Injetado: ${_pciLogUrl(_dbCheckout, 'N/A')}`);
                 } else {
-                    console.log(`[CHECKOUT-DB-INJECT@chat-inteligente] ⚠️ Nenhum no DB para tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[CHECKOUT-DB-INJECT@chat-inteligente] ⚠️ Nenhum no DB para tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_dbInjectErr) {
@@ -10733,9 +11915,9 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
         // 📊 [CHECKOUT-FINAL] Estado definitivo ANTES de qualquer decisão
         console.log('[CHECKOUT-FINAL@chat-inteligente]', JSON.stringify({
-            checkoutLink: processedPageData?.checkoutLink || null,
+            checkoutLink: _pciLogUrl(processedPageData?.checkoutLink),
             checkoutSource: processedPageData?.checkoutSource || null,
-            whatsappLink: processedPageData?.whatsappLink || null,
+            whatsappLink: _pciLogUrl(processedPageData?.whatsappLink),
             waLinksCount: processedPageData?.contatos?.whatsappLinks?.length || 0,
             textLen: (processedPageData?.cleanText || '').length
         }));
@@ -10748,7 +11930,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     processedPageData.checkoutLink = _waCTAResult2.checkoutLink;
                     processedPageData.checkoutSource = _waCTAResult2.checkoutSource;
                     processedPageData._waCTAPromotion = _waCTAResult2;
-                    console.log(`[WA-CTA@chat-inteligente] ✅ Promovido | confidence=${_waCTAResult2.confidence} | url=${_waCTAResult2.checkoutLink.substring(0, 60)}`);
+                    console.log(`[WA-CTA@chat-inteligente] ✅ Promovido | confidence=${_waCTAResult2.confidence} | url=${_pciLogUrl(_waCTAResult2.checkoutLink, 'N/A')}`);
                 }
             }
         } catch (_waCTAErr2) {
@@ -10768,7 +11950,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     });
                     if (_v187ExtractionResult && _v187ExtractionResult.pageData) {
                         processedPageData = _v187ExtractionResult.pageData;
-                        console.log(`[V18.7-EXTRACTION-AUTHORITY] ✅ pageData consolidado: status=${_v187ExtractionResult.extractionMeta?.status} conf=${_v187ExtractionResult.confidence} checkout=${!!processedPageData.checkoutLink} whatsapp=${!!processedPageData.whatsappLink} | tenant=${apiKey?.substring(0, 8)}...`);
+                        console.log(`[V18.7-EXTRACTION-AUTHORITY] ✅ pageData consolidado: status=${_v187ExtractionResult.extractionMeta?.status} conf=${_v187ExtractionResult.confidence} checkout=${!!processedPageData.checkoutLink} whatsapp=${!!processedPageData.whatsappLink} | tenant=${_pciTenantRef}`);
                     }
                 } catch (_v187Err) {
                     console.warn('[V18.7-EXTRACTION-AUTHORITY] ⚠️ Erro (mantendo pageData original):', _v187Err.message);
@@ -10804,7 +11986,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     featureFlags
                 });
                 if (_v191BuyerStageInt && _v191BuyerStageInt.stage && _v191BuyerStageInt.stage !== 'neutral') {
-                    console.log(`[V19.1-BUYER-STAGE-INTELIGENTE] ✅ Buyer Stage: ${_v191BuyerStageInt.stage} (journey=${_v191BuyerStageInt.journeyStage}) source=${_v191BuyerStageInt.source} conf=${_v191BuyerStageInt.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[V19.1-BUYER-STAGE-INTELIGENTE] ✅ Buyer Stage: ${_v191BuyerStageInt.stage} (journey=${_v191BuyerStageInt.journeyStage}) source=${_v191BuyerStageInt.source} conf=${_v191BuyerStageInt.confidence} | tenant=${_pciTenantRef}`);
                 }
             } catch (_v191IntErr) {
                 console.warn('[V19.1-BUYER-STAGE-INTELIGENTE] ⚠️ Erro (sem impacto):', _v191IntErr.message);
@@ -10865,7 +12047,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     const _v181IsFreePlanQuery = _v181FreePlanFixEnabled && _v181HasPlanWord && _v181HasFreeModifier && !_v181HasBuyVerb;
 
                     if (_v181IsFreePlanQuery) {
-                        console.log('[V18.1-INTENT] ℹ️ FREE PLAN detectado — NÃO forçar BUY | msg="' + _v181msg.substring(0, 60) + '"');
+                        console.log('[V18.1-INTENT] ℹ️ FREE PLAN detectado — NÃO forçar BUY | msg="' + _pciLogText(_v181msg).substring(0, 60) + '"');
                     } else {
                         console.log('[V18.1-INTENT] 🔥 BUY intent FORÇADO via keyword match');
                         req.__forceBuyIntent = true;
@@ -10897,9 +12079,9 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
                 if (_v136InteligenteIntentResult && _v136InteligenteIntentResult.intent !== 'neutral' && _v136InteligenteIntentResult.nextAction !== 'no_action') {
                     _v136InteligenteIntent = _v136InteligenteIntentResult.intent;
-                    console.log(`[V13.6-INTENT-INTELIGENTE] ✅ Intenção unificada: ${_v136InteligenteIntentResult.intent} | ação: ${_v136InteligenteIntentResult.nextAction} | checkout: ${_v136InteligenteIntentResult.allowCheckout} | whatsapp: ${_v136InteligenteIntentResult.allowWhatsApp} | source: ${_v136InteligenteIntentResult.source} | conf: ${_v136InteligenteIntentResult.confidence} | tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[V13.6-INTENT-INTELIGENTE] ✅ Intenção unificada: ${_v136InteligenteIntentResult.intent} | ação: ${_v136InteligenteIntentResult.nextAction} | checkout: ${_v136InteligenteIntentResult.allowCheckout} | whatsapp: ${_v136InteligenteIntentResult.allowWhatsApp} | source: ${_v136InteligenteIntentResult.source} | conf: ${_v136InteligenteIntentResult.confidence} | tenant=${_pciTenantRef}`);
                 } else {
-                    console.log(`[V13.6-INTENT-INTELIGENTE] ℹ️ Intenção neutra/sem ação (${_v136InteligenteIntentResult?.reason || 'none'}) | tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[V13.6-INTENT-INTELIGENTE] ℹ️ Intenção neutra/sem ação (${_v136InteligenteIntentResult?.reason || 'none'}) | tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_v136IntErr) {
@@ -10926,11 +12108,11 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 });
 
                 if (_v134CtaInteligente.cta && _v134CtaInteligente.valid) {
-                    console.log(`[V13.4-CTA-INTELIGENTE] ✅ CTA definido pela autoridade: ${_v134CtaInteligente.cta.text} | url=${_v134CtaInteligente.cta.url.substring(0, 50)} | source=${_v134CtaInteligente.source} | tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[V13.4-CTA-INTELIGENTE] ✅ CTA definido pela autoridade: ${_v134CtaInteligente.cta.text} | url=${_pciLogUrl(_v134CtaInteligente.cta.url, 'N/A')} | source=${_v134CtaInteligente.source} | tenant=${_pciTenantRef}`);
                 } else if (_v134CtaInteligente.decision === 'no_cta') {
-                    console.log(`[V13.4-CTA-INTELIGENTE] ℹ️ Sem CTA (${_v134CtaInteligente.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[V13.4-CTA-INTELIGENTE] ℹ️ Sem CTA (${_v134CtaInteligente.reason}) | tenant=${_pciTenantRef}`);
                 } else if (_v134CtaInteligente.decision === 'bypass') {
-                    console.log(`[V13.4-CTA-INTELIGENTE] ⏭️ Bypass (${_v134CtaInteligente.reason}) | tenant=${apiKey?.substring(0, 8)}...`);
+                    console.log(`[V13.4-CTA-INTELIGENTE] ⏭️ Bypass (${_v134CtaInteligente.reason}) | tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_v134IntErr) {
@@ -11005,7 +12187,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     console.warn('⚠️ [CALENDAR] Erro ao gerar hash público:', hashErr.message);
                 }
 
-                console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${(message||'').replace(/"/g, "'")}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="SCHED-PRIORITY"\nresponseLayer="SCHED-PRIORITY"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${(respostaAgendamentoEarly||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
+                console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${_pciLogText((message||'').replace(/"/g, "'"))}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="SCHED-PRIORITY"\nresponseLayer="SCHED-PRIORITY"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${_pciLogText(respostaAgendamentoEarly||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
                 return res.json({
                     success: true,
                     response: respostaAgendamentoEarly,
@@ -11055,7 +12237,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 const _iSupportResp = _iWhatsApp
                     ? `Perfeito 👍 vou te conectar com um atendente agora.\n\n📞 Fale direto no WhatsApp:\n${_iWhatsApp}\n\nEles vão te ajudar rapidinho 🙌`
                     : `Perfeito 👍 nosso time está pronto para te atender.\n\nDigite sua dúvida aqui mesmo que vou te ajudar! 🙌`;
-                console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${(message||'').replace(/"/g, "'")}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="PRE-KB-SUPPORT"\nresponseLayer="PRE-KB-SUPPORT"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${(_iSupportResp||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
+                console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${_pciLogText((message||'').replace(/"/g, "'"))}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="PRE-KB-SUPPORT"\nresponseLayer="PRE-KB-SUPPORT"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${_pciLogText(_iSupportResp||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
                 return res.json({
                     success: true,
                     response: _iSupportResp,
@@ -11103,7 +12285,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 console.log('[PRE-KB] 🔥 BUY INTERCEPT — checkout direto, bypass KB');
                 try { billingManager.trackUsage(apiKey, 'messages'); } catch (_) {}
                 const _iBuyResp = `Clique abaixo para finalizar sua compra 👇\n\n━━━━━━━━━━━━━━━━━━━\n🚀 FINALIZAR COMPRA\n${_iCheckoutLink}\n━━━━━━━━━━━━━━━━━━━`;
-                console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${(message||'').replace(/"/g, "'")}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="PRE-KB-BUY"\nresponseLayer="PRE-KB-BUY"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${(_iBuyResp||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
+                console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${_pciLogText((message||'').replace(/"/g, "'"))}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="PRE-KB-BUY"\nresponseLayer="PRE-KB-BUY"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${_pciLogText(_iBuyResp||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
                 return res.json({
                     success: true,
                     response: _iBuyResp,
@@ -11151,11 +12333,11 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     // Score >= 3 = match forte → resposta direta da FAQ
                     if (bestMatch.type === 'faq' && bestMatch.score >= 3) {
                         kbDirectAnswer = bestMatch.data.answer;
-                        console.log(`📚 [KB-FIRST] FAQ DIRETA (score=${bestMatch.score}): "${bestMatch.data.question.substring(0, 60)}"`);
+                        console.log(`📚 [KB-FIRST] FAQ DIRETA (score=${bestMatch.score}): "${_pciLogText(bestMatch.data.question).substring(0, 60)}"`);
                     }
                     // Score >= 2 = match médio → será injetado como contexto para IA
                     else if (bestMatch.score >= 2) {
-                        console.log(`📚 [KB-FIRST] FAQ como CONTEXTO (score=${bestMatch.score}): "${bestMatch.data?.question?.substring(0, 60) || bestMatch.data?.title?.substring(0, 60)}"`);
+                        console.log(`📚 [KB-FIRST] FAQ como CONTEXTO (score=${bestMatch.score}): "${_pciLogText(bestMatch.data?.question || bestMatch.data?.title || '').substring(0, 60)}"`);
                     }
                 }
             }
@@ -11185,7 +12367,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             try { billingManager.trackUsage(apiKey, 'messages'); } catch (_) {}
 
             console.log(`📚 [KB-FIRST] Resposta via FAQ direta — bypass total de agendamento/inteligências/IA`);
-            console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${(message||'').replace(/"/g, "'")}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="KB-FIRST"\nresponseLayer="KB-FIRST"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${(kbDirectAnswer||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
+            console.log(`\n[AUDIT-LLM-BYPASS]\nmessage="${_pciLogText((message||'').replace(/"/g, "'"))}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(sistemaInteligencias.capturarInteligencias(message||''))}\nbypassLLM=true\nbypassReason="KB-FIRST"\nresponseLayer="KB-FIRST"\ngenerateAIResponseExecuted=false\nfinalResponsePreview="${_pciLogText(kbDirectAnswer||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS]\n`);
             return res.json({
                 success: true,
                 response: kbDirectAnswer,
@@ -11242,7 +12424,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         // 👋 DESPEDIDA: Se sair=true (e nenhuma outra intenção forte), gerar goodbye
         if (inteligencias.sair && !inteligencias.intencao_compra && !inteligencias.contatoDireto) {
             finalResponse = "Foi um prazer conversar com você! 😊 Se precisar de algo mais, estarei por aqui. Até logo! 👋";
-            console.log(`👋 [GOODBYE] Despedida detectada para: "${message?.substring(0,40)}"`);
+            console.log(`👋 [GOODBYE] Despedida detectada para: "${_pciLogText(message).substring(0, 40)}"`);
         } else {
             // ================================================================
             // 🔬 [V20] CAMADA 5 REBAIXADA: OBSERVADORA (não mais interceptadora)
@@ -11651,7 +12833,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     }
 
                     if (_v95CheckoutUrl && !finalResponse.includes(_v95CheckoutUrl)) {
-                        console.log('[CHECKOUT_AUTHORITY@inteligente] 🔥 FORÇANDO CHECKOUT:', _v95CheckoutUrl);
+                        console.log('[CHECKOUT_AUTHORITY@inteligente] 🔥 FORÇANDO CHECKOUT:', _pciLogUrl(_v95CheckoutUrl, 'N/A'));
                         finalResponse = `${finalResponse}\n\n👉 Para finalizar sua compra com segurança, use este link oficial:\n${_v95CheckoutUrl}`.trim();
                     }
 
@@ -11729,24 +12911,24 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             const _blindIntHasCheckout = !!_blindIntCheckout;
             const _blindIntForce = _blindIntHasCheckout && _blindIntBuyIntent;
 
-            console.log(`[V11.3-SALES@inteligente] intent=${_blindIntBuyIntent} | hasCheckout=${_blindIntHasCheckout} | forced=${_blindIntForce} | apiKey=${apiKey?.substring(0,8)}...`);
+            console.log(`[V11.3-SALES@inteligente] intent=${_blindIntBuyIntent} | hasCheckout=${_blindIntHasCheckout} | forced=${_blindIntForce} | tenant=${_pciTenantRef}`);
 
             // Aviso de funil
             if (_blindIntBuyIntent && !_blindIntHasCheckout) {
-                console.warn(`[V11.3-CRITICAL@inteligente] ⚠️ Intent detected but NO checkout available | apiKey=${apiKey?.substring(0,8)}...`);
+                console.warn(`[V11.3-CRITICAL@inteligente] ⚠️ Intent detected but NO checkout available | tenant=${_pciTenantRef}`);
             }
 
             // 1. Override Absoluto (Force)
             if (_blindIntForce && _blindIntCheckout) {
                 if (!hasValidCheckout(finalResponse, _blindIntCheckout)) {
-                    console.log(`[V11.3-SALES@inteligente] 🔥 OVERRIDE ATIVO: Forçando link | apiKey=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V11.3-SALES@inteligente] 🔥 OVERRIDE ATIVO: Forçando link | tenant=${_pciTenantRef}`);
                     finalResponse += `\n\n━━━━━━━━━━━━━━━━━━━\n🚀 FINALIZAR COMPRA\n${_blindIntCheckout}\n━━━━━━━━━━━━━━━━━━━`;
                 }
             }
 
             // 2. Proteção Anti-Sumiço
             if (_blindIntHasCheckout && !hasAnyUrl(finalResponse) && _blindIntBuyIntent) {
-                console.warn(`[V11.3-SALES-GUARD@inteligente] 🛡️ Anti-Sumiço ativado | apiKey=${apiKey?.substring(0,8)}...`);
+                console.warn(`[V11.3-SALES-GUARD@inteligente] 🛡️ Anti-Sumiço ativado | tenant=${_pciTenantRef}`);
                 finalResponse += `\n\n👉 Acesse aqui para continuar:\n${_blindIntCheckout}`;
             }
         } catch (_blindIntErr) {
@@ -11763,7 +12945,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             if (_v12SafeEnabledInt && _v12ValidateCheckout && processedPageData?.checkoutLink) {
                 const _v12ValidationInt = _v12ValidateCheckout(apiKey, processedPageData.checkoutLink);
                 if (!_v12ValidationInt.valid) {
-                    console.warn(`[V12-SAFE@inteligente] ⛔ Checkout BLOQUEADO: reason=${_v12ValidationInt.reason} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.warn(`[V12-SAFE@inteligente] ⛔ Checkout BLOQUEADO: reason=${_v12ValidationInt.reason} | tenant=${_pciTenantRef}`);
                     if (finalResponse.includes(processedPageData.checkoutLink)) {
                         finalResponse = finalResponse
                             .replace(new RegExp(processedPageData.checkoutLink.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '[link removido por segurança]')
@@ -11772,7 +12954,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                             .trim();
                     }
                 } else {
-                    console.log(`[V12-SAFE@inteligente] ✅ Checkout válido: tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V12-SAFE@inteligente] ✅ Checkout válido: tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_v12SafeIntErr) {
@@ -11800,7 +12982,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
                 if (_v12ResultInt && _v12ResultInt.forced) {
                     finalResponse = _v12ResultInt.text;
-                    console.log(`[V12-FORCE@inteligente] 🔥 Aplicado: reason=${_v12ResultInt.reason} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V12-FORCE@inteligente] 🔥 Aplicado: reason=${_v12ResultInt.reason} | tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_v12ForceIntErr) {
@@ -11828,7 +13010,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
                 if (_v12HealResultInt && _v12HealResultInt.healed) {
                     finalResponse = _v12HealResultInt.text;
-                    console.log(`[V12-HEAL@inteligente] 🧠 Auto-correção: type=${_v12HealResultInt.failureType} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V12-HEAL@inteligente] 🧠 Auto-correção: type=${_v12HealResultInt.failureType} | tenant=${_pciTenantRef}`);
                     if (_v12SaveFailure) {
                         _v12SaveFailure(apiKey, _v12HealResultInt.failureType, { intent: _intDecision?.intent, message });
                     }
@@ -11856,10 +13038,10 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 });
 
                 if (_v12ValResultInt.errors.length > 0) {
-                    console.warn(`[V12-VALIDATOR@inteligente] ❌ Erros: ${_v12ValResultInt.errors.join(', ')} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.warn(`[V12-VALIDATOR@inteligente] ❌ Erros: ${_v12ValResultInt.errors.join(', ')} | tenant=${_pciTenantRef}`);
                 }
                 if (_v12ValResultInt.warnings.length > 0) {
-                    console.warn(`[V12-VALIDATOR@inteligente] ⚠️ Avisos: ${_v12ValResultInt.warnings.join(', ')} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.warn(`[V12-VALIDATOR@inteligente] ⚠️ Avisos: ${_v12ValResultInt.warnings.join(', ')} | tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_v12ValIntErr) {
@@ -12036,7 +13218,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     extractedData: processedPageData || {}
                 });
                 if (finalResponse !== _v15BeforeInt) {
-                    console.log(`[V15@inteligente] 🧠 Context enforced | len=${finalResponse.length} | tenant=${apiKey?.substring(0,8)}...`);
+                    console.log(`[V15@inteligente] 🧠 Context enforced | len=${finalResponse.length} | tenant=${_pciTenantRef}`);
                 }
             }
         } catch (_v15IntErr) {
@@ -12081,7 +13263,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     if (_intSafeLink && _v17LinkResolver && _v17LinkResolver.shouldShowCTA(_intIntent, _intSafeLink)) {
                         _intCta = _v17LinkResolver.buildCTA(_intSafeLink, _intIntent);
                     }
-                    console.log('[V13.5-LINK@chat-inteligente] intent=' + _intIntent + ' | link=' + (_intSafeLink || 'N/A') + ' | source=' + _intLinkResult.source + ' | cta=' + (!!_intCta));
+                    console.log('[V13.5-LINK@chat-inteligente] intent=' + _intIntent + ' | link=' + _pciLogUrl(_intSafeLink, 'N/A') + ' | source=' + _intLinkResult.source + ' | cta=' + (!!_intCta));
                 }
             }
         } catch (_ugErr) {
@@ -12159,7 +13341,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
 
         // 🔍 [PIPELINE-DIAG] Log completo para comparação CHAT_FIRST vs LEGADO
         console.log(`\n🔍 ═══ [PIPELINE-DIAG] ═══════════════════════════════`);
-        console.log(`🔍 msg="${message?.substring(0,60)}"`);
+        console.log(`🔍 msg="${_pciLogText(message).substring(0, 60)}"`);
         console.log(`🔍 chatFirstEnabled=${_chatFirstEnabled}`);
         console.log(`🔍 leadId=${leadId || 'NULL'} | conversationId=${conversationId?.substring(0,12) || 'NULL'}`);
         console.log(`🔍 intentDetected=${JSON.stringify({
@@ -12177,7 +13359,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         console.log(`🔍 pageDataMethod=${processedPageData?.method || 'none'}`);
         console.log(`🔍 hasCheckoutLink=${!!processedPageData?.checkoutLink}`);
         console.log(`🔍 ctaResult=${_intCta ? JSON.stringify({type:_intCta.type,label:_intCta.label?.substring(0,30)}).substring(0,80) : 'NULL'}`);
-        console.log(`🔍 finalResponse="${finalResponse?.substring(0,80)}..."`);
+        console.log(`🔍 finalResponse="${_pciLogText(finalResponse || '').substring(0, 80)}..."`);
         console.log(`🔍 ════════════════════════════════════════════════════\n`);
 
         // 🎯 CHAT FIRST — Avaliar se deve disparar captura inline (OBSERVER ONLY — não altera resposta/intent/CTA)
@@ -12206,9 +13388,9 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                         checkoutCandidate: !!(processedPageData?.checkoutLink && inteligencias?.intencao_compra)
                     });
                 }
-                console.log(`🎯 [CHAT-FIRST-DEBUG] conv=${conversationId?.substring(0,12)} score=${_leadCaptureResult.score} shouldCapture=${_leadCaptureResult.shouldCapture} signals=[${(_leadCaptureResult.newSignals||[]).join(',')}] msg="${message?.substring(0,40)}" reason=${_leadCaptureResult.reason || 'legacy'}`);
+                console.log(`🎯 [CHAT-FIRST-DEBUG] conv=${conversationId?.substring(0,12)} score=${_leadCaptureResult.score} shouldCapture=${_leadCaptureResult.shouldCapture} signals=[${(_leadCaptureResult.newSignals||[]).join(',')}] msg="${_pciLogText(message).substring(0, 40)}" reason=${_leadCaptureResult.reason || 'legacy'}`);
                 if (_leadCaptureResult.shouldCapture) {
-                    console.log(`🎯 [CHAT-FIRST-DEBUG] ✅ CAPTURA DISPARADA! captureMessage="${_leadCaptureResult.captureMessage}" context=${_leadCaptureResult.captureContext}`);
+                    console.log(`🎯 [CHAT-FIRST-DEBUG] ✅ CAPTURA DISPARADA! captureMessage="${_pciLogText(_leadCaptureResult.captureMessage)}" context=${_leadCaptureResult.captureContext}`);
                 }
             }
         } catch (_lcErr) {
@@ -12230,7 +13412,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             _v20a_legacyReason = _v20a_trig ? _v20a_trig[0] : 'UNKNOWN';
         }
 
-        console.log(`\n[AUDIT-LLM-BYPASS-V20]\nmessage="${(message||'').replace(/"/g, "'")}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(inteligencias)}\nwouldBypassLegacy=${_v20a_wouldBypass}\nlegacyReason="${_v20a_legacyReason}"\ngenerateAIResponseExecuted=true\nfinalResponsePreview="${(finalResponse||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS-V20]\n`);
+        console.log(`\n[AUDIT-LLM-BYPASS-V20]\nmessage="${_pciLogText((message||'').replace(/"/g, "'"))}"\nconversationId="${conversationId||''}"\nleadId="${leadId||''}"\ninteligencias=${JSON.stringify(inteligencias)}\nwouldBypassLegacy=${_v20a_wouldBypass}\nlegacyReason="${_v20a_legacyReason}"\ngenerateAIResponseExecuted=true\nfinalResponsePreview="${_pciLogText(finalResponse||'').substring(0, 120).replace(/\n/g, ' ')}"\n[/AUDIT-LLM-BYPASS-V20]\n`);
 
         // MISSAO 42 — Decision Trace: detectar camada vencedora pela assinatura da resposta
         try {
@@ -12275,7 +13457,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                 // whitelabel, afiliado) recebem CTA fantasma de checkout.
                 // ═══════════════════════════════════════════════════════════════
                 if (_v21CtaInt.cta && _v21CtaInt.source === 'cta_priority_engine' && _intCta) {
-                    console.log(`[V21@chat-inteligente] CTA Priority: ${_v21CtaInt.reason} | url=${_v21CtaInt.cta.url.substring(0, 50)}`);
+                    console.log(`[V21@chat-inteligente] CTA Priority: ${_v21CtaInt.reason} | url=${_pciLogUrl(_v21CtaInt.cta.url, 'N/A')}`);
                     _intCta = _v21CtaInt.cta;
                 } else if (_v21CtaInt.cta && _v21CtaInt.source === 'cta_priority_engine' && !_intCta) {
                     console.log(`[V21@chat-inteligente] ⛔ CTA BLOQUEADO (V21 não cria CTA novo) | intent=${_v21ResolvedIntent} | reason=${_v21CtaInt.reason}`);
@@ -12369,12 +13551,15 @@ app.post("/api/track-event", async (req, res) => {
 });
 
 // ===== ENDPOINT APRIMORADO DE EXTRAÇÃO =====
-app.post("/api/extract-enhanced", ...[billingMiddleware].filter(Boolean), async (req, res) => {
+app.post("/api/extract-enhanced", extractionRateLimitMiddleware, ...[billingMiddleware].filter(Boolean), async (req, res) => {
     analytics.extractRequests++;
     try {
         const { url } = req.body || {};
+        const _enhSafeLogUrl = (u) => (typeof formatSafeLogUrl === 'function')
+            ? formatSafeLogUrl(u)
+            : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]');
 
-        console.log("📥 [EXTRACAO APRIMORADA] Recebendo requisição para:", url);
+        console.log("📥 [EXTRACAO APRIMORADA] Recebendo requisição para:", _enhSafeLogUrl(url));
 
         if (!url) {
             return res.status(400).json({
@@ -12383,21 +13568,43 @@ app.post("/api/extract-enhanced", ...[billingMiddleware].filter(Boolean), async 
             });
         }
 
-        try {
-            new URL(url);
-        } catch (urlErr) {
+        const urlValidation = validatePublicHttpUrlSyntax(url);
+        if (!urlValidation.valid) {
             return res.status(400).json({
                 success: false,
-                error: "URL inválido"
+                blocked: true,
+                code: urlValidation.code || 'SSRF_BLOCKED',
+                error: urlValidation.error || "URL inválida ou não permitida"
             });
         }
 
-        const extractedData = await sistemaExtracao.extrairDadosCompletos(url);
+        const safeUrl = urlValidation.normalizedUrl;
+        const extractedData = await sistemaExtracao.extrairDadosCompletos(safeUrl);
 
-        if (extractedData.erro) {
+        if (extractedData && extractedData.blocked) {
+            return res.status(400).json({
+                success: false,
+                blocked: true,
+                code: extractedData.code || 'SSRF_BLOCKED',
+                error: extractedData.erro || "URL bloqueada por política de segurança"
+            });
+        }
+
+        if (extractedData && extractedData.aborted) {
+            const abortStatus = extractedData.code === 'ETIMEDOUT' ? 504 : 422;
+            return res.status(abortStatus).json({
+                success: false,
+                aborted: true,
+                code: extractedData.code || 'EXTRACTION_ABORTED',
+                error: extractedData.erro || "Não foi possível extrair os dados da página"
+            });
+        }
+
+        if (extractedData && extractedData.erro) {
             return res.status(500).json({
                 success: false,
-                error: extractedData.erro
+                code: extractedData.code || 'EXTRACTION_FAILED',
+                error: sanitizeNetworkErrorMessage({ code: extractedData.code, message: extractedData.erro }, "Falha ao extrair dados da página")
             });
         }
 
@@ -12424,23 +13631,27 @@ app.post("/api/extract-enhanced", ...[billingMiddleware].filter(Boolean), async 
 
     } catch (error) {
         analytics.errors++;
-        console.error("❌ Erro no endpoint /api/extract-enhanced:", error);
-        logger.error("Extract-enhanced endpoint error:", error.message || error);
+        const safeErr = sanitizeNetworkErrorMessage(error, "Erro interno ao extrair página");
+        console.error("❌ Erro no endpoint /api/extract-enhanced:", safeErr);
+        logger.error("Extract-enhanced endpoint error:", safeErr);
 
         return res.status(500).json({
             success: false,
-            error: "Erro interno ao extrair página: " + (error.message || "Erro desconhecido")
+            error: safeErr
         });
     }
 });
 
 // /api/extract endpoint (ORIGINAL - mantido para compatibilidade)
-app.post("/api/extract", ...[billingMiddleware].filter(Boolean), async (req, res) => {
+app.post("/api/extract", extractionRateLimitMiddleware, ...[billingMiddleware].filter(Boolean), async (req, res) => {
     analytics.extractRequests++;
     try {
-        const { url, instructions, robotName, forceRefresh } = req.body || {};
+        const { url, instructions, robotName, forceRefresh, shortCode, assistantId, chatbotId } = req.body || {};
+        const _extRouteLogUrl = (u) => (typeof formatSafeLogUrl === 'function')
+            ? formatSafeLogUrl(u)
+            : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]');
 
-        console.log("📥 Recebendo requisição para extrair:", url);
+        console.log("📥 Recebendo requisição para extrair:", _extRouteLogUrl(url));
 
         if (!url) {
             return res.status(400).json({
@@ -12459,17 +13670,51 @@ app.post("/api/extract", ...[billingMiddleware].filter(Boolean), async (req, res
             });
         }
 
-        const safeUrl = urlValidation.normalizedUrl;
+        const safeUrl = (() => {
+            if (typeof canonicalizeDataCacheUrl === 'function') {
+                return canonicalizeDataCacheUrl(urlValidation.normalizedUrl);
+            }
+            try {
+                const u = new URL(urlValidation.normalizedUrl);
+                u.hash = '';
+                return u.toString();
+            } catch (_) {
+                return urlValidation.normalizedUrl.split('#')[0];
+            }
+        })();
+        const _extractLogUrl = _extRouteLogUrl(safeUrl);
 
-        // SAFE PATCH - BUG-EXT-001: Permitir bypass do cache se forceRefresh=true
+        const _extractTenantId = req.cliente?.id || null;
+        const _extractAuthKey = (!_extractTenantId && (req.cliente?.apiKey || req.session?.validatedApiKey)) || null;
+        const _extractAssistantId = (typeof shortCode === 'string' && shortCode.trim())
+            || (typeof assistantId === 'string' && assistantId.trim())
+            || (typeof chatbotId === 'string' && chatbotId.trim())
+            || null;
+        const _isExtractAuth = Boolean(_extractTenantId || _extractAuthKey || req.cliente || req.session?.validatedApiKey);
+        const _extractCtx = (_extractTenantId || _extractAuthKey || _extractAssistantId || _isExtractAuth)
+            ? {
+                ...(_extractTenantId ? { tenantId: _extractTenantId } : {}),
+                ...(!_extractTenantId && _extractAuthKey ? { apiKey: _extractAuthKey } : {}),
+                ...(_extractAssistantId ? { assistantId: _extractAssistantId } : {}),
+                ...(_isExtractAuth ? { authenticated: true } : {})
+            }
+            : null;
+
+        // SAFE PATCH - BUG-EXT-001: Permitir bypass do cache se forceRefresh=true (com escopo do tenant)
         if (forceRefresh) {
-            dataCache.delete(safeUrl);
-            console.log(`🔄 [FORCE REFRESH] Cache limpo para: ${safeUrl}`);
+            if (typeof invalidateDataCache === 'function') {
+                invalidateDataCache(safeUrl, _extractCtx || {});
+            } else if (dataCache && typeof dataCache.delete === 'function') {
+                dataCache.delete(safeUrl);
+            }
+            console.log(`🔄 [FORCE REFRESH] Cache limpo para: ${_extractLogUrl}`);
         }
 
-        logger.info(`Starting extraction for URL: ${safeUrl} (forceRefresh: ${!!forceRefresh})`);
+        logger.info(`Starting extraction for URL: ${_extractLogUrl} (forceRefresh: ${!!forceRefresh})`);
 
-        const extractedData = await extractPageData(safeUrl);
+        const extractedData = _extractCtx
+            ? await extractPageData(safeUrl, _extractCtx)
+            : await extractPageData(safeUrl);
 
         if (extractedData && extractedData.blocked) {
             return res.status(400).json({
@@ -12536,6 +13781,10 @@ app.post("/api/assistant-diagnostic", async (req, res) => {
             return res.json({ success: true, diagnostic: { score: 100, mode: 'AUTO', ready: true, error: 'Module not loaded' } });
         }
 
+        const _diagSanitizeLogUrl = (u) => (typeof formatSafeLogUrl === 'function')
+            ? formatSafeLogUrl(u, null)
+            : ((!u || typeof u !== 'string' || !u.trim()) ? null : (typeof sanitizeLogUrl === 'function' ? sanitizeLogUrl(u) : '[url-redacted]'));
+
         // 🔥 [CHECKOUT-DB-INJECT] Injetar checkout do DB no diagnóstico
         try {
             if (!processedPageData.checkoutLink && _v113GetConfirmedCheckout && apiKey) {
@@ -12543,7 +13792,7 @@ app.post("/api/assistant-diagnostic", async (req, res) => {
                 const _diagCheckout = await _v113GetConfirmedCheckout(db, apiKey, _diagUrl);
                 if (_diagCheckout) {
                     processedPageData = { ...processedPageData, checkoutLink: _diagCheckout, checkoutSource: 'db_confirmed' };
-                    console.log(`[CHECKOUT-DB-INJECT@diagnostic] ✅ Injetado: ${_diagCheckout.substring(0, 80)}`);
+                    console.log(`[CHECKOUT-DB-INJECT@diagnostic] ✅ Injetado: ${_diagSanitizeLogUrl(_diagCheckout)}`);
                 }
             }
         } catch (_diagErr) {
@@ -12551,7 +13800,7 @@ app.post("/api/assistant-diagnostic", async (req, res) => {
         }
 
         console.log('[CHECKOUT-FINAL@diagnostic]', JSON.stringify({
-            checkoutLink: processedPageData?.checkoutLink || null,
+            checkoutLink: _diagSanitizeLogUrl(processedPageData?.checkoutLink),
             checkoutSource: processedPageData?.checkoutSource || null
         }));
 
@@ -14231,7 +15480,7 @@ try {
 
                     // Verificar se plano permite customBranding (Pro/Business)
                     if (plan && plan.features && !plan.features.customBranding) {
-                        console.warn(`🔒 [Whitelabel] Plano '${tenantPlan}' não permite whitelabel. Tenant: ${apiKey.substring(0, 8)}...`);
+                        console.warn(`🔒 [Whitelabel] Plano '${tenantPlan}' não permite whitelabel. Tenant: ${formatTenantLogRef(apiKey, req.cliente?.id || req.session?.tenantId)}`);
                         return res.status(403).json({
                             success: false,
                             error: 'WhiteLabel disponível apenas nos planos Pro e Business. Faça upgrade em /pricing',
@@ -14490,7 +15739,7 @@ try {
                     wlResult = await whitelabelManager.getConfig(ctx._internalApiKey);
                     if (wlResult.success && !wlResult.isDefault) {
                         whitelabel = wlResult.settings || {};
-                        logger.info(`🎨 Whitelabel carregado via fallback tenant: ${maskApiKey(ctx._internalApiKey)}`);
+                        logger.info(`🎨 Whitelabel carregado via fallback tenant: ${formatTenantLogRef(ctx._internalApiKey, ctx.tenantId)}`);
                     }
                 }
             } catch (wlError) {
@@ -14618,14 +15867,15 @@ try {
                 });
             }
 
-            // 🔍 DIAG-SHORT-URL: Log para diagnóstico de criação (chave mascarada)
-            logger.info(`🔗 [CREATE-SHORT-URL] Recebido: robotName=${robotName || '(vazio)'}, salesUrl=${salesUrl ? salesUrl.substring(0, 40) : '(vazio)'}, tenant=${maskApiKey(apiKey)}`);
+            // 🔍 DIAG-SHORT-URL: Log detalhado de criação (sem expor credencial ou query/fragmento)
+            const _csuTenantRef = formatTenantLogRef(apiKey, req.tenantId || (req.session && req.session.tenantId));
+            logger.info(`🔗 [CREATE-SHORT-URL] Recebido: robotName=${robotName || '(vazio)'}, salesUrl=${salesUrl ? formatSafeLogUrl(salesUrl, '(vazio)') : '(vazio)'}, tenant=${_csuTenantRef}`);
 
             // 🔒 HOTFIX 11.3.1: Limpar cache de checkout ao criar novo assistente
             try {
                 if (_v113ClearCache && apiKey) {
                     _v113ClearCache(apiKey);
-                    logger.info(`[V11.3-HOTFIX] 🧹 Cache checkout limpo ao criar short URL (tenant=${maskApiKey(apiKey)})`);
+                    logger.info(`[V11.3-HOTFIX] 🧹 Cache checkout limpo ao criar short URL (tenant=${_csuTenantRef})`);
                 }
             } catch (_clearErr) { /* silencioso */ }
 
@@ -14654,7 +15904,7 @@ try {
                         const rows = countResult.rows || countResult;
                         const currentCount = parseInt(rows[0]?.count || '0');
                         if (currentCount >= maxChatbots) {
-                            logger.warn(`🚫 [BILLING] Limite de chatbots atingido: ${currentCount}/${maxChatbots} (tenant: ${maskApiKey(apiKey)} plano: ${subscription.planId})`);
+                            logger.warn(`🚫 [BILLING] Limite de chatbots atingido: ${currentCount}/${maxChatbots} (tenant: ${formatTenantLogRef(apiKey, req.tenantId || req.session?.tenantId)} plano: ${subscription.planId})`);
                             return res.status(429).json({
                                 success: false,
                                 error: `Limite de ${maxChatbots} chatbot(s) atingido para o plano ${plan?.name || 'Gratuito'}. Faça upgrade para criar mais.`,
@@ -14690,7 +15940,7 @@ try {
                 if (maxChatbots !== -1) { // -1 = ilimitado (enterprise)
                     const existingUrls = await DatabaseHelpers.getShortUrlsByApiKey(apiKey);
                     if (existingUrls.length >= maxChatbots) {
-                        console.warn(`⚠️ [Billing] Limite de chatbots atingido para tenant ${maskApiKey(apiKey)} (${existingUrls.length}/${maxChatbots})`);
+                        console.warn(`⚠️ [Billing] Limite de chatbots atingido para tenant ${formatTenantLogRef(apiKey, req.tenantId || req.session?.tenantId)} (${existingUrls.length}/${maxChatbots})`);
                         return res.status(429).json({
                             success: false,
                             error: `Limite de assistentes atingido para seu plano (${maxChatbots}). Faça upgrade para criar mais.`,
@@ -14779,7 +16029,7 @@ try {
             const shortUrl = `${protocol}://${host}/l/${shortCode}`;
             const calendarHash = schedulingManager ? schedulingManager.generatePublicHash(apiKey) : null;
 
-            logger.info(`✅ Short URL criado: ${shortUrl} para tenant ${maskApiKey(apiKey)}`);
+            logger.info(`✅ Short URL criado: ${formatSafeLogUrl(shortUrl)} para tenant ${formatTenantLogRef(apiKey, req.tenantId || req.session?.tenantId)}`);
 
             res.json({
                 success: true,
@@ -14863,7 +16113,7 @@ try {
                 // Silencioso — leads é best-effort
             }
 
-            console.log(`🤖 [Assistentes] GET - Tenant ${(apiKey || tenantUuid || '').substring(0, 8)}... → ${assistants.length} assistentes, ${totalLeads} leads`);
+            console.log(`🤖 [Assistentes] GET - Tenant ${formatTenantLogRef(apiKey, tenantUuid)} → ${assistants.length} assistentes, ${totalLeads} leads`);
             res.json({ success: true, assistants, total: assistants.length, totalLeads });
         } catch (error) {
             console.error('🤖 [Assistentes] Erro no GET:', error.message);
@@ -15045,7 +16295,7 @@ try {
                     const manager = getApiKeyManager();
                     const keyCheck = await manager.validateKey(apiKey);
                     if (!keyCheck.valid) {
-                        console.warn(`🚫 [SEC-05] Tentativa de confirm-checkout com apiKey inválida: ${apiKey.substring(0, 8)}...`);
+                        console.warn(`🚫 [SEC-05] Tentativa de confirm-checkout com apiKey inválida: ${formatTenantLogRef(apiKey)}`);
                         return res.status(401).json({ success: false, error: 'API Key inválida' });
                     }
                 } catch (authErr) {
@@ -15061,7 +16311,7 @@ try {
 
             // FIX V12.1: Passar salesUrl para isolamento por URL
             const saved = await _v113SaveCheckoutLink(db, apiKey, checkoutUrl, source || 'user_confirmed', true, salesUrl || null);
-            console.log(`[V12.1-AUDIT] 🔗 Checkout confirmado via API: tenant=${apiKey.substring(0, 8)}... url=${checkoutUrl.substring(0, 80)} salesUrl=${(salesUrl || 'default').substring(0, 60)}`);
+            console.log(`[V12.1-AUDIT] 🔗 Checkout confirmado via API: tenant=${formatTenantLogRef(apiKey)} url=${formatSafeLogUrl(checkoutUrl)} salesUrl=${salesUrl ? formatSafeLogUrl(salesUrl, 'default') : 'default'}`);
 
             // 🔒 HOTFIX 11.3.1: Limpar cache após confirmação para forçar refresh
             try {
@@ -15396,7 +16646,7 @@ try {
                     } else {
                         console.warn('  ⚠️ Não foi possível atualizar automaticamente.');
                         console.warn('  📋 AÇÃO MANUAL: Atualize a webhook URL na Evolution Go para:');
-                        console.warn(`     ${_sec10WebhookUrl}`);
+                        console.warn(`     ${_sec10AppUrl}/api/webhook/evolution?webhook_secret=***`);
                     }
 
                     console.log('  🔐 Auth: ATIVADA (timing-safe comparison)');
