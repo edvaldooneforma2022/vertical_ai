@@ -569,6 +569,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="12" rx="2" ry="2"></rect><line x1="3.5" y1="12" x2="20.5" y2="12"></line></svg>
           <span class="lm-label">Simulador</span>
         </button>
+        <button class="lm-nav-item" id="lm-nav-chat-live">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+          <span class="lm-label">Chat ao vivo</span>
+        </button>
         <div class="lm-nav-section">Relacionamento</div>
         <button class="lm-nav-item" id="lm-nav-crm">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
@@ -1477,6 +1481,7 @@
         <td><div class="lm-action-group" style="gap:6px;">
           <button class="lm-btn lm-${active?'danger':'primary'} lm-sm" onclick="lmToggleAssistant('${lmEscapeJs(a.shortCode)}', ${!active})">${active?'Desativar':'Publicar'}</button>
           <button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal('${lmEscapeJs(a.shortCode)}', '${lmEscapeJs(a.name||'')}', '${lmEscapeJs(a.salesUrl||'')}', '${lmEscapeJs(a.instructions||'')}', '${lmEscapeJs(a.salesMode||'auto')}')">Editar</button>
+          <button class="lm-btn lm-secondary lm-sm" onclick="window.open('/chat-vendedor?wlId=${lmEscapeJs(a.shortCode)}', '_blank')">Chat ao vivo</button>
         </div></td>
       </tr>`;
     }
@@ -3036,6 +3041,26 @@
     lmSetActiveNav('dashboard');
     lmLoadStats();
   })();
+</script>
+<script>
+(function(){
+  var btn=document.getElementById('lm-nav-chat-live');
+  if(!btn) return;
+  btn.addEventListener('click', async function(){
+    try {
+      var data=await lmApi('/api/assistants');
+      var list=data.assistants||[];
+      if(!list.length){ alert('Crie um assistente primeiro.'); return; }
+      if(list.length===1){ window.open('/chat-vendedor?wlId='+encodeURIComponent(list[0].shortCode),'_blank'); return; }
+      document.getElementById('lm-modalTitle').textContent='Chat ao vivo';
+      document.getElementById('lm-modalBody').innerHTML=list.map(function(a){
+        return '<button class="lm-btn lm-secondary" style="width:100%;margin:6px 0;" onclick="window.open(\'/chat-vendedor?wlId='+encodeURIComponent(a.shortCode)+'\',\'_blank\'); lmCloseModal();">'+lmEscapeHtml(a.name||a.shortCode)+'</button>';
+      }).join('');
+      document.getElementById('lm-modalFooter').innerHTML='<button class="lm-btn lm-secondary" onclick="lmCloseModal()">Fechar</button>';
+      document.getElementById('lm-modalOverlay').classList.add('lm-open');
+    } catch(e){ alert(e.message); }
+  });
+})();
 </script>
 </body>
 </html>
