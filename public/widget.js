@@ -1862,46 +1862,38 @@
         },
 
         // Upload selected attachments to /api/chat-vendedor/attachment
-        uploadSelectedAttachments: function () {
+        uploadSelectedAttachments: async function () {
             var self = this;
-            return new Promise(function (resolve, reject) {
-                if (self.selectedAttachments.length === 0) return resolve([]);
-                var uploaded = 0;
-                var ids = [];
-                var errors = [];
-                self.selectedAttachments.forEach(function (att, idx) {
-                    if (att.uploaded && att.id) { ids.push(att.id); uploaded++; if (uploaded === self.selectedAttachments.length) resolve(ids); return; }
-                    var formData = new FormData();
-                    formData.append('file', att.file, att.file.name);
-                    fetch(self.config.apiBase + '/api/chat-vendedor/attachment', {
+            if (self.selectedAttachments.length === 0) return [];
+            var ids = [];
+            for (var i = 0; i < self.selectedAttachments.length; i++) {
+                var att = self.selectedAttachments[i];
+                if (att.uploaded && att.id) { ids.push(att.id); continue; }
+                try {
+                    var buffer = await att.file.arrayBuffer();
+                    var resp = await fetch(self.config.apiBase + '/api/chat-vendedor/attachment', {
                         method: 'POST',
                         headers: Object.assign({
                             'x-visitor-id': self.visitorId,
                             'x-conversation-id': self.conversationId,
                             'x-filename': att.file.name || 'anexo'
                         }, self._attachmentAuthHeaders()),
-                        body: formData
-                    }).then(function (resp) {
-                        return resp.json();
-                    }).then(function (data) {
-                        if (!data.success || !data.attachment || !data.attachment.id) throw new Error(data.error || 'Upload falhou');
-                        att.uploaded = true;
-                        att.id = data.attachment.id;
-                        att.mime = data.attachment.mime || att.file.type;
-                        att.name = data.attachment.name || att.file.name;
-                        att.url = data.attachment.url || (self.config.apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(self.visitorId) + '&conversationId=' + encodeURIComponent(self.conversationId) + (self.token ? '&publicChatToken=' + encodeURIComponent(self.token) : (self.config.shortCode || self.config.wlId || self.config.chatbotId ? '&shortCode=' + encodeURIComponent(self.config.shortCode || self.config.wlId || self.config.chatbotId) : '')));
-                        ids.push(att.id);
-                        uploaded++;
-                        if (uploaded === self.selectedAttachments.length) resolve(ids);
-                    }).catch(function (err) {
-                        errors.push(err);
-                        uploaded++;
-                        if (uploaded === self.selectedAttachments.length) {
-                            if (errors.length > 0) reject(errors[0]); else resolve(ids);
-                        }
+                        body: buffer
                     });
-                });
-            });
+                    var data = await resp.json();
+                    if (!data.success || !data.attachment || !data.attachment.id) throw new Error(data.error || 'Upload falhou');
+                    att.uploaded = true;
+                    att.id = data.attachment.id;
+                    att.mime = data.attachment.mime || att.file.type;
+                    att.name = data.attachment.name || att.file.name;
+                    att.url = data.attachment.url || (self.config.apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(self.visitorId) + '&conversationId=' + encodeURIComponent(self.conversationId) + (self.token ? '&publicChatToken=' + encodeURIComponent(self.token) : (self.config.shortCode || self.config.wlId || self.config.chatbotId ? '&shortCode=' + encodeURIComponent(self.config.shortCode || self.config.wlId || self.config.chatbotId) : '')));
+                    ids.push(att.id);
+                } catch (err) {
+                    console.error('Failed to upload attachments:', err);
+                    throw err;
+                }
+            }
+            return ids;
         },
 
         // Handle file selection from input

@@ -14764,8 +14764,7 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                     alert('Arquivo muito grande: ' + file.name + ' (máx. 10MB).');
                     continue;
                 }
-                const arrayBuffer = await file.arrayBuffer();
-                const buffer = Buffer.from(arrayBuffer);
+                const buffer = await file.arrayBuffer();
                 selectedAttachments.push({ file: file, buffer: buffer, uploaded: false, id: null });
                 renderAttachPreview();
             }

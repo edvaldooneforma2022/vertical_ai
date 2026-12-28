@@ -1051,8 +1051,7 @@ let calendarHash = null;
             for (var i = 0; i < selectedAttachments.length; i++) {
                 var att = selectedAttachments[i];
                 if (att.uploaded && att.id) { ids.push(att.id); continue; }
-                var formData = new FormData();
-                formData.append('file', att.file, att.file.name);
+                var buffer = await att.file.arrayBuffer();
                 try {
                     var resp = await fetch(apiBase + '/api/chat-vendedor/attachment', {
                         method: 'POST',
@@ -1061,7 +1060,7 @@ let calendarHash = null;
                             'x-conversation-id': conversationId,
                             'x-filename': att.file.name || 'anexo'
                         }, this._attachmentAuthHeadersV2()),
-                        body: formData
+                        body: buffer
                     });
                     var data = await resp.json();
                     if (!data.success || !data.attachment || !data.attachment.id) throw new Error(data.error || 'Upload falhou');
