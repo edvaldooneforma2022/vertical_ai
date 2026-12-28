@@ -5898,6 +5898,7 @@ app.get('/chat-vendedor', async (req, res) => {
 });
 
 const { createStandaloneChatRoutes } = require('./lib/standalone-chat-routes');
+const chatVendedorStore = require('./lib/chat-vendedor-store');
 app.use('/api/chat-vendedor', createStandaloneChatRoutes({
     resolvePublicAssistantContext,
     resolveFromPublicChatToken,
@@ -11903,6 +11904,64 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         // [FASE 2C.2B-3] Construir identidade canônica UMA ÚNICA VEZ na fronteira autenticada
         const identityKey = resolveIdentityKey(tenantId, leadId, conversationId);
 
+        // ===== ANEXOS/MULTIMIDIA (LINK CURTO, WIDGET V1/V2) =====
+        const visitorId = (typeof body.visitorId === 'string' && body.visitorId.trim())
+            ? body.visitorId.trim()
+            : (req.get('x-visitor-id') || '');
+        const attachmentsRaw = Array.isArray(body.attachments) ? body.attachments : [];
+        let validatedAttachments = [];
+        let attachmentTextBlock = '';
+        let enrichedMessage = (typeof message === 'string' ? message : '');
+
+        if (attachmentsRaw.length > 0) {
+            if (attachmentsRaw.length > chatVendedorStore.MAX_ATTACHMENTS) {
+                return res.status(400).json({ success: false, error: 'Maximo de 3 anexos por mensagem.' });
+            }
+            if (!chatVendedorStore.isValidVisitor(visitorId) || !chatVendedorStore.isValidConversation(conversationId)) {
+                return res.status(400).json({ success: false, error: 'Identificacao de visitante ou conversa invalida.' });
+            }
+            for (const item of attachmentsRaw) {
+                const attachmentId = typeof item === 'string' ? item : (item && item.id);
+                if (!chatVendedorStore.isValidId(attachmentId)) {
+                    return res.status(400).json({ success: false, error: 'Anexo invalido.' });
+                }
+                let readResult;
+                try {
+                    readResult = chatVendedorStore.readAttachment(attachmentId, { tenantId, conversationId, visitorId });
+                } catch (attErr) {
+                    return res.status(attErr && attErr.status ? attErr.status : 400).json({
+                        success: false,
+                        error: attErr && attErr.message ? attErr.message : 'Anexo invalido.',
+                        code: attErr && attErr.code ? attErr.code : 'INVALID_ATTACHMENT'
+                    });
+                }
+                const meta = readResult.metadata;
+                validatedAttachments.push(chatVendedorStore.publicAttachment(meta));
+
+                let extracted = '';
+                if (meta.mime && meta.mime.startsWith('image/')) {
+                    try {
+                        const Tesseract = require('tesseract.js');
+                        const ocrPromise = Tesseract.recognize(readResult.buffer, 'por+eng', { logger: () => {} })
+                            .then((r) => (r && r.data && r.data.text) ? String(r.data.text).replace(/\s+/g, ' ').trim() : '')
+                            .catch(() => '');
+                        const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(''), 20000));
+                        extracted = await Promise.race([ocrPromise, timeoutPromise]);
+                        if (extracted && extracted.length < 5) extracted = '';
+                    } catch (_) {
+                        extracted = '';
+                    }
+                } else if (meta.mime === 'application/pdf') {
+                    extracted = '[PDF anexado - conteudo nao extraivel automaticamente nesta versao]';
+                }
+                attachmentTextBlock += '\n\n[Anexo: ' + meta.displayName + ' (' + meta.mime + ', ' + meta.size + ' bytes)]\n' +
+                    (extracted ? extracted : '[sem texto extraido]');
+            }
+            if (validatedAttachments.length > 0) {
+                enrichedMessage = (enrichedMessage || '') + attachmentTextBlock;
+            }
+        }
+
         // [FASE A1] Resolver sales_mode: autoridade do assistente (banco); body/env só se não houver valor persistido
         const _intShortCode = req._publicAssistantContext?.shortCode || body?.shortCode || body?.shortId || body?.wlId || body?.assistantId;
         let _intDbSalesMode = null;
@@ -11936,10 +11995,10 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
             console.warn('[SALESMODE-FLOW] Erro ao extrair salesMode (chat-inteligente, fallback: auto):', _smErr.message);
         }
 
-        if (!message) {
+        if (!message && !(Array.isArray(body.attachments) && body.attachments.length > 0)) {
             return res.status(400).json({
                 success: false,
-                error: "Mensagem é obrigatória"
+                error: "Mensagem e obrigatoria"
             });
         }
 
@@ -12583,7 +12642,7 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
                     processedPageData.conversationId = conversationId;
                 }
             } catch (_bikInjectErr) { /* silencioso */ }
-            const respostaIA = await generateAIResponse(message, processedPageData || {}, [], instructions, effectiveLeadId || leadId, apiKey, robotName || null, tenantId, identityKey);
+            const respostaIA = await generateAIResponse(enrichedMessage || message, processedPageData || {}, [], instructions, effectiveLeadId || leadId, apiKey, robotName || null, tenantId, identityKey);
 
             // 🎯 FEATURE_CLEAN_CHAT_V2: Pular pós-processamento emocional quando flag ativa
             if (process.env.FEATURE_CLEAN_CHAT_V2 === 'true' || (featureFlags && featureFlags.isEnabled && featureFlags.isEnabled('FEATURE_CLEAN_CHAT_V2'))) {
@@ -13605,9 +13664,32 @@ app.post("/api/process-chat-inteligente", ...[billingMiddleware].filter(Boolean)
         // CRÍTICO: Roda DEPOIS de todo pós-processamento (Decision Engine, V12, V15, V19, V21)
         finalResponse = cleanBrokenEmojis(finalResponse);
 
+        // Registrar referencias de anexos no historico compartilhado (quando aplicavel)
+        if (validatedAttachments.length > 0 && chatVendedorStore.isValidVisitor(visitorId) && chatVendedorStore.isValidConversation(conversationId)) {
+            try {
+                const _histUser = {
+                    role: 'user',
+                    content: (typeof message === 'string' && message.trim()) ? message.trim() : ' ',
+                    attachments: validatedAttachments.map(chatVendedorStore.publicAttachment),
+                    createdAt: new Date().toISOString()
+                };
+                const _histBot = {
+                    role: 'assistant',
+                    content: String(finalResponse || '').trim() || ' ',
+                    attachments: [],
+                    createdAt: new Date().toISOString()
+                };
+                chatVendedorStore.appendMessage(tenantId, conversationId, visitorId, _histUser);
+                chatVendedorStore.appendMessage(tenantId, conversationId, visitorId, _histBot);
+            } catch (histErr) {
+                console.warn('[ATTACHMENTS] Falha ao registrar historico de anexos:', histErr && histErr.message);
+            }
+        }
+
         return res.json({
             success: true,
             response: finalResponse,
+            attachments: validatedAttachments,
             cta: _intCta,
             calendarHash: mainFlowCalendarHash,
             inteligenciasDetectadas: inteligencias,
@@ -14094,6 +14176,12 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         .send-button{background:linear-gradient(135deg,${primaryColor} 0%,${secondaryColor} 100%);border:none;border-radius:50%;width:50px;height:50px;color:white;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.3s}
         .send-button:hover{transform:scale(1.05);box-shadow:0 5px 15px rgba(59,130,246,0.4)}
         .send-button:disabled{opacity:0.6;cursor:not-allowed;transform:none}
+        .attach-button{background:transparent;border:1px solid #e2e8f0;border-radius:10px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#64748b;font-size:16px}
+        .attach-button:hover{background:#f1f5f9;border-color:#cbd5e1;color:#3b82f6}
+        .attach-button:disabled{opacity:.6;cursor:not-allowed}
+        .lm-attach-preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+        .lm-chip{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #e2e8f0;border-radius:999px;font-size:12px;background:#f8fafc}
+        .lm-chip button{border:none;background:transparent;cursor:pointer;color:#ef4444;font-size:14px;padding:0 4px}
         .typing-indicator{display:none;align-items:center;gap:5px;color:#64748b;font-size:0.9rem;margin-top:10px}
         .typing-dot{width:8px;height:8px;background:#64748b;border-radius:50%;animation:typing 1.4s infinite}
         .typing-dot:nth-child(2){animation-delay:0.2s}
@@ -14196,6 +14284,9 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
             <div class="chat-message bot">${safeHtmlWelcomeMessage}</div>
         </div>
         <div class="chat-input-container" id="chatInputContainer" style="display:none">
+            <input type="file" id="lmFileInput" multiple accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
+            <div class="lm-attach-preview" id="lmAttachPreview" style="display:none"></div>
+            <button class="attach-button" id="lmAttachButton" type="button" title="Anexar arquivo"><i class="fas fa-paperclip"></i></button>
             <input type="text" class="chat-input" id="messageInput" placeholder="Digite sua mensagem..." autocomplete="off">
             <button class="send-button" id="sendButton"><i class="fas fa-paper-plane"></i></button>
         </div>
@@ -14217,6 +14308,9 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         const typingIndicator = document.getElementById('typingIndicator');
         const leadForm = document.getElementById('leadForm');
         const chatInputContainer = document.getElementById('chatInputContainer');
+        const lmFileInput = document.getElementById('lmFileInput');
+        const lmAttachPreview = document.getElementById('lmAttachPreview');
+        const lmAttachButton = document.getElementById('lmAttachButton');
         const startChatBtn = document.getElementById('startChat');
         let leadId = null;
         const publicShortCode = "${safeShortCode}";
@@ -14248,6 +14342,10 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         }
         // 🔥 [V9.6] conversationId FIXO por sessão (antes era Date.now() por mensagem, quebrando contexto)
         const sessionConversationId = 'chatbot_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+        const sessionVisitorId = 'visitor_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+        const chatVendedorStoreMaxAttachments = 3;
+        const chatVendedorStoreMaxFileSize = 10 * 1024 * 1024;
+        let selectedAttachments = [];
         let agendamentoAtivo = false;
         let schedSlots = null;
         let schedSelectedDate = null;
@@ -14648,14 +14746,114 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
             });
         }
 
+        // ðŸ”¥ ANEXOS â€” abrir seletor de arquivos
+        lmAttachButton.addEventListener('click', function() {
+            if (lmFileInput) lmFileInput.click();
+        });
+
+        // ðŸ”¥ ANEXOS â€” selecionar arquivos e gerar preview
+        lmFileInput.addEventListener('change', async function() {
+            const files = Array.from(lmFileInput.files || []);
+            if (files.length === 0) return;
+            if (selectedAttachments.length + files.length > chatVendedorStoreMaxAttachments) {
+                alert('Máximo de ' + chatVendedorStoreMaxAttachments + ' anexos por mensagem.');
+                return;
+            }
+            for (const file of files) {
+                if (file.size > chatVendedorStoreMaxFileSize) {
+                    alert('Arquivo muito grande: ' + file.name + ' (máx. 10MB).');
+                    continue;
+                }
+                const arrayBuffer = await file.arrayBuffer();
+                const buffer = Buffer.from(arrayBuffer);
+                selectedAttachments.push({ file: file, buffer: buffer, uploaded: false, id: null });
+                renderAttachPreview();
+            }
+            lmFileInput.value = '';
+        });
+
+        function renderAttachPreview() {
+            if (!lmAttachPreview) return;
+            lmAttachPreview.innerHTML = '';
+            if (selectedAttachments.length === 0) {
+                lmAttachPreview.style.display = 'none';
+                return;
+            }
+            lmAttachPreview.style.display = 'flex';
+            selectedAttachments.forEach(function(att, idx) {
+                const chip = document.createElement('div');
+                chip.className = 'lm-chip';
+                chip.title = att.file.name + ' (' + (att.file.size / 1024).toFixed(1) + ' KB)';
+                chip.innerHTML = '<span>' + escapeHtml(att.file.name) + '</span><button type="button" data-idx="' + idx + '">×</button>';
+                chip.querySelector('button').addEventListener('click', function() {
+                    selectedAttachments.splice(idx, 1);
+                    renderAttachPreview();
+                });
+                lmAttachPreview.appendChild(chip);
+            });
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            var div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // ðŸ”¥ ANEXOS â€” upload dos anexos selecionados antes de enviar
+        async function uploadSelectedAttachments() {
+            const ids = [];
+            for (const att of selectedAttachments) {
+                if (att.uploaded && att.id) { ids.push(att.id); continue; }
+                try {
+                    const resp = await fetch('/api/chat-vendedor/attachment', {
+                        method: 'POST',
+                        headers: Object.assign({
+                            'x-visitor-id': sessionVisitorId,
+                            'x-conversation-id': sessionConversationId,
+                            'x-filename': att.file.name || 'anexo',
+                            'x-short-code': publicShortCode,
+                            'x-public-chat-token': publicChatToken
+                        }),
+                        body: att.buffer
+                    });
+                    const data = await resp.json();
+                    if (!data.success || !data.attachment || !data.attachment.id) throw new Error(data.error || 'Upload falhou');
+                    att.uploaded = true;
+                    att.id = data.attachment.id;
+                    ids.push(att.id);
+                } catch (e) {
+                    console.error('[ATTACH] upload error:', e);
+                    throw e;
+                }
+            }
+            return ids;
+        }
+
         // 🎯 BUG-FIX-006/007: Processar URLs como botões CTA clicáveis
         ${PROCESS_MESSAGE_CONTENT_JS}
 
-        function addMessage(text, isUser = false) {
+        function addMessage(text, isUser = false, attachments = []) {
             const messageDiv = document.createElement('div');
-            messageDiv.className = \`chat-message \${isUser ? 'user' : 'bot'}\`;
+            messageDiv.className = 'chat-message ' + (isUser ? 'user' : 'bot');
             if (isUser) {
                 messageDiv.textContent = text;
+                if (attachments && attachments.length > 0) {
+                    const attachDiv = document.createElement('div');
+                    attachDiv.className = 'lm-attach-preview';
+                    attachments.forEach(function(att) {
+                        var isImage = att.mime && att.mime.indexOf('image/') === 0;
+                        var chip = document.createElement('div');
+                        chip.className = 'lm-chip';
+                        if (isImage) {
+                            chip.innerHTML = '<img src="' + escapeHtml(att.url) + '" style="width:28px;height:28px;border-radius:6px;margin-right:6px" alt="' + escapeHtml(att.name) + '"><span>' + escapeHtml(att.name) + '</span><a href="' + escapeHtml(att.url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Abrir</a>';
+                        } else {
+                            chip.innerHTML = '<span style="margin-right:6px">ðŸ‡ªðŸ‡°</span><span>' + escapeHtml(att.name) + '</span><a href="' + escapeHtml(att.url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
+                        }
+                        attachDiv.appendChild(chip);
+                    });
+                    messageDiv.appendChild(attachDiv);
+                }
             } else {
                 // SAFE PATCH - SCHED-011: Detectar marcador de calendário
                 if (text && text.indexOf('[CALENDAR_WIDGET]') !== -1) {
@@ -14700,9 +14898,33 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
 
         async function sendMessage() {
             const message = messageInput.value.trim();
-            if (!message) return;
-            addMessage(message, true);
+            if (!message && selectedAttachments.length === 0) return;
+            const attachIds = await uploadSelectedAttachments();
+            addMessage(message, true, attachIds.map(function(id) { return { id: id, name: '', mime: '', url: '' }; }));
+            // Re-render with real attachment metadata after upload
+            const lastUserMsg = chatMessages.querySelector('.chat-message.user:last-child');
+            if (lastUserMsg) {
+                var existingPreview = lastUserMsg.querySelector('.lm-attach-preview');
+                if (existingPreview) existingPreview.remove();
+                var attachDiv = document.createElement('div');
+                attachDiv.className = 'lm-attach-preview';
+                selectedAttachments.forEach(function(att) {
+                    var isImage = att.file && att.file.type && att.file.type.indexOf('image/') === 0;
+                    var url = '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(sessionVisitorId) + '&conversationId=' + encodeURIComponent(sessionConversationId) + (publicShortCode ? '&shortCode=' + encodeURIComponent(publicShortCode) : (publicChatToken ? '&publicChatToken=' + encodeURIComponent(publicChatToken) : ''));
+                    var chip = document.createElement('div');
+                    chip.className = 'lm-chip';
+                    if (isImage) {
+                        chip.innerHTML = '<img src="' + escapeHtml(url) + '" style="width:28px;height:28px;border-radius:6px;margin-right:6px" alt="' + escapeHtml(att.file.name) + '"><span>' + escapeHtml(att.file.name) + '</span><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Abrir</a>';
+                    } else {
+                        chip.innerHTML = '<span style="margin-right:6px">ðŸ‡ªðŸ‡°</span><span>' + escapeHtml(att.file.name) + '</span><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
+                    }
+                    attachDiv.appendChild(chip);
+                });
+                lastUserMsg.appendChild(attachDiv);
+            }
             messageInput.value = '';
+            selectedAttachments = [];
+            renderAttachPreview();
             sendButton.disabled = true;
             typingIndicator.style.display = 'flex';
             try {
@@ -14711,17 +14933,20 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(Object.assign({
                         message: message,
+                        attachments: attachIds,
                         pageData: pageData,
                         robotName: robotName,
                         instructions: customInstructions,
                         conversationId: sessionConversationId,
+                        visitorId: sessionVisitorId,
                         leadId: leadId
                     }, _getPublicAuthPayload()))
                 });
                 const data = await response.json();
                 if (data.success) {
                     if (data.calendarHash) cachedCalendarHash = data.calendarHash;
-                    addMessage(data.response, false);
+                    var botAttachments = Array.isArray(data.attachments) ? data.attachments : [];
+                    addMessage(data.response, false, botAttachments);
                     // 🎯 CHAT FIRST: Verificar se o backend sinalizou captura
                     if (CHAT_FIRST && data.leadCapture && data.leadCapture.shouldCapture && !inlineCaptured) {
                         setTimeout(function() { showInlineCapture(data.leadCapture.captureMessage); }, 800);
@@ -14742,6 +14967,10 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         messageInput.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') sendMessage();
         });
+        messageInput.addEventListener('input', function() {
+            sendButton.disabled = (messageInput.value.trim() === '' && selectedAttachments.length === 0);
+        });
+        if (lmAttachButton) lmAttachButton.disabled = false;
 
         // Auto-focus: Chat First não foca nada na warming, Legado foca no nome
         if (!CHAT_FIRST) { try { document.getElementById('leadName').focus(); } catch(e) {} }

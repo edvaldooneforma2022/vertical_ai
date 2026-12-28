@@ -388,6 +388,67 @@
             transform: none;
         }
 
+        .lm-attach-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 1px solid #e5e7eb;
+            background: #f9fafb;
+            color: #6b7280;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .lm-attach-btn:hover {
+            border-color: ${primaryColor};
+            color: ${primaryColor};
+            background: white;
+        }
+
+        .lm-attach-preview {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .lm-chip-v2 {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border: 1px solid #e5e7eb;
+            border-radius: 999px;
+            font-size: 12px;
+            background: #f8fafc;
+            color: #374151;
+            max-width: 150px;
+            overflow: hidden;
+        }
+
+        .lm-chip-v2 button {
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            color: #ef4444;
+            font-size: 16px;
+            padding: 0 4px;
+            line-height: 1;
+        }
+
+        .lm-chip-v2 img {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+            margin-right: 6px;
+            object-fit: cover;
+            flex-shrink: 0;
+        }
+
         .lm-send-btn svg {
             width: 20px;
             height: 20px;
@@ -567,6 +628,8 @@
 
                 <!-- Input -->
                 <div class="lm-chat-input-area">
+                    <input type="file" id="lmFileInputV2" multiple accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
+                    <button class="lm-attach-btn" id="lmAttachBtnV2" title="Anexar arquivo"><span>📎</span></button>
                     <input type="text" class="lm-chat-input" id="lmInput" placeholder="Escreva sua mensagem..." autocomplete="off">
                     <button class="lm-send-btn" id="lmSendBtn" onclick="window.LMWidget.send()">
                         <svg viewBox="0 0 24 24" fill="currentColor">
@@ -574,6 +637,7 @@
                         </svg>
                     </button>
                 </div>
+                <div class="lm-attach-preview" id="lmAttachPreviewV2" style="display:none;gap:8px;margin:8px 0 0 0;"></div>
             </div>
         </div>
     `;
@@ -584,12 +648,14 @@
     document.body.appendChild(container.firstElementChild);
 
     // Estado do Widget
-    let isOpen = false;
-    let leadId = null;
-    let leadCaptured = false;
-    let conversationId = 'lm_' + Date.now();
-    // SAFE PATCH - CALENDAR-V2-002: Hash do calendário
-    let calendarHash = null;
+let isOpen = false;
+let leadId = null;
+let leadCaptured = false;
+let conversationId = 'lm_' + Date.now();
+let visitorId = 'visitor_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+let selectedAttachments = [];
+// SAFE PATCH - CALENDAR-V2-002: Hash do calendário
+let calendarHash = null;
 
     // Elementos
     const chatWindow = document.getElementById('lmChatWindow');
@@ -599,6 +665,9 @@
     const input = document.getElementById('lmInput');
     const sendBtn = document.getElementById('lmSendBtn');
     const typing = document.getElementById('lmTyping');
+    const lmFileInputV2 = document.getElementById('lmFileInputV2');
+    const lmAttachBtnV2 = document.getElementById('lmAttachBtnV2');
+    const lmAttachPreviewV2 = document.getElementById('lmAttachPreviewV2');
 
     // API do Widget
     window.LMWidget = {
@@ -633,7 +702,7 @@
             }
         },
 
-        addMessage: function (text, isUser) {
+        addMessage: function (text, isUser, attachments) {
             const msgDiv = document.createElement('div');
             msgDiv.className = 'lm-message ' + (isUser ? 'lm-user' : 'lm-bot');
             if (isUser) {
@@ -672,6 +741,29 @@
                     msgDiv.textContent = text;
                 }
             }
+
+            // Render attachment chips
+            if (attachments && attachments.length > 0) {
+                var ap = document.createElement('div');
+                ap.className = 'lm-attach-preview';
+                attachments.forEach(function (att) {
+                    var isImage = att.mime && att.mime.indexOf('image/') === 0;
+                    var url = att.url || (att.id ? (apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(visitorId) + '&conversationId=' + encodeURIComponent(conversationId) + (widgetToken ? '&publicChatToken=' + encodeURIComponent(widgetToken) : (shortCode ? '&shortCode=' + encodeURIComponent(shortCode) : ''))) : '');
+                    var name = att.name || 'anexo';
+                    var chip = document.createElement('div');
+                    chip.className = 'lm-chip-v2';
+                    if (isImage && url) {
+                        chip.innerHTML = '<img src="' + url + '" alt="' + name + '"><span>' + name + '</span>';
+                    } else if (url) {
+                        chip.innerHTML = '<span style="margin-right:6px">📄</span><span>' + name + '</span><a href="' + url + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
+                    } else {
+                        chip.innerHTML = '<span>' + name + '</span>';
+                    }
+                    ap.appendChild(chip);
+                });
+                msgDiv.appendChild(ap);
+            }
+
             messages.appendChild(msgDiv);
             messages.scrollTop = messages.scrollHeight;
         },
@@ -763,7 +855,7 @@
 
         send: async function () {
             const message = input.value.trim();
-            if (!message) return;
+            if (!message && selectedAttachments.length === 0) return;
 
             // Verificar se precisa capturar lead
             if (!leadCaptured) {
@@ -771,10 +863,41 @@
                 return;
             }
 
-            this.addMessage(message, true);
-            input.value = '';
-            sendBtn.disabled = true;
-            typing.classList.add('lm-active');
+            try {
+                const attachIds = await this.uploadSelectedAttachments();
+                this.addMessage(message, true, attachIds.map(function (id) { return { id: id, name: '', mime: '', url: '' }; }));
+                var lastUser = messages.querySelector('.lm-message.lm-user:last-child');
+                if (lastUser) {
+                    var oldPrev = lastUser.querySelector('.lm-attach-preview');
+                    if (oldPrev) oldPrev.remove();
+                    var ap = document.createElement('div');
+                    ap.className = 'lm-attach-preview';
+                    selectedAttachments.forEach(function (att) {
+                        var isImage = att.file && att.file.type && att.file.type.indexOf('image/') === 0;
+                        var url = apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(visitorId) + '&conversationId=' + encodeURIComponent(conversationId) + (widgetToken ? '&publicChatToken=' + encodeURIComponent(widgetToken) : (shortCode ? '&shortCode=' + encodeURIComponent(shortCode) : ''));
+                        var chip = document.createElement('div');
+                        chip.className = 'lm-chip-v2';
+                        if (isImage) {
+                            chip.innerHTML = '<img src="' + url + '" alt="' + att.file.name + '"><span>' + att.file.name + '</span>';
+                        } else {
+                            chip.innerHTML = '<span style="margin-right:6px">📄</span><span>' + att.file.name + '</span><a href="' + url + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
+                        }
+                        ap.appendChild(chip);
+                    });
+                    lastUser.appendChild(ap);
+                }
+                input.value = '';
+                selectedAttachments = [];
+                renderAttachPreviewV2();
+                sendBtn.disabled = true;
+                typing.classList.add('lm-active');
+            } catch (uErr) {
+                typing.classList.remove('lm-active');
+                sendBtn.disabled = false;
+                this.addMessage('Falha ao enviar anexo. Tente novamente.', false);
+                console.error('Upload error:', uErr);
+                return;
+            }
 
             // 🔍 V9.1: Auto-detect checkout link from page
             var _detectedCheckout = null;
@@ -812,7 +935,9 @@
                     instructions: instructions,
                     salesMode: salesMode,
                     conversationId: conversationId,
-                    leadId: leadId
+                    visitorId: visitorId,
+                    leadId: leadId,
+                    attachments: attachIds
                 };
                 if (shortCode) chatPayload.shortCode = shortCode;
                 if (widgetToken) chatPayload.widgetToken = widgetToken;
@@ -844,7 +969,7 @@
                             }
                         } catch (hashErr) { console.warn('⚠️ [CALENDAR-V2-005]:', hashErr.message); }
                     }
-                    this.addMessage(data.response, false);
+                    this.addMessage(data.response, false, Array.isArray(data.attachments) ? data.attachments : []);
                 } else {
                     this.addMessage('Desculpe, tive um problema. Pode repetir?', false);
                 }
@@ -856,7 +981,104 @@
 
             sendBtn.disabled = false;
             input.focus();
+        },
+
+        // Handle file selection
+        handleFileSelect: function (files) {
+            if (!files || files.length === 0) return;
+            var maxAttachments = 3;
+            var maxFileSize = 10 * 1024 * 1024;
+            if (selectedAttachments.length + files.length > maxAttachments) {
+                this.showErrorV2 ? this.showErrorV2('Máximo de ' + maxAttachments + ' anexos.') : alert('Máximo de ' + maxAttachments + ' anexos.');
+                return;
+            }
+            for (var i = 0; i < files.length; i++) {
+                var file = files[i];
+                if (file.size > maxFileSize) {
+                    this.showErrorV2 ? this.showErrorV2('Arquivo muito grande: ' + file.name + ' (máx. 10MB).') : alert('Arquivo muito grande: ' + file.name);
+                    continue;
+                }
+                selectedAttachments.push({ file: file, uploaded: false, id: null });
+            }
+            renderAttachPreviewV2();
+        },
+
+        // Render attachment preview chips
+        renderAttachPreviewV2: function () {
+            if (!lmAttachPreviewV2) return;
+            lmAttachPreviewV2.innerHTML = '';
+            if (selectedAttachments.length === 0) {
+                lmAttachPreviewV2.style.display = 'none';
+                return;
+            }
+            lmAttachPreviewV2.style.display = 'flex';
+            selectedAttachments.forEach(function (att, idx) {
+                var chip = document.createElement('div');
+                chip.className = 'lm-chip-v2';
+                var isImage = att.file && att.file.type && att.file.type.indexOf('image/') === 0;
+                var name = att.file ? att.file.name : 'anexo';
+                var html = '<span>' + name + '</span><button type="button" data-idx="' + idx + '">×</button>';
+                chip.innerHTML = html;
+                if (isImage && att.file) {
+                    var img = document.createElement('img');
+                    img.src = URL.createObjectURL(att.file);
+                    img.alt = name;
+                    chip.insertBefore(img, chip.firstChild);
+                }
+                chip.querySelector('button').addEventListener('click', function () {
+                    var removeIdx = parseInt(this.getAttribute('data-idx'), 10);
+                    if (!isNaN(removeIdx)) {
+                        selectedAttachments.splice(removeIdx, 1);
+                        renderAttachPreviewV2();
+                    }
+                });
+                lmAttachPreviewV2.appendChild(chip);
+            });
+        },
+
+        // Auth headers for chat-vendedor attachment endpoints
+        _attachmentAuthHeadersV2: function () {
+            var h = {};
+            if (widgetToken) h['x-public-chat-token'] = widgetToken;
+            if (shortCode) h['x-short-code'] = shortCode;
+            return h;
+        },
+
+        // Upload selected attachments to /api/chat-vendedor/attachment
+        uploadSelectedAttachments: async function () {
+            if (selectedAttachments.length === 0) return [];
+            var ids = [];
+            for (var i = 0; i < selectedAttachments.length; i++) {
+                var att = selectedAttachments[i];
+                if (att.uploaded && att.id) { ids.push(att.id); continue; }
+                var formData = new FormData();
+                formData.append('file', att.file, att.file.name);
+                try {
+                    var resp = await fetch(apiBase + '/api/chat-vendedor/attachment', {
+                        method: 'POST',
+                        headers: Object.assign({
+                            'x-visitor-id': visitorId,
+                            'x-conversation-id': conversationId,
+                            'x-filename': att.file.name || 'anexo'
+                        }, this._attachmentAuthHeadersV2()),
+                        body: formData
+                    });
+                    var data = await resp.json();
+                    if (!data.success || !data.attachment || !data.attachment.id) throw new Error(data.error || 'Upload falhou');
+                    att.uploaded = true;
+                    att.id = data.attachment.id;
+                    att.mime = data.attachment.mime || att.file.type;
+                    att.name = data.attachment.name || att.file.name;
+                    att.url = data.attachment.url || (apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(visitorId) + '&conversationId=' + encodeURIComponent(conversationId) + (widgetToken ? '&publicChatToken=' + encodeURIComponent(widgetToken) : (shortCode ? '&shortCode=' + encodeURIComponent(shortCode) : '')));
+                    ids.push(att.id);
+                } catch (e) {
+                    console.error('[ATTACH-V2] upload error:', e);
+                    throw e;
+                }
+            }
+            return ids;
         }
+
     };
 
     // Event Listeners
@@ -865,6 +1087,18 @@
             window.LMWidget.send();
         }
     });
+
+    // Attach button + file input
+    if (lmAttachBtnV2) {
+        lmAttachBtnV2.addEventListener('click', function () {
+            if (lmFileInputV2) lmFileInputV2.click();
+        });
+    }
+    if (lmFileInputV2) {
+        lmFileInputV2.addEventListener('change', function () {
+            window.LMWidget.handleFileSelect(this.files);
+        });
+    }
 
     // Esconder tooltip após alguns segundos
     setTimeout(() => {

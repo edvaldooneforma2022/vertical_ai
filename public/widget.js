@@ -58,6 +58,10 @@
         leadCaptured: false,
         leadId: null,
 
+        // Attachment state
+        visitorId: 'visitor_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
+        selectedAttachments: [],
+
         // Security configuration
         security: {
             maxMessageLength: 500,
@@ -441,6 +445,8 @@
 
                     <div class="lm-chat-input">
                         <div class="lm-input-group">
+                            <input type="file" id="lm-file-input" multiple accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
+                            <button id="lm-attach-button" class="lm-attach-button" title="Anexar arquivo"><i class="fas fa-paperclip"></i></button>
                             <textarea 
                                 id="lm-message-input" 
                                 class="lm-message-input"
@@ -451,6 +457,7 @@
                                 <i class="fas fa-paper-plane"></i>
                             </button>
                         </div>
+                        <div class="lm-attach-preview" id="lm-attach-preview" style="display:none;"></div>
                         <div class="lm-input-footer">
                             <div class="lm-char-counter">
                                 <span id="lm-char-count">0</span>/${this.security.maxMessageLength}
@@ -985,6 +992,73 @@
                     transform: none;
                 }
 
+                .lm-attach-button {
+                    width: 40px;
+                    height: 40px;
+                    border: 1px solid ${isDark ? '#374151' : '#e5e7eb'};
+                    border-radius: 50%;
+                    background: ${isDark ? '#374151' : '#f9fafb'};
+                    color: ${isDark ? '#e5e7eb' : '#6b7280'};
+                    cursor: pointer;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 16px;
+                    flex-shrink: 0;
+                    transition: all 0.2s ease;
+                }
+
+                .lm-attach-button:hover:not(:disabled) {
+                    border-color: ${primaryColor};
+                    color: ${primaryColor};
+                    background: ${isDark ? '#4b5563' : 'white'};
+                }
+
+                .lm-attach-button:disabled {
+                    opacity: 0.5;
+                    cursor: not-allowed;
+                }
+
+                .lm-attach-preview {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    margin: 6px 0 0 0;
+                }
+
+                .lm-chip {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 6px 10px;
+                    border: 1px solid ${isDark ? '#374151' : '#e5e7eb'};
+                    border-radius: 999px;
+                    font-size: 12px;
+                    background: ${isDark ? '#374151' : '#f8fafc'};
+                    color: ${isDark ? '#e5e7eb' : '#374151'};
+                    max-width: 160px;
+                    overflow: hidden;
+                }
+
+                .lm-chip button {
+                    border: none;
+                    background: transparent;
+                    cursor: pointer;
+                    color: ${errorColor};
+                    font-size: 16px;
+                    padding: 0 4px;
+                    line-height: 1;
+                }
+
+                .lm-chip img {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 4px;
+                    margin-right: 6px;
+                    object-fit: cover;
+                    flex-shrink: 0;
+                }
+
                 .lm-input-footer {
                     display: flex;
                     justify-content: space-between;
@@ -1390,6 +1464,19 @@
                     self.sendMessage();
                 });
 
+                // Attach button and file input
+                this.bindEvent('lm-attach-button', 'click', function () {
+                    var fi = document.getElementById('lm-file-input');
+                    if (fi) fi.click();
+                });
+
+                var fileInput = document.getElementById('lm-file-input');
+                if (fileInput) {
+                    fileInput.addEventListener('change', function () {
+                        self.handleFileSelect(this.files);
+                    });
+                }
+
                 var input = document.getElementById('lm-message-input');
                 if (input) {
                     // Enter key handling
@@ -1699,10 +1786,11 @@
 
         // Enhanced message sending with security
         sendMessage: function () {
+            var self = this;
             var input = document.getElementById('lm-message-input');
             var message = input ? input.value.trim() : '';
 
-            if (!message) return;
+            if (!message && this.selectedAttachments.length === 0) return;
 
             // SAFE PATCH - LEAD-004: Block sending before lead capture
             if (this.config.captureLeads && !this.leadCaptured) {
@@ -1721,28 +1809,40 @@
             }
 
             try {
-                // Disable input during sending
-                this.setInputState(false);
+                // Upload attachments first (if any)
+                this.uploadSelectedAttachments().then(function (attachIds) {
+                    // Disable input during sending
+                    self.setInputState(false);
 
-                // Add user message to chat
-                this.addMessage(message, true);
+                    // Add user message to chat with attachments
+                    self.addMessage(message, true, {}, self.selectedAttachments);
 
-                // Clear input
-                input.value = '';
-                this.autoResizeInput(input);
-                this.updateCharCounter(input);
+                    // Clear input and attachments
+                    input.value = '';
+                    self.autoResizeInput(input);
+                    self.updateCharCounter(input);
+                    self.selectedAttachments = [];
+                    self.renderAttachPreview();
 
-                // Show typing indicator
-                this.showTyping();
+                    // Show typing indicator
+                    self.showTyping();
 
-                // Track message
-                this.trackEvent('message_sent', {
-                    length: message.length,
-                    messageCount: this.messageCount
+                    // Track message
+                    self.trackEvent('message_sent', {
+                        length: message.length,
+                        messageCount: self.messageCount,
+                        attachments: attachIds.length
+                    });
+
+                    // Send to API with retries
+                    self.pendingAttachments = attachIds;
+                    self.callAPI(message, 0);
+                }).catch(function (err) {
+                    console.error('Failed to upload attachments:', err);
+                    self.setInputState(true);
+                    self.hideTyping();
+                    self.handleError('upload_failed', err.message || 'Falha ao enviar anexo');
                 });
-
-                // Send to API with retries
-                this.callAPI(message, 0);
 
             } catch (error) {
                 console.error('Failed to send message:', error);
@@ -1752,7 +1852,122 @@
             }
         },
 
-        // ═══════════════════════════════════════════════════════
+        // Auth headers for chat-vendedor attachment endpoints
+        _attachmentAuthHeaders: function () {
+            var h = {};
+            if (this.token) h['x-public-chat-token'] = this.token;
+            var sc = this.config.shortCode || this.config.wlId || this.config.chatbotId || '';
+            if (sc) h['x-short-code'] = sc;
+            return h;
+        },
+
+        // Upload selected attachments to /api/chat-vendedor/attachment
+        uploadSelectedAttachments: function () {
+            var self = this;
+            return new Promise(function (resolve, reject) {
+                if (self.selectedAttachments.length === 0) return resolve([]);
+                var uploaded = 0;
+                var ids = [];
+                var errors = [];
+                self.selectedAttachments.forEach(function (att, idx) {
+                    if (att.uploaded && att.id) { ids.push(att.id); uploaded++; if (uploaded === self.selectedAttachments.length) resolve(ids); return; }
+                    var formData = new FormData();
+                    formData.append('file', att.file, att.file.name);
+                    fetch(self.config.apiBase + '/api/chat-vendedor/attachment', {
+                        method: 'POST',
+                        headers: Object.assign({
+                            'x-visitor-id': self.visitorId,
+                            'x-conversation-id': self.conversationId,
+                            'x-filename': att.file.name || 'anexo'
+                        }, self._attachmentAuthHeaders()),
+                        body: formData
+                    }).then(function (resp) {
+                        return resp.json();
+                    }).then(function (data) {
+                        if (!data.success || !data.attachment || !data.attachment.id) throw new Error(data.error || 'Upload falhou');
+                        att.uploaded = true;
+                        att.id = data.attachment.id;
+                        att.mime = data.attachment.mime || att.file.type;
+                        att.name = data.attachment.name || att.file.name;
+                        att.url = data.attachment.url || (self.config.apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(self.visitorId) + '&conversationId=' + encodeURIComponent(self.conversationId) + (self.token ? '&publicChatToken=' + encodeURIComponent(self.token) : (self.config.shortCode || self.config.wlId || self.config.chatbotId ? '&shortCode=' + encodeURIComponent(self.config.shortCode || self.config.wlId || self.config.chatbotId) : '')));
+                        ids.push(att.id);
+                        uploaded++;
+                        if (uploaded === self.selectedAttachments.length) resolve(ids);
+                    }).catch(function (err) {
+                        errors.push(err);
+                        uploaded++;
+                        if (uploaded === self.selectedAttachments.length) {
+                            if (errors.length > 0) reject(errors[0]); else resolve(ids);
+                        }
+                    });
+                });
+            });
+        },
+
+        // Handle file selection from input
+        handleFileSelect: function (files) {
+            if (!files || files.length === 0) return;
+            var maxAttachments = 3;
+            var maxFileSize = 10 * 1024 * 1024;
+            if (this.selectedAttachments.length + files.length > maxAttachments) {
+                this.showError('Máximo de ' + maxAttachments + ' anexos por mensagem.');
+                return;
+            }
+            for (var i = 0; i < files.length; i++) {
+                var file = files[i];
+                if (file.size > maxFileSize) {
+                    this.showError('Arquivo muito grande: ' + file.name + ' (máx. 10MB).');
+                    continue;
+                }
+                this.selectedAttachments.push({ file: file, uploaded: false, id: null });
+            }
+            this.renderAttachPreview();
+        },
+
+        // Render attachment preview chips
+        renderAttachPreview: function () {
+            var preview = document.getElementById('lm-attach-preview');
+            if (!preview) return;
+            preview.innerHTML = '';
+            if (this.selectedAttachments.length === 0) {
+                preview.style.display = 'none';
+                return;
+            }
+            preview.style.display = 'flex';
+            this.selectedAttachments.forEach(function (att, idx) {
+                var chip = document.createElement('div');
+                chip.className = 'lm-chip';
+                var isImage = att.file && att.file.type && att.file.type.indexOf('image/') === 0;
+                var name = att.file ? att.file.name : (att.name || 'anexo');
+                var html = '<span>' + this.escapeHtml(name) + '</span><button type="button" data-idx="' + idx + '">×</button>';
+                chip.innerHTML = html;
+                if (isImage && att.file) {
+                    var img = document.createElement('img');
+                    var url = URL.createObjectURL(att.file);
+                    img.src = url;
+                    img.alt = name;
+                    chip.insertBefore(img, chip.firstChild);
+                }
+                chip.querySelector('button').addEventListener('click', function () {
+                    var removeIdx = parseInt(this.getAttribute('data-idx'), 10);
+                    if (!isNaN(removeIdx)) {
+                        this.selectedAttachments.splice(removeIdx, 1);
+                        this.renderAttachPreview();
+                    }
+                }.bind(this));
+                preview.appendChild(chip);
+            }.bind(this));
+        },
+
+        // Escape HTML for safe display
+        escapeHtml: function (text) {
+            if (text == null) return '';
+            var div = document.createElement('div');
+            div.textContent = String(text);
+            return div.innerHTML;
+        },
+
+        // ════════════════════════════════════════════════════════
         // 🔍 V9.1/V9.2 — SMART CHECKOUT DETECTION
         // Analisa todos os links/botões da página e retorna o melhor candidato a checkout
         // ═══════════════════════════════════════════════════════
@@ -1861,7 +2076,9 @@
                 },
                 conversationId: this.conversationId,
                 // SAFE PATCH - LEAD-005: Include lead data in API call
-                leadId: this.leadId || null
+                leadId: this.leadId || null,
+                visitorId: this.visitorId,
+                attachments: this.pendingAttachments || []
             };
             var resolvedShortCode = this.config.shortCode || this.config.wlId || this.config.chatbotId || '';
             if (resolvedShortCode) payload.shortCode = resolvedShortCode;
@@ -1893,13 +2110,14 @@
                 .then(function (data) {
                     self.hideTyping();
                     self.setInputState(true);
+                    self.pendingAttachments = null;
 
                     if (data.success && data.response) {
                         // SAFE PATCH - CALENDAR-002: Armazenar hash do calendário para renderização
                         if (data.calendarHash) {
                             self.calendarHash = data.calendarHash;
                         }
-                        self.addMessage(data.response, false);
+                        self.addMessage(data.response, false, Array.isArray(data.attachments) ? data.attachments : []);
 
                         // Handle bonuses if present
                         if (data.bonuses_detected && data.bonuses_detected.length > 0) {
@@ -1956,7 +2174,7 @@
         },
 
         // Enhanced message display
-        addMessage: function (content, isUser, options) {
+        addMessage: function (content, isUser, options, attachments) {
             try {
                 var messagesContainer = document.getElementById('lm-chat-messages');
                 if (!messagesContainer) return;
@@ -2026,6 +2244,29 @@
 
                 messageDiv.appendChild(avatar);
                 messageDiv.appendChild(contentDiv);
+
+                // Render attachment chips (user and bot messages)
+                if (attachments && attachments.length > 0) {
+                    var attachDiv = document.createElement('div');
+                    attachDiv.className = 'lm-attach-preview';
+                    attachments.forEach(function (att) {
+                        var isImage = att.mime && att.mime.indexOf('image/') === 0;
+                        var name = att.name || att.fileName || 'anexo';
+                        var url = att.url || (att.id ? (this.config.apiBase + '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(this.visitorId) + '&conversationId=' + encodeURIComponent(this.conversationId) + (this.token ? '&publicChatToken=' + encodeURIComponent(this.token) : (this.config.shortCode || this.config.wlId || this.config.chatbotId ? '&shortCode=' + encodeURIComponent(this.config.shortCode || this.config.wlId || this.config.chatbotId) : ''))) : '');
+                        var chip = document.createElement('div');
+                        chip.className = 'lm-chip';
+                        if (isImage && url) {
+                            chip.innerHTML = '<img src="' + this.escapeHtml(url) + '" alt="' + this.escapeHtml(name) + '"><span>' + this.escapeHtml(name) + '</span>';
+                        } else if (url) {
+                            chip.innerHTML = '<span style="margin-right:6px">ðŸ‡ªðŸ‡°</span><span>' + this.escapeHtml(name) + '</span><a href="' + this.escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
+                        } else {
+                            chip.innerHTML = '<span>' + this.escapeHtml(name) + '</span>';
+                        }
+                        attachDiv.appendChild(chip);
+                    }.bind(this));
+                    messageDiv.appendChild(attachDiv);
+                }
+
                 messagesContainer.appendChild(messageDiv);
 
                 // Smooth scroll to bottom
