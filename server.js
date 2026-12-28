@@ -4298,7 +4298,7 @@ async function requireApiKey(req, res, next) {
     });
     // 1. Rotas Públicas (Bypass)
     const publicPaths = [
-        "/", "/validate-api-key", "/chat.html", "/chatbot",
+        "/", "/validate-api-key", "/chat.html", "/chatbot", "/chat-vendedor",
         "/health", "/healthz", "/api/webhooks/hotmart",
         "/api/webhooks/hotmart/status",
         "/api/capture-lead",
@@ -4467,6 +4467,9 @@ async function requireApiKey(req, res, next) {
 
     // 4. Sem acesso: Redirecionar para login
     // [FASE 2C.2B-1] Rotas de API recebem JSON; rotas web mantêm redirect
+    if (req.path === '/api/chat-vendedor' || req.path.startsWith('/api/chat-vendedor/')) {
+        return next();
+    }
     if (req.path === '/api/process-chat-inteligente' || req.path === '/api/chat-universal') {
         return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
@@ -5774,6 +5777,136 @@ app.get("/chat.html", async (req, res) => {
         res.status(500).send('Erro interno ao gerar chat.html');
     }
 });
+
+// ROTA CHAT-VENDEDOR (interface standalone com anexos e histórico)
+app.get('/chat-vendedor', async (req, res) => {
+    try {
+        const wlId = typeof req.query.wlId === 'string' ? req.query.wlId.trim() : (typeof req.query.shortCode === 'string' ? req.query.shortCode.trim() : '');
+        const requestedUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+        let robotName = req.query.robotName || req.query.name || 'Assistente IA';
+        let instructions = req.query.instructions || '';
+        let serverApiKey = null;
+        let publicTenantId = null;
+        let publicShortCode = '';
+        let publicChatToken = '';
+        let trustedSalesUrl = null;
+        let isPublicVisitorRoute = true;
+
+        if (wlId) {
+            const ctx = await resolvePublicAssistantContext(wlId, {
+                CacheManager,
+                getCacheClient,
+                DatabaseHelpers,
+                ShortUrlGenerator,
+                validateApiKey,
+                schedulingManager
+            });
+            if (!ctx.valid) return res.status(ctx.status || 404).send('Assistente não encontrado ou indisponível');
+            serverApiKey = ctx._internalApiKey;
+            publicTenantId = ctx.tenantId || (ctx.tenant && ctx.tenant.id) || null;
+            publicShortCode = wlId;
+            trustedSalesUrl = typeof ctx.salesUrl === 'string' ? ctx.salesUrl.trim() : null;
+            if (!req.query.robotName && !req.query.name) robotName = ctx.robotName || robotName;
+            if (req.query.instructions === undefined) instructions = ctx.instructions || instructions;
+        } else {
+            const rawAuthKey = req.session?.validatedApiKey || (req.session?.user && req.session.user.apiKey ? req.session.user.apiKey : null) || req.query.apiKey || null;
+            if (rawAuthKey) {
+                const val = await validateApiKey(rawAuthKey);
+                if (val.success) {
+                    const tokenResult = await issuePublicChatToken(
+                        { tenantId: val.tenant.id, apiKey: rawAuthKey },
+                        { CacheManager, getCacheClient }
+                    );
+                    if (tokenResult.issued && tokenResult.token) {
+                        serverApiKey = rawAuthKey;
+                        publicTenantId = (val.tenant && val.tenant.id) || null;
+                        publicChatToken = tokenResult.token;
+                        isPublicVisitorRoute = false;
+                    }
+                }
+            }
+        }
+
+        let url = '';
+        if (typeof resolveSafeChatUrlPolicy === 'function') {
+            const policy = resolveSafeChatUrlPolicy({
+                isPublicVisitor: isPublicVisitorRoute,
+                trustedSalesUrl,
+                requestedUrl
+            });
+            url = policy.url || '';
+        } else if (isPublicVisitorRoute) {
+            url = trustedSalesUrl || '';
+        }
+
+        let pageData = {};
+        if (url) {
+            try {
+                const opts = (publicTenantId || serverApiKey || publicShortCode || !isPublicVisitorRoute)
+                    ? {
+                        ...(publicTenantId ? { tenantId: publicTenantId } : {}),
+                        ...(!publicTenantId && serverApiKey ? { apiKey: serverApiKey } : {}),
+                        ...(publicShortCode ? { shortCode: publicShortCode } : {}),
+                        isPublicVisitor: isPublicVisitorRoute,
+                        authenticated: !isPublicVisitorRoute
+                    }
+                    : undefined;
+                pageData = opts ? await extractPageData(url, opts) : await extractPageData(url);
+            } catch (extractError) {
+                console.warn('Failed to extract page data in chat-vendedor:', extractError.message || extractError);
+            }
+        }
+
+        let whitelabel = {};
+        if (publicShortCode || serverApiKey) {
+            try {
+                let wlResult = publicShortCode ? await whitelabelManager.getConfig(publicShortCode) : null;
+                if ((!wlResult || !wlResult.success || wlResult.isDefault) && serverApiKey) {
+                    wlResult = await whitelabelManager.getConfig(serverApiKey);
+                }
+                if (wlResult && wlResult.success && !wlResult.isDefault && wlResult.settings) {
+                    whitelabel = {
+                        companyName: wlResult.settings.companyName || null,
+                        logoUrl: wlResult.settings.logoUrl || null,
+                        primaryColor: wlResult.settings.primaryColor || null,
+                        secondaryColor: wlResult.settings.secondaryColor || null,
+                        showPoweredBy: wlResult.settings.showPoweredBy !== false,
+                        welcomeMessage: wlResult.settings.welcomeMessage || null
+                    };
+                }
+            } catch (wlError) {
+                console.warn('Não foi possível carregar whitelabel para chat-vendedor:', wlError.message);
+            }
+        }
+
+        const config = {
+            robotName,
+            instructions,
+            shortCode: publicShortCode,
+            publicChatToken,
+            pageData,
+            whitelabel,
+            salesUrl: url
+        };
+
+        const page = require('fs').readFileSync(require('path').join(__dirname, 'public', 'chat-vendedor.html'), 'utf8');
+        res.type('html').send(page.replace('__LM_CONFIG__', serializeJsonForScript(config)));
+    } catch (error) {
+        logger.error('Chat-vendedor route error:', error.message || error);
+        res.status(500).send('Erro interno ao gerar chat-vendedor');
+    }
+});
+
+const { createStandaloneChatRoutes } = require('./lib/standalone-chat-routes');
+app.use('/api/chat-vendedor', createStandaloneChatRoutes({
+    resolvePublicAssistantContext,
+    resolveFromPublicChatToken,
+    resolveSafeChatUrlPolicy,
+    prepareSanitizedChatPageData,
+    resolveIdentityKey,
+    generateAIResponse,
+    DatabaseHelpers
+}));
 
 // ROTA CHATBOT COMPLETA
 app.get("/chatbot", async (req, res) => {

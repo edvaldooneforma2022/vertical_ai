@@ -1450,7 +1450,7 @@
       '<div style="font-size:12px;color:var(--muted);">' + lmEscapeHtml(a.salesUrl || '—') + '</div>' +
       '<div class="lm-assistant-actions">' +
         '<button class="lm-btn lm-' + (active ? 'danger' : 'primary') + ' lm-sm" onclick="lmToggleAssistant(\'' + lmEscapeJs(a.shortCode) + '\', ' + (!active) + ')">' + (active ? 'Desativar' : 'Publicar') + '</button>' +
-        '<button class="lm-btn lm-secondary lm-sm" onclick="lmOpenAssistantModal(\'' + lmEscapeJs(a.shortCode) + '\', \'' + lmEscapeJs(a.name || '') + '\', \'' + lmEscapeJs(a.salesUrl || '') + '\', \'' + lmEscapeJs(a.instructions || '') + '\', \'' + lmEscapeJs(a.salesMode || 'auto') + '\')">Editar</button>' +
+        '<button class="lm-btn lm-secondary lm-sm" onclick="window.open(\'/chat-vendedor?wlId=' + lmEscapeJs(a.shortCode) + '\',\'_blank\')" title="Chat ao vivo">Chat ao vivo</button>' +
       '</div>' +
     '</div>';
   }
