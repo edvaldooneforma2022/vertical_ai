@@ -14898,35 +14898,36 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
         async function sendMessage() {
             const message = messageInput.value.trim();
             if (!message && selectedAttachments.length === 0) return;
-            const attachIds = await uploadSelectedAttachments();
-            addMessage(message, true, attachIds.map(function(id) { return { id: id, name: '', mime: '', url: '' }; }));
-            // Re-render with real attachment metadata after upload
-            const lastUserMsg = chatMessages.querySelector('.chat-message.user:last-child');
-            if (lastUserMsg) {
-                var existingPreview = lastUserMsg.querySelector('.lm-attach-preview');
-                if (existingPreview) existingPreview.remove();
-                var attachDiv = document.createElement('div');
-                attachDiv.className = 'lm-attach-preview';
-                selectedAttachments.forEach(function(att) {
-                    var isImage = att.file && att.file.type && att.file.type.indexOf('image/') === 0;
-                    var url = '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(sessionVisitorId) + '&conversationId=' + encodeURIComponent(sessionConversationId) + (publicShortCode ? '&shortCode=' + encodeURIComponent(publicShortCode) : (publicChatToken ? '&publicChatToken=' + encodeURIComponent(publicChatToken) : ''));
-                    var chip = document.createElement('div');
-                    chip.className = 'lm-chip';
-                    if (isImage) {
-                        chip.innerHTML = '<img src="' + escapeHtml(url) + '" style="width:28px;height:28px;border-radius:6px;margin-right:6px" alt="' + escapeHtml(att.file.name) + '"><span>' + escapeHtml(att.file.name) + '</span><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Abrir</a>';
-                    } else {
-                        chip.innerHTML = '<span style="margin-right:6px">ðŸ‡ªðŸ‡°</span><span>' + escapeHtml(att.file.name) + '</span><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
-                    }
-                    attachDiv.appendChild(chip);
-                });
-                lastUserMsg.appendChild(attachDiv);
-            }
-            messageInput.value = '';
-            selectedAttachments = [];
-            renderAttachPreview();
             sendButton.disabled = true;
             typingIndicator.style.display = 'flex';
+            let attachIds = [];
             try {
+                attachIds = await uploadSelectedAttachments();
+                addMessage(message, true, attachIds.map(function(id) { return { id: id, name: '', mime: '', url: '' }; }));
+                // Re-render with real attachment metadata after upload
+                const lastUserMsg = chatMessages.querySelector('.chat-message.user:last-child');
+                if (lastUserMsg) {
+                    var existingPreview = lastUserMsg.querySelector('.lm-attach-preview');
+                    if (existingPreview) existingPreview.remove();
+                    var attachDiv = document.createElement('div');
+                    attachDiv.className = 'lm-attach-preview';
+                    selectedAttachments.forEach(function(att) {
+                        var isImage = att.file && att.file.type && att.file.type.indexOf('image/') === 0;
+                        var url = '/api/chat-vendedor/attachment/' + att.id + '?visitorId=' + encodeURIComponent(sessionVisitorId) + '&conversationId=' + encodeURIComponent(sessionConversationId) + (publicShortCode ? '&shortCode=' + encodeURIComponent(publicShortCode) : (publicChatToken ? '&publicChatToken=' + encodeURIComponent(publicChatToken) : ''));
+                        var chip = document.createElement('div');
+                        chip.className = 'lm-chip';
+                        if (isImage) {
+                            chip.innerHTML = '<img src="' + escapeHtml(url) + '" style="width:28px;height:28px;border-radius:6px;margin-right:6px" alt="' + escapeHtml(att.file.name) + '"><span>' + escapeHtml(att.file.name) + '</span><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Abrir</a>';
+                        } else {
+                            chip.innerHTML = '<span style="margin-right:6px">ðŸ‡ªðŸ‡°</span><span>' + escapeHtml(att.file.name) + '</span><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" style="margin-left:6px;color:#3b82f6;text-decoration:underline;font-size:11px">Baixar</a>';
+                        }
+                        attachDiv.appendChild(chip);
+                    });
+                    lastUserMsg.appendChild(attachDiv);
+                }
+                messageInput.value = '';
+                selectedAttachments = [];
+                renderAttachPreview();
                 const response = await fetch('/api/process-chat-inteligente', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -14954,7 +14955,10 @@ function generateFullChatbotHTML(pageData = {}, robotName = 'Assistente IA', cus
                     addMessage('Desculpe, ocorreu um erro. Tente novamente.', false);
                 }
             } catch (error) {
-                addMessage('Erro de conexão. Verifique sua internet.', false);
+                // Preservar texto e anexos para nova tentativa
+                messageInput.value = message;
+                renderAttachPreview();
+                addMessage('Não foi possível enviar o anexo. Verifique sua conexão e tente novamente.', false);
             } finally {
                 typingIndicator.style.display = 'none';
                 sendButton.disabled = false;
