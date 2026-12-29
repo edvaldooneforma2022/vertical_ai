@@ -5906,7 +5906,8 @@ app.use('/api/chat-vendedor', createStandaloneChatRoutes({
     prepareSanitizedChatPageData,
     resolveIdentityKey,
     generateAIResponse,
-    DatabaseHelpers
+    DatabaseHelpers,
+    validateApiKey
 }));
 
 // ROTA CHATBOT COMPLETA
